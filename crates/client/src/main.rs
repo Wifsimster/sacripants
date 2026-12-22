@@ -16,6 +16,7 @@ mod scenery;
 mod script;
 mod settings;
 mod shots;
+mod sound;
 mod stroll;
 mod tableaux;
 mod ui;
@@ -67,7 +68,7 @@ fn main() {
         ui::UiPlugin,
         menu::MenuPlugin,
     ));
-    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin));
+    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin, sound::SoundPlugin));
     if photo {
         app.insert_resource(menu::Menu::photo());
     }

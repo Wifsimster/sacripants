@@ -9,6 +9,7 @@ use crate::look::Land;
 use crate::look::specks::Specks;
 use crate::menu::{Menu, playing};
 use crate::party::Party;
+use crate::sound::{Noise, Play};
 use crate::ui::{Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, row};
 
 /// Ce que montre la caméra.
@@ -45,9 +46,16 @@ fn scene(t: f32, players: usize) -> (Scene, f32) {
 }
 
 #[derive(Resource, Default)]
-struct Gala {
+pub struct Gala {
     since: Option<f32>,
     scene: Option<Scene>,
+}
+
+impl Gala {
+    /// Le podium est passé : place à la fête.
+    pub fn feast(&self) -> bool {
+        self.scene == Some(Scene::Board)
+    }
 }
 
 pub struct GalaPlugin;
@@ -63,6 +71,7 @@ fn film(
     time: Res<Time>,
     (party, land): (Res<Party>, Res<Land>),
     (mut gala, mut eye, mut specks): (ResMut<Gala>, ResMut<Eye>, ResMut<Specks>),
+    mut play: MessageWriter<Play>,
 ) {
     let Some(Stage::Ceremony(c)) = party.stage() else {
         if gala.since.take().is_some() {
@@ -82,12 +91,17 @@ fn film(
     let island = &*land.0;
     let stage = island.spot("estrade");
     let (from, to) = match what {
-        Scene::Mayor => (stage.local(5.4, 1.7, 4.8), stage.local(4.0, 1.35, 0.6)),
+        Scene::Mayor => {
+            play.write(Play::new(Noise::Drumroll).after(SPEECH - 4.6));
+            (stage.local(5.4, 1.7, 4.8), stage.local(4.0, 1.35, 0.6))
+        }
         Scene::Rank(k) => {
             let (at, _) = podium(island, k);
             let side = [0.9, 1.3, -1.3][k];
             let turn = Quat::from_rotation_y(stage.yaw);
             specks.confetti(at + Vec3::Y * 2.0, if k == 0 { 160 } else { 50 });
+            play.write(Play::new([Noise::First, Noise::Second, Noise::Third][k]));
+            play.write(Play::new(Noise::Cheer).after(0.5).loud(if k == 0 { 1.0 } else { 0.6 }));
             (at + turn * vec3(side, 1.25, if k == 0 { 3.9 } else { 3.3 }), at + Vec3::Y * 0.85)
         }
         Scene::Board => (stage.local(0.0, 3.3, 11.5), stage.local(0.0, 2.6, 0.0)),

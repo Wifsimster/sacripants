@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
-use game::Act;
+use game::{Act, FlashKind, REHEARSAL};
 use world::island::CAVE;
 use world::signs::HOME;
 
@@ -35,11 +35,15 @@ enum Step {
     Meet(String),
     /// Lance la journée, de tant de minutes.
     Day(u8),
+    /// Lance tout de suite ce défi éclair.
+    Flash(FlashKind),
     /// Pose le personnage là ; la hauteur est celle du sol, sauf si on la donne.
     Go(Vec2, Option<f32>),
     /// Lacet et tangage de la caméra en degrés, et distance.
     Look(f32, f32, f32),
     Photo(String),
+    /// Attend que ça morde.
+    Bite,
     /// Attend que la partie soit prête.
     Ready,
     /// Écrit le code de la partie dans ce fichier, ou l'y lit et le tape sur le Minitel.
@@ -101,8 +105,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             },
             "vise" => Step::Point(rest.into()),
             "rejoins" => Step::Meet(rest.into()),
+            "defi" => Step::Flash(*FlashKind::ALL.iter().find(|k| format!("{k:?}") == rest)?),
             "journee" => Step::Day(rest.parse().ok()?),
             "photo" => Step::Photo(rest.into()),
+            "mord" => Step::Bite,
             "pret" => Step::Ready,
             "dit-le-code" => Step::Tell(rest.into()),
             "tape-le-code" => Step::Type(rest.into()),
@@ -220,6 +226,13 @@ fn play(
                 } else {
                     warn!("personne ne s'appelle {name} ici");
                 }
+            }
+            true
+        }
+        Step::Bite => hero.fishing == Some(true) || script.spent > 40.0,
+        Step::Flash(kind) => {
+            if let Ok(mut next) = REHEARSAL.lock() {
+                *next = Some(kind);
             }
             true
         }

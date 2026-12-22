@@ -246,17 +246,17 @@ fn listen(
                 }
             }
             Event::Sign { k, .. } => {
-                let at = island.spot(&format!("signe{k}")).at + Vec3::Y * 0.95;
+                let at = island.nth("signe", *k).at + Vec3::Y * 0.95;
                 specks.sparks(at, 34, 4.5, 0x7ad8ff);
                 specks.ring(at, 0.3, 5.0, 0.5, 0x9ae6ff);
             }
             Event::Star { k, .. } => {
-                let at = island.spot(&format!("etoile{k}")).at + Vec3::Y * 0.5;
+                let at = island.nth("etoile", *k).at + Vec3::Y * 0.5;
                 specks.stars(at, 20, 0xffa53a);
                 specks.sparks(at, 24, 5.0, 0xffc04a);
             }
             Event::Block { k } => {
-                let at = island.spot(&format!("bloc{k}")).at;
+                let at = island.nth("bloc", *k).at;
                 specks.stars(at + Vec3::Y * 0.9, 9, 0xffd84a);
                 specks.dust(at - Vec3::Y * 0.4, 5, 1.0);
             }
@@ -286,7 +286,7 @@ fn listen(
                     specks.confetti(at + Vec3::Y * 1.3, 26);
                 }
             }
-            Event::Checkpoint { player: id, k } if *id == party.me && *k > 0 => {
+            Event::Checkpoint { player: id, k } if *id == party.me && (1..=GATES.len()).contains(&(*k as usize)) => {
                 let (x, z) = GATES[*k as usize - 1];
                 specks.confetti(vec3(x, island.ground(x, z) + 1.5, z), if *k as usize == GATES.len() { 120 } else { 24 });
             }

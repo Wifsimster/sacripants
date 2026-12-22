@@ -837,6 +837,11 @@ impl Island {
     pub fn spot(&self, name: &str) -> Spot {
         *self.spots.get(name).unwrap_or_else(|| panic!("lieu inconnu : {name}"))
     }
+    /// Un lieu numéroté. Le numéro vient souvent du réseau : s'il ne veut rien dire, on se rabat sur le centre de l'île
+    /// plutôt que d'arrêter le jeu.
+    pub fn nth(&self, name: &str, k: u8) -> Spot {
+        self.spots.get(&format!("{name}{k}")).copied().unwrap_or(Spot { at: Vec3::ZERO, yaw: 0.0 })
+    }
     pub fn zone(&self, at: Vec3) -> Option<&Zone> {
         if at.y < DEEP {
             return self.zones.last();

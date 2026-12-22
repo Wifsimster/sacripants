@@ -1,0 +1,701 @@
+//! Les bruitages, un par un.
+
+use std::f32::consts::{PI, TAU};
+
+use super::synth::{Clip, Wave, hold, hz, ping, swell};
+use Wave::*;
+
+macro_rules! noises {
+    ($($name:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        pub enum Noise { $($name),+ }
+        impl Noise {
+            pub const ALL: &'static [Noise] = &[$(Noise::$name),+];
+        }
+    };
+}
+
+noises! {
+    // Les pieds.
+    Grass, Stone, Wood, Snow, Sand, Wet, Jump, Land, Boing,
+    // Les mains.
+    Punch, Miss, Ko, Grab, Throw, Splat, Thud, Splash, Crunch, Puff, Whoosh, Knock, Dig,
+    // Les bêtes et les gens.
+    Bleat, Honk, Cluck, Moo, Meow, Quack, Snore, Sneeze, Whistle, Caught, Cheer,
+    // Les objets.
+    Bell, Horn, Cowbell, Cannon, Rocket, Boom, Swing, Latch,
+    // L'interface.
+    Tick, Click, Open, Close, Coin, Points, Prank, Secret, Ask, Right, Wrong, Notice, Flash, FlashOver, Joined, Gate, Countdown,
+    // Les clins d'œil.
+    Star, Block, Sign, Clunk, Vortex, Cross, Bong, Iris, Vworp, Pipe, Ufo, Dragon, Fin, Wish, Beam, Burst, PadGood, PadBad, Heart, Modem,
+    // La cérémonie.
+    Drumroll, Third, Second, First,
+    // Ce qui tourne en boucle.
+    Sea, Wind, Crickets, Fire, Ring, Track, Sled, Glow,
+    // Des oiseaux, de temps en temps.
+    BirdA, BirdB, BirdC, Gull, Owl,
+}
+
+impl Noise {
+    /// Boucles : elles jouent sans fin, on ne règle que leur force.
+    pub const LOOPS: [Noise; 8] =
+        [Noise::Sea, Noise::Wind, Noise::Crickets, Noise::Fire, Noise::Ring, Noise::Track, Noise::Sled, Noise::Glow];
+
+    pub fn make(self) -> Vec<u8> {
+        let seed = self as u32 * 7 + 1;
+        let c = |seconds: f32| Clip::new(seconds, seed);
+        let flat = |f: f32| move |_: f32| f;
+        // Glisse d'une fréquence à l'autre.
+        let slide = |a: f32, b: f32| move |u: f32| a * (b / a).powf(u);
+        let glock: &[(f32, f32, f32)] = &[(1.0, 1.0, 1.0), (2.76, 0.4, 0.35), (5.4, 0.2, 0.15)];
+        match self {
+            Noise::Grass => {
+                c(0.13).hiss(0.0, 0.12, 1.0, |u| (2600.0 - 900.0 * u, 0.9), swell).hiss(0.0, 0.05, 0.7, |_| (240.0, 1.0), ping).wav(0.22)
+            }
+            Noise::Stone => c(0.09)
+                .hiss(0.0, 0.03, 1.0, |_| (1900.0, 1.6), ping)
+                .tone(0.0, 0.07, 0.9, Sine, slide(230.0, 120.0), ping)
+                .hiss(0.02, 0.05, 0.4, |_| (3800.0, 1.0), ping)
+                .wav(0.3),
+            Noise::Wood => {
+                c(0.12).tone(0.0, 0.11, 1.0, Tri, slide(210.0, 130.0), ping).hiss(0.0, 0.03, 0.6, |_| (900.0, 2.0), ping).wav(0.34)
+            }
+            Noise::Snow => {
+                c(0.19).hiss(0.0, 0.17, 0.6, |_| (1500.0, 0.7), swell).grains(0.01, 0.13, 0.9, 16, 0.02, (900.0, 3400.0)).wav(0.32)
+            }
+            Noise::Sand => c(0.15).hiss(0.0, 0.14, 1.0, |u| (1700.0 + 900.0 * u, 0.6), swell).wav(0.2),
+            Noise::Wet => c(0.24)
+                .hiss(0.0, 0.2, 0.8, |u| (900.0 + 1300.0 * u, 1.2), swell)
+                .tone(0.04, 0.09, 0.4, Sine, slide(420.0, 900.0), swell)
+                .tone(0.11, 0.07, 0.3, Sine, slide(600.0, 1300.0), swell)
+                .wav(0.32),
+            Noise::Jump => c(0.17).tone(0.0, 0.16, 1.0, Sine, slide(250.0, 560.0), |u| (1.0 - u).powi(2)).wav(0.24),
+            Noise::Land => {
+                c(0.2).tone(0.0, 0.16, 1.0, Sine, slide(150.0, 60.0), ping).hiss(0.0, 0.1, 0.5, |_| (700.0, 0.8), ping).wav(0.42)
+            }
+            Noise::Boing => c(0.5)
+                .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
+                .wav(0.45),
+
+            Noise::Punch => c(0.26)
+                .hiss(0.0, 0.05, 1.0, |_| (1500.0, 0.8), ping)
+                .tone(0.0, 0.2, 1.3, Sine, slide(230.0, 52.0), ping)
+                .hiss(0.01, 0.13, 0.7, |_| (420.0, 0.9), ping)
+                .crush(1.7)
+                .wav(0.7),
+            Noise::Miss => c(0.18).hiss(0.0, 0.17, 1.0, |u| (700.0 + 1600.0 * u, 1.8), swell).wav(0.22),
+            Noise::Ko => c(1.7)
+                .hiss(0.0, 0.07, 1.0, |_| (1200.0, 0.8), ping)
+                .tone(0.0, 0.25, 1.2, Sine, slide(240.0, 45.0), ping)
+                .tone(0.18, 0.75, 0.5, Sine, |u| 1500.0 * (0.22_f32).powf(u) * (1.0 + 0.02 * (u * 70.0).sin()), |u| 1.0 - u)
+                .bell(1.0, 0.7, 0.5, 1180.0, glock)
+                .bell(1.13, 0.5, 0.35, 1570.0, glock)
+                .wav(0.6),
+            Noise::Grab => c(0.12).tone(0.0, 0.1, 1.0, Sine, slide(330.0, 880.0), |u| (1.0 - u).powi(2)).wav(0.35),
+            Noise::Throw => c(0.32)
+                .hiss(0.0, 0.3, 1.0, |u| (500.0 + 2100.0 * u, 1.5), swell)
+                .tone(0.0, 0.26, 0.4, Sine, slide(280.0, 760.0), swell)
+                .wav(0.42),
+            Noise::Splat => c(0.4)
+                .hiss(0.0, 0.1, 1.0, |u| (900.0 - 500.0 * u, 1.0), ping)
+                .hiss(0.05, 0.3, 0.6, |u| (1700.0 - 1200.0 * u, 2.5), |u| (1.0 - u).powi(2) * (0.6 + 0.4 * (u * 90.0).sin()))
+                .tone(0.0, 0.14, 0.9, Sine, slide(180.0, 70.0), ping)
+                .wav(0.6),
+            Noise::Thud => {
+                c(0.3).tone(0.0, 0.26, 1.2, Sine, slide(120.0, 42.0), ping).hiss(0.0, 0.09, 0.8, |_| (520.0, 0.9), ping).crush(1.4).wav(0.6)
+            }
+            Noise::Splash => c(0.9)
+                .hiss(0.0, 0.7, 1.0, |u| (1400.0 - 900.0 * u, 0.7), |u| (1.0 - u).powi(2))
+                .grains(0.12, 0.6, 0.6, 26, 0.03, (900.0, 3600.0))
+                .tone(0.0, 0.16, 0.8, Sine, slide(200.0, 70.0), ping)
+                .wav(0.55),
+            Noise::Crunch => c(0.62)
+                .grains(0.0, 0.09, 1.0, 14, 0.02, (900.0, 4200.0))
+                .grains(0.22, 0.09, 0.9, 13, 0.02, (800.0, 3800.0))
+                .grains(0.43, 0.1, 0.8, 12, 0.02, (700.0, 3400.0))
+                .wav(0.5),
+            Noise::Puff => c(0.3)
+                .hiss(0.0, 0.12, 1.0, |_| (1100.0, 0.7), ping)
+                .grains(0.01, 0.2, 0.7, 22, 0.018, (1200.0, 4500.0))
+                .tone(0.0, 0.1, 0.8, Sine, slide(170.0, 80.0), ping)
+                .wav(0.5),
+            Noise::Whoosh => c(0.24).hiss(0.0, 0.22, 1.0, |u| (800.0 + 1300.0 * swell(u), 1.3), swell).wav(0.3),
+            Noise::Knock => {
+                let mut k = c(0.62);
+                for at in [0.0, 0.17, 0.34] {
+                    k = k.tone(at, 0.12, 1.0, Tri, slide(260.0, 170.0), ping).hiss(at, 0.03, 0.8, |_| (1300.0, 1.5), ping);
+                }
+                k.room(0.15, 0.4).wav(0.55)
+            }
+            Noise::Dig => {
+                c(0.5).hiss(0.0, 0.2, 1.0, |u| (900.0 + 900.0 * u, 0.9), swell).grains(0.2, 0.26, 0.7, 20, 0.025, (500.0, 2200.0)).wav(0.5)
+            }
+
+            Noise::Bleat => {
+                let shake = |u: f32| 390.0 * (1.0 + 0.055 * (u * 0.9 * TAU * 9.0).sin()) * (1.05 - 0.13 * u);
+                c(0.92)
+                    .tone(0.0, 0.85, 1.0, Reed, shake, |u| hold(u) * (0.62 + 0.38 * (u * 0.9 * TAU * 9.0).sin()))
+                    .tone(0.0, 0.85, 0.4, Saw, move |u| shake(u) * 2.01, |u| hold(u) * 0.5)
+                    .dark(2300.0)
+                    .wav(0.5)
+            }
+            Noise::Honk => c(0.4)
+                .tone(0.0, 0.32, 1.0, Saw, |u| 330.0 * (1.0 + 0.45 * (u * 9.0).min(1.0)) * (1.0 - 0.18 * u), hold)
+                .dark(1900.0)
+                .crush(1.6)
+                .wav(0.55),
+            Noise::Cluck => {
+                let mut k = c(0.75);
+                for (at, f) in [(0.0, 620.0), (0.16, 600.0), (0.31, 640.0)] {
+                    k = k.tone(at, 0.07, 0.8, Reed, slide(f * 1.25, f * 0.8), ping);
+                }
+                k.tone(0.45, 0.26, 1.0, Reed, |u| 640.0 + 420.0 * (u * PI).sin(), swell).dark(3200.0).wav(0.4)
+            }
+            Noise::Moo => c(1.5)
+                .tone(0.0, 1.4, 1.0, Saw, |u| 118.0 + 42.0 * (u * PI).sin(), |u| swell(u).powf(0.5))
+                .tone(0.0, 1.4, 0.5, Reed, |u| 236.0 + 84.0 * (u * PI).sin(), swell)
+                .dark(720.0)
+                .wav(0.55),
+            Noise::Meow => {
+                c(0.72).tone(0.0, 0.68, 1.0, Reed, |u| 520.0 + 380.0 * (u * PI).sin().powi(2) - 130.0 * u, swell).dark(2600.0).wav(0.4)
+            }
+            Noise::Quack => {
+                let mut k = c(0.62);
+                for at in [0.0, 0.2, 0.4] {
+                    k = k.tone(at, 0.13, 1.0, Saw, slide(430.0, 290.0), |u| hold(u) * (1.0 - 0.5 * u));
+                }
+                k.dark(1700.0).crush(1.8).wav(0.4)
+            }
+            Noise::Snore => c(2.1)
+                .hiss(0.0, 0.95, 1.0, |u| (260.0 + 160.0 * u, 3.0), |u| swell(u) * (0.5 + 0.5 * (u * 160.0).sin()))
+                .hiss(1.15, 0.85, 0.5, |u| (1300.0 - 500.0 * u, 2.0), swell)
+                .wav(0.4),
+            Noise::Sneeze => c(1.9)
+                .hiss(0.0, 0.75, 0.35, |u| (500.0 + 700.0 * u, 2.0), |u| u * u)
+                .hiss(0.85, 0.9, 1.4, |u| (1500.0 - 1000.0 * u, 0.6), |u| (1.0 - u).powi(2))
+                .tone(0.85, 0.5, 1.0, Saw, slide(190.0, 70.0), ping)
+                .crush(1.5)
+                .room(0.35, 1.6)
+                .wav(0.9),
+            Noise::Whistle => c(0.55)
+                .tone(0.0, 0.5, 1.0, Square, |u| 2350.0 + 130.0 * (u * 0.5 * TAU * 34.0).sin(), hold)
+                .hiss(0.0, 0.5, 0.25, |_| (2500.0, 3.0), hold)
+                .wav(0.26),
+            Noise::Caught => {
+                // Un trombone déçu.
+                let mut k = c(1.75);
+                for (at, note, long) in [(0.0, 58.0, 0.28), (0.3, 57.0, 0.28), (0.6, 56.0, 0.28), (0.9, 55.0, 0.8)] {
+                    k = k.tone(
+                        at,
+                        long,
+                        0.9,
+                        Saw,
+                        move |u| hz(note) * (1.0 + 0.022 * (u * long * TAU * 6.0).sin() * (u * 2.0).min(1.0)),
+                        |u| hold(u) * (u * 20.0).min(1.0),
+                    );
+                }
+                k.dark(1000.0).room(0.2, 0.8).wav(0.5)
+            }
+            Noise::Cheer => {
+                let mut k = c(2.4).hiss(0.0, 2.3, 1.0, |u| (1000.0 + 350.0 * swell(u), 0.8), |u| swell(u).powf(0.6));
+                for n in 0..9 {
+                    let (at, f) = (0.05 + n as f32 * 0.17, 330.0 + (n * 53 % 170) as f32);
+                    k = k.tone(at, 0.55, 0.14, Reed, move |u| f * (1.0 + 0.5 * swell(u)), swell);
+                }
+                k.grains(0.2, 2.0, 0.5, 90, 0.018, (1100.0, 2700.0)).room(0.25, 1.0).wav(0.5)
+            }
+
+            Noise::Bell => c(4.6)
+                .bell(
+                    0.0,
+                    4.5,
+                    0.6,
+                    294.0,
+                    &[
+                        (0.5, 0.8, 1.6),
+                        (1.0, 1.0, 1.0),
+                        (1.19, 0.7, 0.8),
+                        (1.5, 0.45, 0.6),
+                        (2.0, 0.7, 0.5),
+                        (2.6, 0.3, 0.3),
+                        (3.9, 0.22, 0.16),
+                    ],
+                )
+                .hiss(0.0, 0.04, 0.5, |_| (2600.0, 1.0), ping)
+                .room(0.35, 2.4)
+                .wav(0.75),
+            Noise::Horn => c(1.3)
+                .tone(0.0, 1.2, 1.0, Saw, |u| hz(53.0) * (1.0 + 0.03 * (-u * 26.0).exp()), |u| hold(u) * (u * 14.0).min(1.0))
+                .tone(0.0, 1.2, 0.6, Saw, |_| hz(60.0), |u| hold(u) * (u * 9.0).min(1.0))
+                .dark(1150.0)
+                .room(0.3, 1.8)
+                .wav(0.6),
+            Noise::Cowbell => {
+                let bars: &[(f32, f32, f32)] = &[(1.0, 1.0, 0.35), (1.48, 0.8, 0.3), (2.3, 0.3, 0.12)];
+                c(0.8).bell(0.0, 0.5, 0.7, 560.0, bars).bell(0.24, 0.5, 0.6, 548.0, bars).dark(4200.0).wav(0.4)
+            }
+            Noise::Cannon => c(2.4)
+                .tone(0.0, 0.9, 1.6, Sine, slide(130.0, 28.0), ping)
+                .hiss(0.0, 0.5, 1.4, |u| (900.0 * (1.0 - 0.8 * u), 0.6), |u| (1.0 - u).powi(3))
+                .hiss(0.1, 1.9, 0.5, |u| (260.0 - 130.0 * u, 0.7), |u| (1.0 - u).powi(2))
+                .crush(2.0)
+                .room(0.4, 2.2)
+                .wav(0.95),
+            Noise::Rocket => c(1.5)
+                .tone(0.0, 1.4, 0.55, Sine, |u| 700.0 + 1900.0 * u.powf(0.6), |u| (1.0 - u) * (0.6 + 0.4 * (u * 190.0).sin()))
+                .hiss(0.0, 1.3, 1.0, |u| (1500.0 + 1700.0 * u, 0.9), |u| (1.0 - u).powi(2))
+                .wav(0.42),
+            Noise::Boom => c(2.6)
+                .tone(0.0, 0.7, 1.5, Sine, slide(105.0, 30.0), ping)
+                .hiss(0.0, 0.4, 1.0, |u| (1300.0 * (1.0 - 0.75 * u), 0.6), |u| (1.0 - u).powi(3))
+                .grains(0.35, 1.7, 0.5, 90, 0.015, (1800.0, 6200.0))
+                .crush(1.5)
+                .room(0.35, 2.0)
+                .wav(0.75),
+            Noise::Swing => c(0.55)
+                .tone(
+                    0.0,
+                    0.5,
+                    1.0,
+                    Reed,
+                    |u| 640.0 + 150.0 * (u * PI).sin() + 24.0 * (u * 90.0).sin(),
+                    |u| swell(u) * (0.5 + 0.5 * (u * 130.0).sin()),
+                )
+                .dark(2600.0)
+                .wav(0.09),
+            Noise::Latch => c(0.35)
+                .tone(0.0, 0.3, 0.6, Reed, |u| 330.0 + 90.0 * u, |u| swell(u) * (0.5 + 0.5 * (u * 110.0).sin()))
+                .tone(0.2, 0.1, 1.0, Tri, slide(300.0, 160.0), ping)
+                .wav(0.32),
+
+            Noise::Tick => c(0.05).tone(0.0, 0.045, 1.0, Sine, slide(1500.0, 1000.0), ping).wav(0.14),
+            Noise::Click => {
+                c(0.12).tone(0.0, 0.1, 1.0, Tri, slide(900.0, 520.0), ping).hiss(0.0, 0.02, 0.4, |_| (2600.0, 1.0), ping).wav(0.36)
+            }
+            Noise::Open => c(0.3)
+                .hiss(0.0, 0.16, 0.6, |u| (1500.0 + 1600.0 * u, 1.0), swell)
+                .bell(0.02, 0.27, 0.5, hz(79.0), glock)
+                .bell(0.09, 0.2, 0.5, hz(86.0), glock)
+                .wav(0.26),
+            Noise::Close => {
+                c(0.24).hiss(0.0, 0.14, 0.6, |u| (2800.0 - 1500.0 * u, 1.0), swell).bell(0.02, 0.2, 0.5, hz(74.0), glock).wav(0.22)
+            }
+            Noise::Coin => c(0.5).bell(0.0, 0.12, 0.6, hz(83.0), glock).bell(0.07, 0.42, 0.8, hz(90.0), glock).wav(0.34),
+            Noise::Points => c(0.35).bell(0.0, 0.3, 0.8, hz(84.0), glock).bell(0.06, 0.28, 0.6, hz(88.0), glock).wav(0.28),
+            Noise::Prank => {
+                // Ta-ta-daaa, au kazoo et au glockenspiel.
+                let mut k = c(1.3);
+                for (at, long, note) in [(0.0, 0.1, 67.0), (0.11, 0.1, 71.0), (0.22, 0.7, 74.0), (0.22, 0.7, 79.0)] {
+                    k = k.tone(
+                        at,
+                        long,
+                        0.42,
+                        Reed,
+                        move |u| hz(note) * (1.0 + 0.012 * (u * long * TAU * 6.5).sin()),
+                        |u| hold(u) * (1.0 - 0.6 * u),
+                    );
+                    k = k.bell(at, 0.8, 0.45, hz(note + 12.0), glock);
+                }
+                k.room(0.2, 0.9).wav(0.5)
+            }
+            Noise::Secret => {
+                let mut k = c(2.0);
+                for (n, note) in [71.0, 75.0, 78.0, 82.0, 85.0, 90.0].into_iter().enumerate() {
+                    k = k.bell(n as f32 * 0.075, 1.4, 0.4, hz(note), glock);
+                }
+                k.tone(0.4, 1.3, 0.12, Sine, |u| hz(90.0) * (1.0 + 0.006 * (u * 50.0).sin()), swell).room(0.45, 1.8).wav(0.45)
+            }
+            Noise::Ask => c(0.6).bell(0.0, 0.3, 0.7, hz(74.0), glock).bell(0.12, 0.45, 0.8, hz(81.0), glock).room(0.2, 0.7).wav(0.4),
+            Noise::Right => c(0.9)
+                .bell(0.0, 0.4, 0.6, hz(79.0), glock)
+                .bell(0.09, 0.4, 0.6, hz(83.0), glock)
+                .bell(0.18, 0.7, 0.8, hz(86.0), glock)
+                .room(0.25, 0.9)
+                .wav(0.5),
+            Noise::Wrong => c(0.75)
+                .tone(0.0, 0.22, 1.0, Saw, |_| hz(51.0), hold)
+                .tone(0.25, 0.45, 1.0, Saw, |u| hz(47.0) * (1.0 - 0.04 * u), hold)
+                .dark(900.0)
+                .wav(0.45),
+            Noise::Notice => c(0.7).pluck(0.0, 0.6, 1.0, 74.0, 0.6).pluck(0.09, 0.6, 1.0, 78.0, 0.6).room(0.2, 0.7).wav(0.34),
+            Noise::Flash => {
+                // La cloche à main du crieur, puis son tambour.
+                let hand: &[(f32, f32, f32)] = &[(1.0, 1.0, 0.5), (2.0, 0.6, 0.3), (2.92, 0.5, 0.2), (4.1, 0.25, 0.1)];
+                let mut k = c(1.5);
+                for (n, at) in [0.0, 0.13, 0.26, 0.39, 0.52].into_iter().enumerate() {
+                    k = k.bell(at, 0.6, 0.6, if n % 2 == 0 { 940.0 } else { 1010.0 }, hand);
+                }
+                k.tone(0.75, 0.2, 1.0, Sine, slide(180.0, 90.0), ping)
+                    .tone(0.95, 0.4, 1.3, Sine, slide(180.0, 80.0), ping)
+                    .hiss(0.75, 0.1, 0.4, |_| (1800.0, 0.8), ping)
+                    .hiss(0.95, 0.2, 0.5, |_| (1800.0, 0.8), ping)
+                    .room(0.2, 0.9)
+                    .wav(0.6)
+            }
+            Noise::FlashOver => {
+                let mut k = c(1.4);
+                for (at, note, long) in [(0.0, 67.0, 0.13), (0.14, 67.0, 0.13), (0.28, 67.0, 0.13), (0.42, 72.0, 0.7), (0.42, 76.0, 0.7)] {
+                    k = k.tone(at, long, 0.6, Saw, move |_| hz(note), |u| hold(u) * (u * 30.0).min(1.0) * (1.0 - 0.4 * u));
+                }
+                k.dark(2100.0).room(0.25, 1.0).wav(0.5)
+            }
+            Noise::Joined => {
+                c(0.8).pluck(0.0, 0.5, 1.0, 67.0, 0.7).pluck(0.1, 0.5, 1.0, 71.0, 0.7).pluck(0.2, 0.6, 1.0, 74.0, 0.7).wav(0.42)
+            }
+            Noise::Gate => c(0.6).bell(0.0, 0.5, 0.6, hz(76.0), glock).bell(0.08, 0.5, 0.6, hz(83.0), glock).wav(0.42),
+            Noise::Countdown => c(0.14).tone(0.0, 0.12, 1.0, Tri, slide(880.0, 700.0), ping).wav(0.4),
+
+            Noise::Star => {
+                let mut k = c(1.7);
+                for (n, note) in [76.0, 80.0, 83.0, 88.0, 92.0].into_iter().enumerate() {
+                    k = k.tone(n as f32 * 0.06, 0.9, 0.35, Tri, move |u| hz(note) * (1.0 + 0.008 * (u * 60.0).sin()), ping);
+                }
+                k.room(0.5, 1.8).wav(0.45)
+            }
+            Noise::Block => c(0.62)
+                .tone(0.0, 0.07, 0.8, Square, |_| hz(81.0), hold)
+                .tone(0.07, 0.5, 0.8, Square, |_| hz(88.0), |u| (1.0 - u).powi(2))
+                .tone(0.0, 0.08, 1.0, Sine, slide(200.0, 110.0), ping)
+                .wav(0.34),
+            Noise::Sign => c(2.4)
+                .tone(0.0, 2.2, 0.5, Sine, |_| hz(50.0), swell)
+                .tone(0.1, 2.0, 0.4, Tri, |u| hz(57.0) * (1.0 + 0.004 * (u * 40.0).sin()), swell)
+                .bell(0.15, 1.8, 0.5, hz(81.0), glock)
+                .bell(0.45, 1.6, 0.4, hz(88.0), glock)
+                .room(0.6, 2.4)
+                .wav(0.5),
+            Noise::Clunk => c(0.95)
+                .tone(0.0, 0.3, 1.4, Sine, slide(110.0, 45.0), ping)
+                .hiss(0.0, 0.05, 1.0, |_| (1700.0, 1.0), ping)
+                .bell(0.0, 0.8, 0.45, 186.0, &[(1.0, 1.0, 0.5), (2.7, 0.7, 0.3), (4.3, 0.5, 0.2), (6.1, 0.3, 0.1)])
+                .hiss(0.12, 0.35, 0.35, |u| (3200.0 - 1700.0 * u, 1.4), ping)
+                .crush(1.6)
+                .room(0.35, 1.4)
+                .wav(0.75),
+            Noise::Vortex => c(3.0)
+                .hiss(
+                    0.0,
+                    1.6,
+                    1.4,
+                    |u| (400.0 + 1500.0 * (u * 4.0).min(1.0) * (1.0 - 0.7 * u), 0.7),
+                    |u| (u * 14.0).min(1.0) * (1.0 - u).powi(2),
+                )
+                .tone(0.0, 1.1, 1.1, Sine, slide(65.0, 200.0), swell)
+                .tone(0.55, 1.6, 0.8, Sine, slide(210.0, 48.0), |u| (1.0 - u).powi(2))
+                .hiss(0.9, 1.9, 0.6, |u| (900.0 - 500.0 * u, 1.4), |u| swell(u) * (0.7 + 0.3 * (u * 60.0).sin()))
+                .crush(1.3)
+                .room(0.4, 2.0)
+                .wav(0.9),
+            Noise::Cross => c(1.3)
+                .hiss(0.0, 0.9, 1.0, |u| (400.0 + 2600.0 * u * u, 2.6), swell)
+                .tone(0.0, 0.9, 0.5, Sine, |u| 160.0 + 700.0 * u * u + 40.0 * (u * 80.0).sin(), swell)
+                .room(0.4, 1.4)
+                .wav(0.55),
+            Noise::Bong => c(3.4)
+                .bell(
+                    0.0,
+                    3.3,
+                    0.6,
+                    92.0,
+                    &[(1.0, 1.0, 1.0), (1.52, 0.8, 0.8), (2.35, 0.7, 0.6), (3.18, 0.5, 0.4), (4.72, 0.35, 0.25), (6.6, 0.25, 0.12)],
+                )
+                .hiss(0.0, 0.06, 1.0, |_| (1100.0, 0.8), ping)
+                .room(0.4, 2.4)
+                .wav(0.9),
+            Noise::Iris => c(1.25)
+                .hiss(0.0, 1.05, 1.0, |u| (2300.0 + 2400.0 * u, 5.0), |u| swell(u) * (0.6 + 0.4 * (u * 260.0).sin()))
+                .bell(1.0, 0.24, 0.6, 520.0, &[(1.0, 1.0, 0.4), (2.7, 0.6, 0.2), (5.1, 0.4, 0.1)])
+                .wav(0.42),
+            Noise::Vworp => {
+                // Un vieux moteur qui renâcle : trois râles, chacun montant puis retombant.
+                let mut k = c(3.3);
+                for n in 0..3 {
+                    let at = n as f32 * 1.0;
+                    k = k.hiss(at, 0.95, 1.0, |u| (500.0 + 1300.0 * swell(u), 6.0), |u| swell(u) * (0.65 + 0.35 * (u * 70.0).sin())).tone(
+                        at,
+                        0.95,
+                        0.35,
+                        Saw,
+                        |u| 88.0 + 74.0 * swell(u),
+                        swell,
+                    );
+                }
+                k.dark(2600.0).room(0.35, 1.6).wav(0.55)
+            }
+            Noise::Pipe => {
+                let mut k = c(0.95);
+                for n in 0..5 {
+                    let f = 520.0 * 0.8_f32.powi(n);
+                    k = k.tone(n as f32 * 0.14, 0.12, 0.9, Square, slide(f, f * 0.62), hold);
+                }
+                k.dark(2300.0).room(0.2, 0.7).wav(0.4)
+            }
+            Noise::Ufo => c(3.0)
+                .tone(0.0, 2.9, 1.0, Sine, |u| 640.0 + 170.0 * (u * 2.9 * TAU * 4.6).sin() + 260.0 * u, swell)
+                .room(0.4, 1.6)
+                .wav(0.32),
+            Noise::Dragon => c(3.6)
+                .tone(0.0, 3.0, 1.0, Saw, |u| 62.0 + 34.0 * swell(u) + 7.0 * (u * 130.0).sin(), |u| swell(u).powf(0.6))
+                .hiss(0.0, 3.2, 1.0, |u| (260.0 + 420.0 * swell(u), 1.3), |u| swell(u) * (0.6 + 0.4 * (u * 95.0).sin()))
+                .dark(1200.0)
+                .crush(1.8)
+                .room(0.45, 2.6)
+                .wav(0.85),
+            Noise::Fin => {
+                // Deux notes graves, de plus en plus pressées.
+                let mut k = c(3.4);
+                for (n, at) in [0.0, 0.62, 1.2, 1.7, 2.1, 2.42, 2.7].into_iter().enumerate() {
+                    let note = if n % 2 == 0 { 38.0 } else { 40.0 };
+                    k = k.tone(at, 0.42, 0.7 + n as f32 * 0.06, Saw, move |_| hz(note), |u| (u * 22.0).min(1.0) * (1.0 - u));
+                }
+                k.dark(620.0).room(0.25, 1.4).wav(0.6)
+            }
+            Noise::Wish => {
+                let mut k = c(3.0);
+                for n in 0..14 {
+                    let note = 67.0 + [0.0, 4.0, 7.0, 11.0, 12.0, 16.0, 19.0][n % 7] + if n > 6 { 12.0 } else { 0.0 };
+                    k = k.bell(n as f32 * 0.07, 1.5, 0.35, hz(note), glock);
+                }
+                k.hiss(0.0, 2.2, 0.2, |u| (2500.0 + 3500.0 * u, 2.0), swell).room(0.6, 2.4).wav(0.5)
+            }
+            Noise::Beam => c(0.8)
+                .tone(0.0, 0.6, 1.0, Saw, slide(1500.0, 150.0), |u| (1.0 - u).powi(2))
+                .tone(0.0, 0.35, 1.2, Sine, slide(190.0, 45.0), ping)
+                .hiss(0.0, 0.5, 0.6, |u| (3200.0 - 2200.0 * u, 0.9), ping)
+                .crush(1.5)
+                .wav(0.7),
+            Noise::Burst => c(1.5)
+                .tone(0.0, 0.6, 1.4, Sine, slide(150.0, 34.0), ping)
+                .hiss(0.0, 0.7, 1.0, |u| (2600.0 * (1.0 - 0.85 * u), 0.7), |u| (1.0 - u).powi(2))
+                .tone(0.0, 0.5, 0.35, Tri, slide(1900.0, 240.0), ping)
+                .crush(1.5)
+                .room(0.3, 1.3)
+                .wav(0.8),
+            Noise::PadGood => {
+                c(1.0).bell(0.0, 0.9, 0.8, hz(69.0), glock).tone(0.0, 0.8, 0.4, Sine, |_| hz(57.0), ping).room(0.4, 1.4).wav(0.45)
+            }
+            Noise::PadBad => c(0.8).tone(0.0, 0.7, 1.0, Tri, slide(hz(50.0), hz(43.0)), |u| 1.0 - u).room(0.3, 1.2).wav(0.45),
+            Noise::Heart => c(0.75).pluck(0.0, 0.5, 0.8, 79.0, 0.5).pluck(0.13, 0.6, 0.8, 84.0, 0.5).room(0.2, 0.7).wav(0.32),
+            Noise::Modem => {
+                // Tonalité, numéro, puis deux machines qui se présentent en criant.
+                let mut k = c(6.4).tone(0.0, 0.7, 0.5, Sine, |_| 440.0, hold);
+                let rows = [697.0, 770.0, 852.0, 941.0];
+                let cols = [1209.0, 1336.0, 1477.0];
+                for (n, key) in [2_usize, 5, 0, 4, 9, 7].into_iter().enumerate() {
+                    let (a, b, at) = (rows[key / 3], cols[key % 3], 0.8 + n as f32 * 0.15);
+                    k = k.tone(at, 0.1, 0.4, Sine, flat(a), hold).tone(at, 0.1, 0.4, Sine, flat(b), hold);
+                }
+                k.tone(1.9, 0.7, 0.5, Sine, |_| 2100.0, hold)
+                    .tone(2.7, 0.5, 0.4, Sine, |u| if (u * 12.0) as i32 % 2 == 0 { 1300.0 } else { 2100.0 }, hold)
+                    .tone(3.2, 0.5, 0.4, Square, |u| if (u * 26.0) as i32 % 2 == 0 { 980.0 } else { 1180.0 }, hold)
+                    .hiss(3.7, 0.9, 1.2, |u| (1400.0 + 700.0 * (u * 21.0).sin().signum(), 1.6), hold)
+                    .tone(3.7, 0.9, 0.35, Saw, |u| 600.0 + 900.0 * ((u * 9.0) as i32 % 3) as f32, hold)
+                    .hiss(4.6, 1.7, 1.5, |u| (1800.0 + 500.0 * (u * 5.0).sin(), 0.7), |u| 1.0 - u * 0.8)
+                    .dark(3400.0)
+                    .wav(0.24)
+            }
+
+            Noise::Drumroll => {
+                let mut k = c(4.9);
+                for n in 0..112 {
+                    let at = n as f32 * 0.04;
+                    let u = at / 4.5;
+                    k = k.hiss(at, 0.07, 0.35 + 0.65 * u * u, |_| (2100.0, 0.7), ping).tone(
+                        at,
+                        0.07,
+                        0.3 + 0.4 * u * u,
+                        Tri,
+                        slide(210.0, 170.0),
+                        ping,
+                    );
+                }
+                k.room(0.15, 0.7).wav(0.5)
+            }
+            Noise::Third => fanfare(c(1.9), &[(0.0, 0.14, 60.0), (0.15, 1.0, 64.0)]).wav(0.55),
+            Noise::Second => fanfare(c(2.1), &[(0.0, 0.14, 62.0), (0.15, 0.14, 65.0), (0.3, 1.1, 69.0)]).wav(0.6),
+            Noise::First => fanfare(
+                c(3.6),
+                &[(0.0, 0.14, 60.0), (0.15, 0.14, 64.0), (0.3, 0.14, 67.0), (0.45, 0.4, 72.0), (0.87, 0.16, 67.0), (1.05, 1.7, 72.0)],
+            )
+            .hiss(1.05, 1.9, 0.5, |_| (5200.0, 0.6), |u| (1.0 - u).powi(2))
+            .wav(0.72),
+
+            Noise::Sea => c(17.0)
+                .hiss(
+                    0.0,
+                    17.0,
+                    1.0,
+                    |u| (420.0 + 260.0 * (u * 17.0 / 5.3 * TAU).sin(), 0.5),
+                    |u| 0.45 + 0.4 * (u * 17.0 / 5.3 * TAU).sin(),
+                )
+                .hiss(0.0, 17.0, 0.35, |_| (2600.0, 0.5), |u| (0.5 + 0.5 * (u * 17.0 / 5.3 * TAU - 0.9).sin()).powi(3))
+                .looped(1.5)
+                .wav(0.5),
+            Noise::Wind => c(15.0)
+                .hiss(
+                    0.0,
+                    15.0,
+                    1.0,
+                    |u| (330.0 + 170.0 * (u * 19.0).sin() + 90.0 * (u * 43.0).sin(), 2.2),
+                    |u| 0.6 + 0.35 * (u * 27.0).sin(),
+                )
+                .hiss(0.0, 15.0, 0.3, |u| (900.0 + 330.0 * (u * 31.0).sin(), 5.0), |u| 0.4 + 0.35 * (u * 21.0).sin())
+                .looped(1.5)
+                .wav(0.45),
+            Noise::Crickets => {
+                let mut k = c(8.5);
+                for n in 0..17 {
+                    let (at, f) = (n as f32 * 0.48 + (n * 37 % 11) as f32 * 0.012, 3900.0 + (n % 3) as f32 * 260.0);
+                    k = k.tone(
+                        at,
+                        0.32,
+                        0.3 + (n % 4) as f32 * 0.12,
+                        Sine,
+                        move |_| f,
+                        |u| swell(u) * (u * 0.32 * TAU * 27.0).sin().max(0.0),
+                    );
+                }
+                k.looped(0.4).wav(0.2)
+            }
+            Noise::Fire => c(7.0)
+                .hiss(0.0, 7.0, 0.5, |_| (320.0, 0.6), |u| 0.6 + 0.3 * (u * 50.0).sin())
+                .grains(0.0, 6.8, 1.0, 85, 0.012, (1300.0, 5200.0))
+                .looped(0.5)
+                .wav(0.42),
+            Noise::Ring => {
+                let wave = |f: f32| move |u: f32| f * (1.0 + 0.006 * (u * 10.0 * TAU * 0.7).sin());
+                c(10.0)
+                    .tone(0.0, 10.0, 0.6, Sine, wave(74.0), |_| 1.0)
+                    .tone(0.0, 10.0, 0.35, Sine, wave(111.0), |u| 0.6 + 0.4 * (u * 14.0).sin())
+                    .hiss(0.0, 10.0, 0.7, |u| (620.0 + 260.0 * (u * 37.0).sin(), 2.4), |u| 0.6 + 0.3 * (u * 23.0).sin())
+                    .looped(1.2)
+                    .wav(0.42)
+            }
+            Noise::Track => c(4.0)
+                .hiss(0.0, 4.0, 1.0, |_| (170.0, 0.9), |u| 0.7 + 0.3 * (u * 4.0 * TAU * 5.0).sin())
+                .hiss(0.0, 4.0, 0.3, |_| (1500.0, 2.0), |u| (0.5 + 0.5 * (u * 4.0 * TAU * 5.0).sin()).powi(4))
+                .looped(0.4)
+                .wav(0.5),
+            Noise::Sled => c(3.0)
+                .hiss(0.0, 3.0, 1.0, |u| (1900.0 + 500.0 * (u * 31.0).sin(), 0.6), |u| 0.8 + 0.2 * (u * 47.0).sin())
+                .looped(0.4)
+                .wav(0.34),
+            Noise::Glow => {
+                c(2.0).tone(0.0, 2.0, 0.6, Saw, |_| 220.0, |u| 0.7 + 0.3 * (u * 2.0 * TAU * 11.0).sin()).dark(1500.0).looped(0.25).wav(0.2)
+            }
+
+            Noise::BirdA => {
+                let mut k = c(0.95);
+                for (at, a, b) in [(0.0, 3100.0, 3900.0), (0.17, 3900.0, 3200.0), (0.33, 3300.0, 4300.0), (0.5, 4300.0, 3500.0)] {
+                    k = k.tone(at, 0.12, 0.8, Sine, slide(a, b), swell);
+                }
+                k.room(0.3, 1.0).wav(0.14)
+            }
+            Noise::BirdB => c(1.1)
+                .tone(0.0, 0.28, 0.8, Sine, slide(2500.0, 2380.0), swell)
+                .tone(0.4, 0.5, 0.8, Sine, |u| 2050.0 + 60.0 * (u * 40.0).sin(), swell)
+                .room(0.3, 1.2)
+                .wav(0.13),
+            Noise::BirdC => {
+                let mut k = c(1.1);
+                for n in 0..7 {
+                    k = k.tone(n as f32 * 0.09, 0.06, 0.7, Sine, slide(4600.0 - n as f32 * 130.0, 3700.0), swell);
+                }
+                k.room(0.25, 0.9).wav(0.12)
+            }
+            Noise::Gull => {
+                let mut k = c(1.7);
+                for (at, f) in [(0.0, 1250.0), (0.45, 1320.0), (0.85, 1180.0)] {
+                    k = k.tone(at, 0.36, 0.8, Reed, move |u| f * (1.0 + 0.35 * swell(u) - 0.2 * u), swell);
+                }
+                k.dark(3000.0).room(0.4, 1.5).wav(0.16)
+            }
+            Noise::Owl => c(1.9)
+                .tone(0.0, 0.32, 0.8, Sine, slide(420.0, 390.0), swell)
+                .tone(0.55, 0.2, 0.7, Sine, |_| 400.0, swell)
+                .tone(0.8, 0.8, 0.9, Sine, |u| 405.0 + 7.0 * (u * 30.0).sin(), swell)
+                .room(0.5, 1.8)
+                .wav(0.22),
+        }
+    }
+}
+
+/// Trois cuivres à l'accord, et un tambour dessous.
+fn fanfare(mut k: Clip, notes: &[(f32, f32, f32)]) -> Clip {
+    for (at, long, note) in notes {
+        for (up, amp) in [(0.0, 0.6), (4.0, 0.4), (7.0, 0.42), (12.0, 0.3)] {
+            let f = hz(note + up);
+            k = k.tone(
+                *at,
+                *long,
+                amp,
+                Saw,
+                move |u| f * (1.0 - 0.02 * (-u * 30.0).exp()),
+                |u| hold(u) * (u * 24.0).min(1.0) * (1.0 - 0.35 * u),
+            );
+        }
+        k = k.tone(*at, 0.35, 0.9, Sine, |u| 130.0 * 0.45_f32.powf(u), ping);
+    }
+    k.dark(2600.0).room(0.35, 1.5)
+}
+
+/// Une phrase baragouinée : le texte donne la mélodie, le personnage donne la voix.
+pub fn babble(voice: u32, child: bool, text: &str) -> Vec<u8> {
+    const STEPS: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0];
+    let letters: Vec<char> = text.chars().collect();
+    let count = letters.len().div_ceil(4).clamp(2, 11);
+    // Répartit les voix sans que deux voisins se ressemblent.
+    let seat = (voice as f32 * 0.618_034).fract();
+    let base = if child { 430.0 * (seat * 0.45).exp2() } else { 165.0 * (seat * 0.9).exp2() };
+    let blip = if child { 0.07 } else { 0.085 };
+    let asks = text.trim_end().ends_with('?');
+    let loud = if text.contains('!') { 1.25 } else { 1.0 };
+    let mut clip = Clip::new(count as f32 * blip * 1.9 + 0.2, voice);
+    let mut at = 0.01;
+    for k in 0..count {
+        let c = letters.get((k * 4) % letters.len().max(1)).map_or(0, |c| *c as u32);
+        let last = k == count - 1;
+        let degree = if last && asks { 4 } else { ((c as usize) + k * 3) % if last { 2 } else { 5 } };
+        let f = base * (STEPS[degree] / 12.0).exp2();
+        let up = if last && asks { 0.25 } else { 0.05 };
+        // La voyelle : un peu plus ouverte ou plus fermée selon la lettre.
+        let open = 0.25 + (c % 5) as f32 * 0.12;
+        clip = clip.tone(at, blip * 1.15, 0.8 * loud, Reed, move |u| f * (0.95 + up * u), swell);
+        clip = clip.tone(at, blip * 1.15, open * loud, Tri, move |u| f * 2.0 * (0.95 + up * u), swell);
+        // Une espace est une respiration entre deux mots.
+        at += blip * if letters.get(k * 4 + 3) == Some(&' ') { 1.8 } else { 1.2 };
+    }
+    clip.dark(if child { 2600.0 } else { 1500.0 }).wav(0.3 * loud)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn samples(wav: &[u8]) -> Vec<f32> {
+        wav[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_767.0).collect()
+    }
+
+    #[test]
+    fn every_noise_is_heard_and_clean() {
+        for n in Noise::ALL {
+            let s = samples(&n.make());
+            let peak = s.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+            assert!(s.iter().all(|v| v.is_finite()) && (0.05..1.0).contains(&peak), "{n:?} : crête {peak}");
+            if !Noise::LOOPS.contains(n) {
+                // Aucun claquement à la fin.
+                let end = s[s.len().saturating_sub(40)..].iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+                assert!(end < peak * 0.12, "{n:?} finit sec : {end} pour {peak}");
+            }
+        }
+    }
+
+    #[test]
+    fn babble_follows_the_text() {
+        let short = babble(3, false, "Hé !");
+        let long = babble(3, false, "Mes moutons ne mordent pas. Ils jugent.");
+        assert!(long.len() > short.len() * 2);
+        assert_eq!(babble(3, false, "Oh !"), babble(3, false, "Oh !"));
+        babble(0, true, "");
+    }
+}

@@ -1,0 +1,302 @@
+//! Ce qui se passe dans la partie et sur l'interface, traduit en bruits.
+
+use bevy::audio::Volume;
+use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
+use game::{BodyId, Emote, Event, FOLK, GATES, Item, Shot, secret};
+use world::island::DEEP;
+
+use super::{NEAR, Noise, Play, Voice, gain, noises, scale, speak};
+use crate::cast::Shown;
+use crate::decor::Clunk;
+use crate::eye::Eye;
+use crate::hud::Hud;
+use crate::look::Land;
+use crate::menu::{Menu, Page};
+use crate::party::{Heard, Party, folk};
+use crate::settings::Settings;
+use crate::ui::{Order, Pick};
+
+pub fn plug(app: &mut App) {
+    app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem));
+}
+
+/// Le cri d'une bête ou d'un objet.
+fn cry(item: Item) -> Option<Noise> {
+    Some(match item {
+        Item::Sheep => Noise::Bleat,
+        Item::Goose => Noise::Honk,
+        Item::Hen | Item::GoldHen => Noise::Cluck,
+        Item::Cow => Noise::Moo,
+        Item::Cat => Noise::Meow,
+        Item::Duck => Noise::Quack,
+        Item::Cowbell => Noise::Cowbell,
+        Item::Horn => Noise::Horn,
+        _ => return None,
+    })
+}
+
+/// Chacun a sa voix, toujours la même.
+fn voice(id: BodyId) -> (u32, bool) {
+    // Tous les joueurs sont des enfants.
+    (id as u32 + 1, id < FOLK || folk(id).is_some_and(|w| w.child()))
+}
+
+/// Les gens baragouinent leur texte.
+fn speech(
+    mut commands: Commands,
+    (set, party, shown, eye): (Res<Settings>, Res<Party>, Res<Shown>, Res<Eye>),
+    mut sources: ResMut<Assets<AudioSource>>,
+    mut heard: MessageReader<Heard>,
+    voices: Query<(), With<Voice>>,
+) {
+    let master = gain(set.sounds);
+    for Heard(e) in heard.read() {
+        let at = |id: BodyId| shown.0.get(&id).copied();
+        let (id, text, at) = match e {
+            Event::Say { who, text } => (*who, text.as_str(), at(*who)),
+            Event::Shout { at, text } => (FOLK + 40, text.as_str(), Some(Vec3::from(*at))),
+            Event::Emote { player, emote: Emote::Laugh } => (*player as BodyId, "ha ha ha ha !", at(*player as BodyId)),
+            Event::Emote { player, emote: Emote::Cheer } => (*player as BodyId, "Hourra !", at(*player as BodyId)),
+            _ => continue,
+        };
+        let Some(at) = at else { continue };
+        if master == 0.0 || voices.iter().count() > super::VOICES || at.distance(eye.target) > 34.0 {
+            continue;
+        }
+        let (seed, child) = voice(id);
+        let bytes = noises::babble(seed, child, text);
+        let own = if id == party.me as BodyId { 0.7 } else { 1.0 };
+        debug!("voix {id} : {text}");
+        speak(&mut commands, sources.add(AudioSource { bytes: bytes.into() }), Some(at + Vec3::Y), master * own, 1.0, NEAR);
+    }
+}
+
+fn listen(
+    (land, party, shown, eye): (Res<Land>, Res<Party>, Res<Shown>, Res<Eye>),
+    mut heard: MessageReader<Heard>,
+    mut clunks: MessageReader<Clunk>,
+    mut play: MessageWriter<Play>,
+) {
+    let island = &*land.0;
+    let me = party.me;
+    let body = |id: BodyId| shown.0.get(&id).copied().unwrap_or(eye.target);
+    let player = |id: u8| body(id as BodyId);
+    // L'anneau que l'on a sous les yeux : la plage ou la grotte.
+    let ring = island.spot(if eye.target.y < DEEP { "anneauB" } else { "anneauA" }).at + Vec3::Y * 2.0;
+    for _ in clunks.read() {
+        play.write(Play::at(Noise::Clunk, ring));
+    }
+    for Heard(e) in heard.read() {
+        // Un bruit au loin pour les autres, un air de fête pour soi.
+        let own = |id: u8, noise: Noise| if id == me { Play::new(noise) } else { Play::at(noise, player(id)).loud(0.55) };
+        let p = match e {
+            Event::Prank { player, .. } => own(*player, Noise::Prank),
+            Event::Points { player, .. } if *player == me => Play::new(Noise::Points),
+            Event::Notice(_) => Play::new(Noise::Notice).loud(0.7),
+            Event::Splat { at, .. } => Play::at(Noise::Splat, Vec3::from(*at)),
+            Event::Thud { at, force } => {
+                Play::at(Noise::Thud, Vec3::from(*at)).loud((0.2 + force * 0.9).min(1.2)).speed(1.25 - force * 0.35)
+            }
+            Event::Splash { at, force } => {
+                Play::at(Noise::Splash, Vec3::from(*at)).loud((0.3 + force * 0.7).min(1.2)).speed(1.2 - force * 0.25)
+            }
+            Event::Grab { player: id, item } => {
+                if let Some(cry) = cry(*item) {
+                    play.write(Play::at(cry, player(*id)).speed(1.1));
+                }
+                Play::at(Noise::Grab, player(*id))
+            }
+            Event::Throw { player: id } => Play::at(Noise::Throw, player(*id)),
+            Event::Eat { player: id, .. } => Play::at(Noise::Crunch, player(*id)),
+            Event::Bell { .. } => Play::at(Noise::Bell, island.spot("cloche").at),
+            Event::Bleat { id } => Play::at(Noise::Bleat, body(*id)).speed(0.92 + (*id % 7) as f32 * 0.03),
+            Event::Honk { at, item } => match cry(*item) {
+                Some(cry) => Play::at(cry, Vec3::from(*at)),
+                None => continue,
+            },
+            Event::Snore { at } => Play::at(Noise::Snore, Vec3::from(*at)),
+            Event::Vworp { at } => Play::at(Noise::Vworp, Vec3::from(*at)),
+            Event::Goal { at } => {
+                play.write(Play::at(Noise::Whistle, Vec3::from(*at)));
+                Play::at(Noise::Cheer, Vec3::from(*at)).after(0.25)
+            }
+            Event::Punch { at, hit, .. } => Play::at(if *hit { Noise::Punch } else { Noise::Miss }, Vec3::from(*at)),
+            Event::Ko { id } => Play::at(Noise::Ko, body(*id)),
+            Event::Shot { shot, from, .. } => match shot {
+                Shot::Snow => Play::at(Noise::Throw, Vec3::from(*from)).loud(0.7).speed(1.25),
+                Shot::Energy => Play::at(Noise::Beam, Vec3::from(*from)),
+            },
+            Event::Burst { shot, at, .. } => Play::at(if *shot == Shot::Snow { Noise::Puff } else { Noise::Burst }, Vec3::from(*at)),
+            Event::Secret { player, .. } => own(*player, Noise::Secret),
+            Event::Read { .. } => Play::new(Noise::Open),
+            Event::Star { .. } => Play::new(Noise::Star),
+            Event::Block { k } => Play::at(Noise::Block, island.nth("bloc", *k).at),
+            Event::Sign { .. } => Play::new(Noise::Sign),
+            Event::Bong { ring } => Play::at(Noise::Bong, island.spot(["anneauA", "anneauB"][*ring as usize % 2]).at),
+            Event::Vortex => Play::at(Noise::Vortex, ring),
+            Event::Cross { at } => Play::at(Noise::Cross, Vec3::from(*at)),
+            Event::Ufo { at } => Play::at(Noise::Ufo, Vec3::from(*at) + Vec3::Y * 8.0),
+            Event::Dragon { on } => Play::new(Noise::Dragon).speed(if *on { 1.0 } else { 1.25 }).loud(if *on { 1.0 } else { 0.5 }),
+            Event::Fin { player: id } => Play::at(Noise::Fin, player(*id)),
+            Event::Wish { .. } => Play::new(Noise::Wish),
+            Event::Launch { player: id, .. } => Play::at(Noise::Whoosh, player(*id)),
+            Event::Teleport { at, .. } => {
+                let at = Vec3::from(*at);
+                let pipe = [island.nth("secret", secret::PIPE as u8), island.spot("tuyauB")].iter().any(|s| s.at.distance(at) < 4.0);
+                Play::at(if pipe { Noise::Pipe } else { Noise::Whoosh }, at)
+            }
+            Event::Chased { player, by, on: true } if *player == me => Play::at(Noise::Whistle, body(by.body())),
+            Event::Caught { player: id, .. } => own(*id, Noise::Caught),
+            Event::Cannon => Play::at(Noise::Cannon, island.spot("canon").at),
+            Event::Sneeze { at } => Play::at(Noise::Sneeze, Vec3::from(*at)),
+            Event::Knock { door, open } => {
+                let at = island.nth("porte", *door).at + Vec3::Y;
+                Play::at(if *open { Noise::Latch } else { Noise::Knock }, at)
+            }
+            Event::Rocket { at, .. } => {
+                let at = Vec3::from(*at);
+                play.write(Play::at(Noise::Boom, at + Vec3::Y * 26.0).after(1.35));
+                Play::at(Noise::Rocket, at)
+            }
+            Event::Bite => Play::new(Noise::Gate).speed(1.3),
+            Event::Fishing(true) => Play::new(Noise::Splash).loud(0.3).speed(1.6).after(0.4),
+            Event::Button { player, .. } => own(*player, Noise::Coin),
+            Event::Checkpoint { player, k } if *player == me => {
+                Play::new(if *k as usize == GATES.len() { Noise::FlashOver } else { Noise::Gate }).speed(1.0 + *k as f32 * 0.03)
+            }
+            Event::Pad { k, good } => {
+                let at = game::pads(island)[*k as usize % 4];
+                Play::at(if *good { Noise::PadGood } else { Noise::PadBad }, at).speed([1.0, 1.122, 1.26, 1.498][*k as usize % 4])
+            }
+            Event::Ask(_) => Play::new(Noise::Ask),
+            Event::Told { right, .. } => Play::new(if *right { Noise::Right } else { Noise::Wrong }),
+            Event::FlashOver { .. } => Play::new(Noise::FlashOver),
+            Event::Pet { at } => Play::at(Noise::Heart, Vec3::from(*at)),
+            Event::Dig { at } => Play::at(Noise::Dig, Vec3::from(*at)),
+            Event::Joined(_) => Play::new(Noise::Joined),
+            Event::Left(_) => Play::new(Noise::Joined).speed(0.7),
+            _ => continue,
+        };
+        // Deux fois le même bruit n'est jamais tout à fait le même bruit.
+        let wobble = if p.at.is_some() && scale(p.noise) == NEAR { 0.94 + (party.now * 7.3).fract() * 0.12 } else { 1.0 };
+        play.write(p.speed(p.speed * wobble));
+    }
+}
+
+/// Ce que l'état de la partie change sans l'annoncer.
+#[derive(Default, PartialEq, Clone, Copy)]
+struct Was {
+    flash: bool,
+    red: bool,
+    iris: [bool; 2],
+    gate: bool,
+    /// Secondes affichées à la fin d'un défi.
+    left: i32,
+}
+
+fn changes((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), mut was: Local<Option<Was>>, mut play: MessageWriter<Play>) {
+    let Some(state) = party.state.as_ref() else {
+        *was = None;
+        return;
+    };
+    let left = state.flash.as_ref().map_or(99, |f| (-party.since(f.until)).ceil() as i32);
+    let is = Was {
+        flash: state.flash.is_some(),
+        red: state.flash.as_ref().is_some_and(|f| f.red),
+        iris: state.fixtures.iris,
+        gate: state.fixtures.gate,
+        left,
+    };
+    let Some(old) = was.replace(is).filter(|old| *old != is) else { return };
+    if is.flash && !old.flash {
+        play.write(Play::new(Noise::Flash));
+    }
+    if is.flash && old.flash && is.red != old.red {
+        play.write(if is.red { Play::new(Noise::Whistle) } else { Play::new(Noise::Gate) });
+    }
+    if is.flash && is.left < old.left && (1..=5).contains(&is.left) {
+        play.write(Play::new(Noise::Countdown).speed(if is.left == 1 { 1.5 } else { 1.0 }));
+    }
+    for (k, name) in ["anneauA", "anneauB"].iter().enumerate() {
+        if is.iris[k] != old.iris[k] {
+            play.write(Play::at(Noise::Iris, land.0.spot(name).at + Vec3::Y * 2.0).speed(if is.iris[k] { 1.0 } else { 0.9 }));
+        }
+    }
+    if is.gate != old.gate {
+        let at = land.0.spot("portail").at;
+        if at.distance(eye.target) < 60.0 {
+            play.write(Play::at(Noise::Latch, at));
+        }
+    }
+}
+
+/// Un bouton appuyé, à la souris ou au clavier.
+fn click(_: On<Activate>, mut play: MessageWriter<Play>) {
+    play.write(Play::new(Noise::Click));
+}
+
+/// Un bouton visé, une page tournée.
+fn buttons(
+    (pick, menu, hud, party): (Res<Pick>, Res<Menu>, Res<Hud>, Res<Party>),
+    all: Query<(), With<Order>>,
+    mut was: Local<Option<(usize, Page, u8)>>,
+    mut play: MessageWriter<Play>,
+) {
+    let sheet = hud.page();
+    let is = (pick.0, menu.page, sheet);
+    let Some(old) = was.replace(is).filter(|old| *old != is) else { return };
+    if old.1 != is.1 || old.2 != is.2 {
+        let close = if old.2 != is.2 { is.2 == 0 } else { is.1 == Page::Play && party.on() };
+        play.write(Play::new(if close { Noise::Close } else { Noise::Open }));
+    } else if !all.is_empty() {
+        play.write(Play::new(Noise::Tick));
+    }
+}
+
+#[derive(Component)]
+struct Modem;
+
+/// Le temps de joindre un ami, un vieux modem chante.
+fn modem(
+    mut commands: Commands,
+    (party, set, bank): (Res<Party>, Res<Settings>, Res<super::Bank>),
+    all: Query<Entity, With<Modem>>,
+    mut called: Local<bool>,
+) {
+    let calling = party.on() && !party.host && !party.ready();
+    if calling
+        && !*called
+        && let Some(source) = bank.ready.get(&super::Key::Noise(Noise::Modem))
+    {
+        *called = true;
+        commands.spawn((Modem, AudioPlayer(source.clone()), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain(set.sounds)))));
+    }
+    if !calling {
+        *called = false;
+        for e in &all {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world::Island;
+
+    #[test]
+    fn every_animal_has_a_cry() {
+        for item in Item::ALL.iter().filter(|i| i.alive()) {
+            assert!(cry(*item).is_some(), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn places_that_make_noise_exist() {
+        let island = Island::new();
+        for name in ["cloche", "canon", "portail", "anneauA", "anneauB", "tuyauB", "bloc0", "porte0"] {
+            assert!(island.spots.contains_key(name), "{name}");
+        }
+    }
+}

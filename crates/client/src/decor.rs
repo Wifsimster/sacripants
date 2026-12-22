@@ -333,7 +333,7 @@ fn stir(
             }
             Piece::Phone => {
                 let (k, since) = show.phone.unwrap_or((0, -9.0));
-                let s = island.spot(&format!("cabine{k}"));
+                let s = island.nth("cabine", k);
                 (at.translation, at.rotation) = (s.at, Quat::from_rotation_y(s.yaw));
                 // Elle arrive comme elle part : par à-coups.
                 let age = t - since;
@@ -608,7 +608,7 @@ fn block_ways(party: Res<Party>, land: Res<Land>, mut show: ResMut<Show>, mut so
         if let Some((_, h)) = show.box_.take() {
             world.remove_collider(h);
         }
-        let s = island.spot(&format!("cabine{phone}"));
+        let s = island.nth("cabine", phone);
         let c = ColliderBuilder::cuboid(0.82, 1.7, 0.82).translation(s.at + Vec3::Y * 1.7).rotation(Vec3::Y * s.yaw);
         show.box_ = Some((phone, world.insert_collider(c, None)));
     }

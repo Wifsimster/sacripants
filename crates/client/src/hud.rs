@@ -110,6 +110,19 @@ impl FromWorld for Hud {
 }
 
 impl Hud {
+    /// Quelqu'un nous court après.
+    pub fn hunted(&self) -> bool {
+        !self.chased.is_empty()
+    }
+    /// La page ouverte, pour savoir quand elle change ; 0 : aucune.
+    pub fn page(&self) -> u8 {
+        match &self.sheet {
+            None => 0,
+            Some(Sheet::Map) => 1,
+            Some(Sheet::Dial(_)) => 2,
+            Some(Sheet::Book(n)) => 3 + *n as u8,
+        }
+    }
     /// Tout oublier, sauf la durée choisie.
     fn clear(&mut self) {
         (self.sheet, self.ask, self.told, self.read, self.notice, self.over) = (None, None, None, None, None, None);
@@ -768,18 +781,25 @@ fn middle(
 
     // Quelqu'un est à nos trousses.
     let hunted = (clear && !hud.chased.is_empty()).then(|| {
-        let names: Vec<_> = hud.chased.iter().map(|w| w.sheet().name).collect();
+        // Le prénom suffit : quand on court, on ne lit pas les titres.
+        let mut names: Vec<_> = hud.chased.iter().map(|w| w.sheet().name.split(',').next().unwrap_or("").to_string()).collect();
         let verb = if names.len() > 1 { "te poursuivent" } else { "te poursuit" };
-        format!("{} {verb} ! Sème-les, ou cache-toi dans un buisson.", names.join(" et "))
+        if names.len() > 2 {
+            let others = names.len() - 1;
+            names.truncate(1);
+            names.push(format!("{others} autres"));
+        }
+        format!("{} {verb} !", names.join(" et "))
     });
     let low = flash.is_some();
     regions.keep(&mut commands, Slot::Chased, hunted.as_ref().map(|h| format!("{h}{low}")), |commands, _| {
         commands
             .spawn(strip(Node { top: px(if low { 208.0 } else { 34.0 }), ..default() }))
             .with_children(|p| {
-                let node = Node { padding: UiRect::axes(px(24), px(9)), ..default() };
+                let node = Node { padding: UiRect::axes(px(24), px(9)), align_items: AlignItems::Center, ..column(0.0) };
                 p.spawn((panel(node, RED, 22.0), slide(true, vec2(0.0, -200.0), 0.0))).with_children(|p| {
                     p.spawn(f.big(hunted.as_deref().unwrap_or(""), 27.0, 0xffffff));
+                    p.spawn(f.text("Sème-les, ou cache-toi dans un buisson.", 21.0, 0xffffff));
                 });
             })
             .id()

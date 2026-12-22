@@ -21,7 +21,7 @@ mod wonders;
 use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
 
-pub use flash::{Flash, FlashInfo, FlashKind};
+pub use flash::{Flash, FlashInfo, FlashKind, REHEARSAL};
 pub use folk::Who;
 pub use item::Item;
 pub use offers::{Key, Offer, Places, View, offers};

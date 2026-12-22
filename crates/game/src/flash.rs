@@ -1,5 +1,7 @@
 //! Les défis éclairs que lance le crieur, toutes les minutes et demie : tout le monde lâche tout et court.
 
+use std::sync::Mutex;
+
 use world::glam::{Vec3, vec2};
 use world::phys::TALL;
 
@@ -56,6 +58,9 @@ impl FlashKind {
         matches!(self, FlashKind::Tomato | FlashKind::Snow)
     }
 }
+
+/// Pour les vérifications dans le vrai jeu : l'épreuve à lancer sans attendre.
+pub static REHEARSAL: Mutex<Option<FlashKind>> = Mutex::new(None);
 
 pub struct Flash {
     pub kind: FlashKind,
@@ -229,7 +234,7 @@ impl Game {
         self.flash = Some(f);
     }
 
-    fn pick_flash(&mut self) -> FlashKind {
+    pub(crate) fn pick_flash(&mut self) -> FlashKind {
         let alone = self.online().len() < 2;
         let good: Vec<_> =
             FlashKind::ALL.iter().copied().filter(|k| Some(*k) != self.last_flash && !(alone && *k == FlashKind::Stage)).collect();
@@ -275,6 +280,10 @@ impl Game {
         if !self.scoring() {
             self.flash = None;
             return;
+        }
+        if let Some(kind) = REHEARSAL.lock().ok().and_then(|mut r| r.take()) {
+            self.end_flash();
+            self.begin_flash(kind);
         }
         let Some(kind) = self.flash.as_ref().map(|f| f.kind) else {
             if now > self.next_flash && !self.players.is_empty() && self.phase < 0.665 {

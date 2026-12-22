@@ -86,7 +86,7 @@ impl Places {
     /// La cabine bleue ne tient pas en place : on la cherche là où elle est.
     pub fn at(&self, place: Place, island: &Island, phone: u8) -> Option<(Vec3, f32)> {
         if place == Place::Secret(secret::PHONE_BOX as u8) {
-            return Some((island.spot(&format!("cabine{phone}")).at, 2.4));
+            return Some((island.nth("cabine", phone).at, 2.4));
         }
         self.0.iter().find(|p| p.0 == place).map(|p| (p.1, p.2))
     }
