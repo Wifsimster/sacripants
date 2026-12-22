@@ -134,7 +134,14 @@ pub fn row(gap: f32) -> Node {
 /// Une touche de clavier dessinée.
 pub fn key(p: &mut ChildSpawnerCommands, f: &Fonts, text: &str) {
     p.spawn((
-        Node { padding: UiRect::axes(px(12), px(2)), min_width: px(40), justify_content: JustifyContent::Center, border: UiRect { left: px(3), right: px(3), top: px(3), bottom: px(6) }, border_radius: BorderRadius::all(px(10)), ..default() },
+        Node {
+            padding: UiRect::axes(px(12), px(2)),
+            min_width: px(40),
+            justify_content: JustifyContent::Center,
+            border: UiRect { left: px(3), right: px(3), top: px(3), bottom: px(6) },
+            border_radius: BorderRadius::all(px(10)),
+            ..default()
+        },
         BackgroundColor(hex(PAPER)),
         BorderColor::all(hex(PLUM)),
         Pickable::IGNORE,
@@ -184,7 +191,11 @@ fn keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, all: Query<(Ent
     }
 }
 
-fn shake(time: Res<Time<Real>>, pick: Res<Pick>, mut all: Query<(&mut Motion, &mut UiTransform, Option<&Order>, Option<&Face>, Option<&mut BackgroundColor>, Has<Pressed>)>) {
+fn shake(
+    time: Res<Time<Real>>,
+    pick: Res<Pick>,
+    mut all: Query<(&mut Motion, &mut UiTransform, Option<&Order>, Option<&Face>, Option<&mut BackgroundColor>, Has<Pressed>)>,
+) {
     let dt = time.delta_secs().min(0.05);
     for (mut m, mut t, order, face, paint, pressed) in &mut all {
         m.age += dt;

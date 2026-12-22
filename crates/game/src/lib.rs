@@ -15,17 +15,19 @@ pub mod pranks;
 mod props;
 mod quiz;
 pub mod roads;
+pub mod robot;
 mod wonders;
 
 use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
 
-pub use flash::{Flash, FlashInfo};
+pub use flash::{Flash, FlashInfo, FlashKind};
 pub use folk::Who;
 pub use item::Item;
-pub use offers::{Offer, offers};
+pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
 pub use pranks::{PRANKS, Prank};
+pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
@@ -104,6 +106,8 @@ numbered! {
         Whistle,
         /// Le poing en avant.
         Punch,
+        /// Le bras armé derrière la tête.
+        Throw,
         /// Soulevé par quelqu'un d'autre.
         Held,
         /// Les bras en arrière.
@@ -303,8 +307,13 @@ pub enum Ring {
     #[default]
     Shut,
     /// `good` : l'adresse mène quelque part.
-    Dialing { since: u32, good: bool },
-    Open { since: u32 },
+    Dialing {
+        since: u32,
+        good: bool,
+    },
+    Open {
+        since: u32,
+    },
 }
 
 impl Ring {
@@ -323,21 +332,16 @@ pub enum Place {
     Boat,
     Cannon,
     Well,
-    Fountain,
     Door(u8),
     Fire,
     Sword,
     Sphinx,
     Race,
     Fishing(u8),
-    Pad(u8),
     Dig(u8),
-    Bench,
-    Fireworks,
-    Stall(u8),
     /// Un clin d'œil, par son numéro.
     Secret(u8),
-    /// Un pupitre de l'anneau : recomposer l'adresse connue, puis manœuvrer l'iris.
+    /// Un pupitre de l'anneau. Le client y ouvre le cadran : rien à demander à l'hôte.
     Desk(u8),
     Iris(u8),
     /// Une stèle et son signe.
@@ -347,6 +351,7 @@ pub enum Place {
     /// La corde de la grotte, et son coffre.
     Rope,
     Hoard,
+    /// La stèle des ruines, qui lance le jeu des quatre disques.
     Ruins,
 }
 
@@ -360,6 +365,7 @@ pub enum Act {
         dir: [f32; 3],
         power: f32,
     },
+    /// Mange ce que l'on tient, le fait sonner, ou l'allume.
     Eat,
     /// Met sur sa tête ce que l'on tient, ou enlève son chapeau.
     Wear,
@@ -475,7 +481,6 @@ pub struct FolkInfo {
     pub who: Who,
     pub hat: Option<Hat>,
     pub angry: bool,
-    pub hold: Option<Item>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -521,7 +526,27 @@ pub struct Fixtures {
 
 impl Default for Fixtures {
     fn default() -> Self {
-        Self { gate: false, fire: true, moustache: false, giant_awake: false, sword: true, statue_hat: None, scarecrow_hat: None, moored: true, dug: 0, pad: None, stars: 0, blocks: 0, phone: 0, dragon: false, address: [1, 2, 3, 4, 5, 6], signs: 0, known: false, ring: Ring::Shut, iris: [false; 2] }
+        Self {
+            gate: false,
+            fire: true,
+            moustache: false,
+            giant_awake: false,
+            sword: true,
+            statue_hat: None,
+            scarecrow_hat: None,
+            moored: true,
+            dug: 0,
+            pad: None,
+            stars: 0,
+            blocks: 0,
+            phone: 0,
+            dragon: false,
+            address: [1, 2, 3, 4, 5, 6],
+            signs: 0,
+            known: false,
+            ring: Ring::Shut,
+            iris: [false; 2],
+        }
     }
 }
 
@@ -620,71 +645,216 @@ impl Shot {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Event {
     /// Quelqu'un parle.
-    Say { who: BodyId, text: String },
+    Say {
+        who: BodyId,
+        text: String,
+    },
     /// Une bêtise de plus dans le carnet.
-    Prank { player: PlayerId, prank: Prank, points: u32, first: bool, unseen: bool },
+    Prank {
+        player: PlayerId,
+        prank: Prank,
+        points: u32,
+        first: bool,
+        unseen: bool,
+    },
     /// Des points pour autre chose.
-    Points { player: PlayerId, points: u32, why: String },
+    Points {
+        player: PlayerId,
+        points: u32,
+        why: String,
+    },
     /// Un mot du jeu, en haut de l'écran.
     Notice(String),
     /// Le bruit et l'effet d'un objet qui s'écrase.
-    Splat { at: [f32; 3], item: Item },
-    Thud { at: [f32; 3], force: f32 },
-    Splash { at: [f32; 3], force: f32 },
-    Grab { player: PlayerId, item: Item },
-    Throw { player: PlayerId },
-    Eat { player: PlayerId, item: Item },
-    Bell { by: PlayerId },
-    Bleat { id: BodyId },
-    Honk { at: [f32; 3], item: Item },
-    Punch { by: PlayerId, at: [f32; 3], hit: bool },
+    Splat {
+        at: [f32; 3],
+        item: Item,
+    },
+    Thud {
+        at: [f32; 3],
+        force: f32,
+    },
+    Splash {
+        at: [f32; 3],
+        force: f32,
+    },
+    Grab {
+        player: PlayerId,
+        item: Item,
+    },
+    Throw {
+        player: PlayerId,
+    },
+    Eat {
+        player: PlayerId,
+        item: Item,
+    },
+    Bell {
+        by: PlayerId,
+    },
+    Bleat {
+        id: BodyId,
+    },
+    Honk {
+        at: [f32; 3],
+        item: Item,
+    },
+    Snore {
+        at: [f32; 3],
+    },
+    /// Une voix, derrière une porte ou dans la montagne.
+    Shout {
+        at: [f32; 3],
+        text: String,
+    },
+    /// La cabine bleue s'en va, ou arrive.
+    Vworp {
+        at: [f32; 3],
+    },
+    Goal {
+        at: [f32; 3],
+    },
+    Punch {
+        by: PlayerId,
+        at: [f32; 3],
+        hit: bool,
+    },
     /// Hors de combat, des étoiles autour de la tête.
-    Ko { id: BodyId },
-    Shot { id: u16, by: BodyId, shot: Shot, from: [f32; 3], vel: [f32; 3] },
-    Burst { id: u16, shot: Shot, at: [f32; 3] },
+    Ko {
+        id: BodyId,
+    },
+    Shot {
+        id: u16,
+        by: BodyId,
+        shot: Shot,
+        from: [f32; 3],
+        vel: [f32; 3],
+    },
+    Burst {
+        id: u16,
+        shot: Shot,
+        at: [f32; 3],
+    },
     /// Un clin d'œil de plus.
-    Secret { player: PlayerId, k: u8, points: u32 },
+    Secret {
+        player: PlayerId,
+        k: u8,
+        points: u32,
+    },
     /// Un texte à lire, pour soi seul.
-    Read { title: String, text: String },
-    Star { player: PlayerId, k: u8 },
-    Block { k: u8 },
+    Read {
+        title: String,
+        text: String,
+    },
+    Star {
+        player: PlayerId,
+        k: u8,
+    },
+    Block {
+        k: u8,
+    },
     /// Un signe relevé pour tout le monde.
-    Sign { player: PlayerId, k: u8 },
+    Sign {
+        player: PlayerId,
+        k: u8,
+    },
     /// BONG sur l'iris fermé.
-    Bong { ring: u8 },
+    Bong {
+        ring: u8,
+    },
     /// Le vortex qui jaillit.
     Vortex,
-    Cross { at: [f32; 3] },
-    Ufo { at: [f32; 3] },
-    Dragon { on: bool },
+    Cross {
+        at: [f32; 3],
+    },
+    Ufo {
+        at: [f32; 3],
+    },
+    Dragon {
+        on: bool,
+    },
     /// L'aileron tourne autour de ce joueur.
-    Fin { player: PlayerId },
-    Wish { player: PlayerId, k: u8 },
+    Fin {
+        player: PlayerId,
+    },
+    Wish {
+        player: PlayerId,
+        k: u8,
+    },
     /// Projette un joueur.
-    Launch { player: PlayerId, vel: [f32; 3], loose: f32 },
+    Launch {
+        player: PlayerId,
+        vel: [f32; 3],
+        loose: f32,
+    },
     /// Cloue un joueur sur place.
-    Stun { player: PlayerId, seconds: f32 },
-    Teleport { player: PlayerId, at: [f32; 3], yaw: f32 },
+    Stun {
+        player: PlayerId,
+        seconds: f32,
+    },
+    Teleport {
+        player: PlayerId,
+        at: [f32; 3],
+        yaw: f32,
+    },
     /// Quelqu'un poursuit ce joueur, ou l'a perdu de vue.
-    Chased { player: PlayerId, by: Who, on: bool },
-    Caught { player: PlayerId, by: Who },
+    Chased {
+        player: PlayerId,
+        by: Who,
+        on: bool,
+    },
+    Caught {
+        player: PlayerId,
+        by: Who,
+    },
     Cannon,
-    Sneeze { at: [f32; 3] },
-    Knock { door: u8, open: bool },
-    Rocket { at: [f32; 3], color: u8 },
-    Emote { player: PlayerId, emote: Emote },
+    Sneeze {
+        at: [f32; 3],
+    },
+    Knock {
+        door: u8,
+        open: bool,
+    },
+    Rocket {
+        at: [f32; 3],
+        color: u8,
+    },
+    Emote {
+        player: PlayerId,
+        emote: Emote,
+    },
     Bite,
     Fishing(bool),
-    Button { player: PlayerId, k: u8 },
-    Checkpoint { player: PlayerId, k: u8 },
-    Pad { k: u8, good: bool },
+    Button {
+        player: PlayerId,
+        k: u8,
+    },
+    Checkpoint {
+        player: PlayerId,
+        k: u8,
+    },
+    Pad {
+        k: u8,
+        good: bool,
+    },
     Ask(Ask),
     /// La réponse : la bonne, et pourquoi.
-    Told { right: bool, answer: String, why: String },
+    Told {
+        right: bool,
+        answer: String,
+        why: String,
+    },
     Unask,
-    FlashOver { ranking: Vec<(PlayerId, u32)>, text: String },
-    Pet { at: [f32; 3] },
-    Dig { at: [f32; 3] },
+    FlashOver {
+        ranking: Vec<(PlayerId, u32)>,
+        text: String,
+    },
+    Pet {
+        at: [f32; 3],
+    },
+    Dig {
+        at: [f32; 3],
+    },
     Joined(PlayerId),
     Left(PlayerId),
 }
@@ -709,6 +879,46 @@ pub fn tidy(name: &str) -> String {
     let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " '-_.!?".contains(*c)).take(14).collect();
     let clean = clean.trim();
     if clean.is_empty() { "Sacripant".into() } else { clean.into() }
+}
+
+/// Les portes de la course, dans l'ordre ; la dernière est la ligne d'arrivée.
+pub const GATES: [(f32, f32); 9] =
+    [(28.0, 57.0), (52.0, 60.0), (76.0, 68.0), (96.0, 78.0), (76.0, 42.0), (74.0, 9.0), (45.0, -13.0), (34.0, 0.0), (0.0, 11.0)];
+/// D'où part la course.
+pub const START: (f32, f32) = (5.0, 50.0);
+/// Où creuser : une croix de cailloux blancs marque la place.
+pub const DIGS: [(f32, f32); 3] = [(-72.0, 113.0), (-52.0, -90.0), (90.0, 62.0)];
+/// Où l'on pêche.
+pub const BANKS: [(f32, f32, f32); 2] = [(6.0, 101.4, 0.0), (-40.5, -2.5, 3.6)];
+
+/// Les quatre disques de pierre autour du temple.
+pub fn pads(island: &world::Island) -> [Vec3; 4] {
+    let ruins = island.spot("ruines");
+    [0.0_f32, 1.0, 2.0, 3.0].map(|k| {
+        let a = ruins.yaw + 0.78 + k * std::f32::consts::FRAC_PI_2;
+        let (x, z) = (ruins.at.x + a.sin() * 6.6, ruins.at.z + a.cos() * 6.6);
+        vec3(x, island.ground(x, z), z)
+    })
+}
+
+/// Où pointe le canon à cet instant : il tourne lentement. Lacet et hauteur.
+pub fn cannon(island: &world::Island, now: f32) -> (f32, f32) {
+    (island.spot("canon").yaw + 0.8 * (now * 0.5).sin(), 0.75)
+}
+
+/// La place de chacun à la remise des prix : pieds et regard. Les trois premiers montent sur le podium.
+pub fn podium(island: &world::Island, rank: usize) -> (Vec3, f32) {
+    let stage = island.spot("estrade");
+    let on = |x: f32, y: f32, z: f32| stage.local(x, y, z);
+    match rank {
+        0 => (on(0.0, 1.45, -0.2), stage.yaw),
+        1 => (on(-2.0, 1.0, -0.2), stage.yaw),
+        2 => (on(2.0, 0.7, -0.2), stage.yaw),
+        k => {
+            let p = on((k as f32 - 5.0) * 1.5, 0.0, 4.2);
+            (vec3(p.x, island.ground(p.x, p.z), p.z), stage.yaw + std::f32::consts::PI)
+        }
+    }
 }
 
 /// Les boutons dorés cachés sur l'île, aux mêmes endroits chez tout le monde.

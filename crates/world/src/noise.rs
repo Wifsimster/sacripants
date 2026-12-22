@@ -8,6 +8,7 @@ impl Dice {
     pub fn new(seed: u32) -> Self {
         Self(seed.wrapping_mul(2_654_435_761) ^ 0x9e37_79b9)
     }
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(0x6d2b_79f5);
         let s = self.0;

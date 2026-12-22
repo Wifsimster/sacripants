@@ -8,10 +8,10 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use world::{Island, Spot};
 
 use crate::eye::Eye;
-use crate::menu::Page;
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Land, Paints};
+use crate::menu::Page;
 use crate::rig::{self, Figure, Looks, Stance};
 use crate::stroll::Hero;
 
@@ -168,12 +168,27 @@ fn heist(island: &Island) -> Tableau {
     let props = vec![
         prop("chicken0", on(-0.6, 13.6) + Vec3::Y * 1.75, yaw(1.0) * Quat::from_rotation_x(-0.5), 2.7),
         prop("chicken1", on(1.65, 14.2) + Vec3::Y * 0.1, yaw(-0.5), 2.7),
-        prop("sheep", on(-2.0, 12.9) + Vec3::Y * 1.4 + yaw(0.25) * vec3(0.0, 0.0, 0.18), yaw(0.25 + PI / 2.0) * Quat::from_rotation_z(0.12), 2.7),
+        prop(
+            "sheep",
+            on(-2.0, 12.9) + Vec3::Y * 1.4 + yaw(0.25) * vec3(0.0, 0.0, 0.18),
+            yaw(0.25 + PI / 2.0) * Quat::from_rotation_z(0.12),
+            2.7,
+        ),
         prop("goose", on(3.6, 10.9), yaw(-0.25), 1.0),
     ];
     let mut air: Vec<Air> = actors.iter().take(5).map(|a| Air::Dust(a.at, vec2(a.yaw.sin(), a.yaw.cos()))).collect();
     air.push(Air::Feathers(props[0].at.translation));
-    Tableau { name: "fuite", phase: 0.585, from: vec3(0.8, g + 0.48, 17.0), to: vec3(0.3, g + 1.42, 11.0), fov: 47.0, actors, props, air, ring: false }
+    Tableau {
+        name: "fuite",
+        phase: 0.585,
+        from: vec3(0.8, g + 0.48, 17.0),
+        to: vec3(0.3, g + 1.42, 11.0),
+        fov: 47.0,
+        actors,
+        props,
+        air,
+        ring: false,
+    }
 }
 
 /// Bataille de boules de neige au col.
@@ -208,7 +223,17 @@ fn snow_fight(island: &Island) -> Tableau {
         Air::Burst(vec3(-112.3, g + 1.35, -95.0)),
         Air::Dust(on(-111.9, -95.4), vec2(-0.8, 0.5)),
     ];
-    Tableau { name: "neige", phase: 0.5, from: vec3(-113.6, g + 0.62, -90.3), to: vec3(-113.8, g + 1.85, -97.0), fov: 50.0, actors, props, air, ring: false }
+    Tableau {
+        name: "neige",
+        phase: 0.5,
+        from: vec3(-113.6, g + 0.62, -90.3),
+        to: vec3(-113.8, g + 1.85, -97.0),
+        fov: 50.0,
+        actors,
+        props,
+        air,
+        ring: false,
+    }
 }
 
 /// L'anneau s'ouvre au crépuscule.
@@ -235,7 +260,17 @@ fn ring(island: &Island) -> Tableau {
     ];
     let air = vec![Air::Glow(middle, yaw(y0) * Vec3::Z)];
     let eye = on(-2.6, 9.0);
-    Tableau { name: "anneau", phase: 0.7, from: vec3(eye.x, gate.at.y + 0.85, eye.z), to: gate.local(1.15, 0.0, 0.0) + Vec3::Y * 2.05, fov: 48.0, actors, props, air, ring: true }
+    Tableau {
+        name: "anneau",
+        phase: 0.7,
+        from: vec3(eye.x, gate.at.y + 0.85, eye.z),
+        to: gate.local(1.15, 0.0, 0.0) + Vec3::Y * 2.05,
+        fov: 48.0,
+        actors,
+        props,
+        air,
+        ring: true,
+    }
 }
 
 /// Planer accroché à une poule, l'île entière sous les pieds.
@@ -243,18 +278,39 @@ fn flight(_: &Island) -> Tableau {
     let at = vec3(24.0, 32.0, 38.0);
     let look = vec3(-0.6, -0.3, -0.8).normalize();
     let right = vec3(0.8, 0.0, -0.6);
-    let hen = |p: Vec3, a: f32, m: &'static str| prop(m, p + Vec3::Y * 1.02 + yaw(a) * vec3(0.0, 0.0, 0.32), yaw(a) * Quat::from_rotation_x(-0.15), 3.4);
+    let hen = |p: Vec3, a: f32, m: &'static str| {
+        prop(m, p + Vec3::Y * 1.02 + yaw(a) * vec3(0.0, 0.0, 0.32), yaw(a) * Quat::from_rotation_x(-0.15), 3.4)
+    };
     let friend = at + look * 5.5 + right * 4.9 + Vec3::Y * 1.75;
     let shot = at + look * 8.0 - right * 5.6 + Vec3::Y * 0.9;
     let actors = vec![
-        Actor::new(kid(1), at, 0.95).does(Stance::Glide).tilt(Quat::from_rotation_x(0.3) * Quat::from_rotation_z(-0.1)).cape().looks_at(-0.15, 0.1),
+        Actor::new(kid(1), at, 0.95)
+            .does(Stance::Glide)
+            .tilt(Quat::from_rotation_x(0.3) * Quat::from_rotation_z(-0.1))
+            .cape()
+            .looks_at(-0.15, 0.1),
         Actor::new(kid(0), friend, 0.6).does(Stance::Glide).tilt(Quat::from_rotation_x(0.3)),
         Actor::new(kid(4), shot, 1.3).does(Stance::Fall).tilt(Quat::from_rotation_x(1.0)),
     ];
     let mut props = vec![hen(at, 0.95, "chicken0"), hen(friend, 0.6, "chicken2")];
     props.push(prop("balloon", vec3(-32.0, 33.0, -22.0), yaw(0.5), 1.0));
-    let air = vec![Air::Feathers(at + Vec3::Y * 1.3), Air::Feathers(friend + Vec3::Y * 1.3), Air::Wind(at, vec3(0.8, 0.0, 0.6)), Air::Smoke(shot, vec3(-1.0, -0.55, -0.3))];
-    Tableau { name: "vol", phase: 0.24, from: at - look * 4.3 + right * 1.15 + Vec3::Y * 0.7, to: at + look * 4.0 + right * 1.15 + Vec3::Y * 0.35, fov: 55.0, actors, props, air, ring: false }
+    let air = vec![
+        Air::Feathers(at + Vec3::Y * 1.3),
+        Air::Feathers(friend + Vec3::Y * 1.3),
+        Air::Wind(at, vec3(0.8, 0.0, 0.6)),
+        Air::Smoke(shot, vec3(-1.0, -0.55, -0.3)),
+    ];
+    Tableau {
+        name: "vol",
+        phase: 0.24,
+        from: at - look * 4.3 + right * 1.15 + Vec3::Y * 0.7,
+        to: at + look * 4.0 + right * 1.15 + Vec3::Y * 0.35,
+        fov: 55.0,
+        actors,
+        props,
+        air,
+        ring: false,
+    }
 }
 
 /// Le repère de la place vue vers la montagne : x à droite de l'image, z vers l'œil.
@@ -340,7 +396,8 @@ fn poster(island: &Island) -> Tableau {
         prop("ufo", saucer, Quat::from_rotation_z(0.16) * Quat::from_rotation_x(0.12), 0.6),
         prop("sheep", saucer - vec3(0.0, 2.5, 0.0), turn(0.0) * Quat::from_rotation_z(0.6), 2.7),
     ];
-    let mut air: Vec<Air> = [0, 1, 2, 4, 5].iter().map(|k| Air::Dust(actors[*k].at.with_y(g), vec2(actors[*k].yaw.sin(), actors[*k].yaw.cos()))).collect();
+    let mut air: Vec<Air> =
+        [0, 1, 2, 4, 5].iter().map(|k| Air::Dust(actors[*k].at.with_y(g), vec2(actors[*k].yaw.sin(), actors[*k].yaw.cos()))).collect();
     air.extend([Air::Feathers(glider + Vec3::Y * 1.3), Air::Beam(saucer, 4.0)]);
     Tableau { name: "affiche", phase: 0.04, from: up(0.12, 0.5, 17.9), to: up(0.0, 2.75, 11.0), fov: 58.0, actors, props, air, ring: false }
 }
@@ -382,7 +439,12 @@ impl Plugin for ScenePlugin {
 }
 
 /// Donne un peu de vie à ceux qui attendent.
-fn idle(time: Res<Time>, land: Res<Land>, mut walkers: Query<(&Round, &mut Transform, &mut Figure)>, mut birds: Query<(&Peck, &mut Transform), Without<Round>>) {
+fn idle(
+    time: Res<Time>,
+    land: Res<Land>,
+    mut walkers: Query<(&Round, &mut Transform, &mut Figure)>,
+    mut birds: Query<(&Peck, &mut Transform), Without<Round>>,
+) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (r, mut at, mut f) in &mut walkers {
         let a = t * r.speed / r.r;
@@ -472,7 +534,13 @@ fn blow(specks: &mut Specks, t: &Tableau, dt: f32) {
                     let a = specks.dice.range(0.0, PI * 2.0);
                     let r = specks.dice.next().sqrt() * 1.9;
                     let side = Vec3::Y.cross(out);
-                    let mut s = Speck::new(Sort::Spark, at + side * a.sin() * r + Vec3::Y * a.cos() * r + out * 0.1, specks.dice.range(0.05, 0.13), 1.6, 0x9fe0ff);
+                    let mut s = Speck::new(
+                        Sort::Spark,
+                        at + side * a.sin() * r + Vec3::Y * a.cos() * r + out * 0.1,
+                        specks.dice.range(0.05, 0.13),
+                        1.6,
+                        0x9fe0ff,
+                    );
                     s.vel = out * specks.dice.range(0.6, 3.0) + Vec3::Y * specks.dice.range(-0.2, 0.7);
                     s.drag = 0.9;
                     specks.add(s);

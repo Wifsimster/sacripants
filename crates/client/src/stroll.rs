@@ -11,8 +11,8 @@ use crate::eye::Eye;
 use crate::look::Land;
 use crate::look::specks::Specks;
 use crate::menu::playing;
-use crate::settings::Settings;
 use crate::rig::{Figure, Looks, Stance};
+use crate::settings::Settings;
 
 /// Le monde solide.
 #[derive(Resource)]
@@ -68,7 +68,14 @@ fn steer(
     let side = axis([KeyCode::KeyD, KeyCode::ArrowRight], [KeyCode::KeyA, KeyCode::ArrowLeft]);
     let ahead = eye.ahead();
     let dir = (ahead * go + vec2(-ahead.y, ahead.x) * side).normalize_or_zero();
-    let intent = Intent { dir, run: !keys.pressed(KeyCode::ShiftLeft), jump: keys.just_pressed(KeyCode::Space), held: keys.pressed(KeyCode::Space), glide: false, speed: 1.0 };
+    let intent = Intent {
+        dir,
+        run: !keys.pressed(KeyCode::ShiftLeft),
+        jump: keys.just_pressed(KeyCode::Space),
+        held: keys.pressed(KeyCode::Space),
+        glide: false,
+        speed: 1.0,
+    };
     let mut did = vec![];
     hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
     let w = &hero.walker;

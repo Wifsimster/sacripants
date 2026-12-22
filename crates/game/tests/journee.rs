@@ -1,0 +1,678 @@
+//! Des journées entières jouées par des robots, et chaque grande mécanique jouée à la main.
+
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+use game::folk::Who;
+use game::robot::{Ground, Robot};
+use game::*;
+use world::Island;
+use world::glam::{Vec3, vec3};
+
+fn island() -> Arc<Island> {
+    static ONE: OnceLock<Arc<Island>> = OnceLock::new();
+    ONE.get_or_init(|| Arc::new(Island::new())).clone()
+}
+
+/// Une partie que l'on mène du bout des doigts.
+struct Table {
+    g: Game,
+    heard: Vec<(To, Event)>,
+    at: Vec<Vec3>,
+}
+
+impl Table {
+    fn new(players: usize) -> Self {
+        let mut g = Game::new(island(), 7);
+        for k in 0..players {
+            assert_eq!(g.join(&format!("Test {k}"), Looks::default(), [k as u8; 16]), Ok(k as u8));
+        }
+        g.act(0, Act::Start(15));
+        let mut t = Self { g, heard: vec![], at: vec![Vec3::ZERO; players] };
+        t.wait(0.5);
+        for k in 0..players {
+            t.at[k] = t.g.player(k as u8).unwrap().at;
+        }
+        t
+    }
+    fn hear(&mut self) {
+        for (to, e) in self.g.drain() {
+            // Un client obéit aux téléportations.
+            if let Event::Teleport { player, at, .. } = &e {
+                self.at[*player as usize] = Vec3::from(*at);
+            }
+            self.heard.push((to, e));
+        }
+    }
+    fn wait(&mut self, seconds: f32) {
+        for _ in 0..(seconds / STEP) as usize {
+            self.hear();
+            for k in 0..self.at.len() {
+                let p = self.g.player(k as u8).unwrap();
+                let m = Motion { at: self.at[k].to_array(), yaw: p.yaw, stance: Stance::Stand as u8, ..Default::default() };
+                if p.info.by.is_none() {
+                    self.g.motion(k as u8, m);
+                }
+            }
+            self.g.step();
+        }
+        self.hear();
+    }
+    fn go(&mut self, id: u8, at: Vec3) {
+        self.at[id as usize] = at;
+        self.wait(0.5);
+        self.at[id as usize] = at;
+        self.wait(0.05);
+    }
+    fn place(&mut self, id: u8, place: Place) {
+        let (at, _) = Places::new(&island()).at(place, &island(), self.g.fix.phone).unwrap();
+        self.go(id, at + vec3(0.9, 0.3, 0.0));
+        self.g.act(id, Act::Use(place));
+        self.hear();
+    }
+    fn item(&self, item: Item) -> (BodyId, Vec3) {
+        let s = self.g.state();
+        let id = s.props.iter().find(|p| p.item == item && s.holder(p.id).is_none()).unwrap_or_else(|| panic!("pas de {item:?}")).id;
+        (id, self.g.whereabouts(id).unwrap())
+    }
+    fn grab(&mut self, id: u8, item: Item) -> BodyId {
+        // Sonné par un villageois en colère, on s'y reprend à plusieurs fois.
+        for _ in 0..4 {
+            let (prop, at) = self.item(item);
+            self.go(id, at + vec3(0.6, -0.2, 0.0));
+            self.g.act(id, Act::Grab(prop));
+            if self.info(id).hold == Some(prop) {
+                return prop;
+            }
+            self.wait(2.0);
+        }
+        panic!("{item:?} ne se laisse pas prendre : {:?}", self.info(id));
+    }
+    fn info(&self, id: u8) -> PlayerInfo {
+        self.g.player(id).unwrap().info.clone()
+    }
+    fn did(&self, id: u8, prank: Prank) -> bool {
+        self.info(id).pranks & prank.bit() != 0
+    }
+    fn found(&self, id: u8, k: usize) -> bool {
+        self.info(id).secrets & (1 << k) != 0
+    }
+}
+
+#[test]
+fn the_ring_opens_with_six_signs_and_leads_to_the_cave() {
+    let mut t = Table::new(1);
+    let address = t.g.fix.address;
+    let mut sorted = address.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    assert!(sorted.len() == 6 && !sorted.contains(&0));
+    // Une mauvaise adresse ne donne rien.
+    let desk = island().spot("pupitre0").at + vec3(0.0, 0.0, 1.0);
+    t.go(0, desk);
+    t.g.act(0, Act::Dial { desk: 0, signs: [1, 2, 3, 4, 5, 6, 7] });
+    assert!(matches!(t.g.fix.ring, Ring::Dialing { good: false, .. }));
+    t.wait(Ring::DIAL + 0.2);
+    assert_eq!(t.g.fix.ring, Ring::Shut);
+    for k in 0..6 {
+        t.place(0, Place::Sign(k));
+    }
+    assert_eq!(t.g.fix.signs, 0b11_1111);
+    let mut signs = [0; 7];
+    signs[..6].copy_from_slice(&address);
+    t.go(0, desk);
+    let before = t.info(0).score;
+    t.g.act(0, Act::Dial { desk: 0, signs });
+    t.wait(Ring::DIAL + 0.2);
+    assert!(matches!(t.g.fix.ring, Ring::Open { .. }) && t.g.fix.known);
+    assert!(t.info(0).score >= before + 400);
+    // L'iris de la grotte est fermé : BONG.
+    let ring = island().spot("anneauA");
+    t.g.fix.iris[1] = true;
+    t.go(0, ring.local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(0));
+    t.hear();
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Bong { ring: 1 })) && t.at[0].y > -10.0);
+    t.g.fix.iris[1] = false;
+    t.wait(2.0);
+    t.go(0, ring.local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(0));
+    t.hear();
+    assert!(t.at[0].y < -50.0, "on devrait être dans la grotte, pas à {:?}", t.at[0]);
+    assert!(t.found(0, secret::RING_A));
+    t.wait(0.5);
+    let purse = t.info(0).purse;
+    t.place(0, Place::Hoard);
+    assert_eq!(t.info(0).purse, purse + 5);
+    t.place(0, Place::Star(4));
+    assert_eq!(t.g.fix.stars, 1 << 4);
+    t.place(0, Place::Rope);
+    assert!(t.at[0].distance(island().spot("puits").at) < 4.0, "la corde mène au puits");
+}
+
+#[test]
+fn a_sheep_and_a_friend_go_through() {
+    let mut t = Table::new(1);
+    t.g.fix.ring = Ring::Open { since: t.g.tick };
+    let ring = island().spot("anneauA");
+    let sheep = t.grab(0, Item::Sheep);
+    // Lancé vers l'anneau, depuis le devant.
+    t.go(0, ring.local(0.0, 0.5, 2.5));
+    let dir = -ring.ahead();
+    t.g.act(0, Act::Throw { dir: [dir.x, 0.12, dir.z], power: 0.6 });
+    t.wait(1.2);
+    let at = t.g.whereabouts(sheep).unwrap();
+    assert!(at.y < -40.0, "le mouton est resté sur la plage, en {at:?}");
+}
+
+#[test]
+fn friends_are_carried_thrown_and_knocked_out() {
+    let mut t = Table::new(2);
+    let place = vec3(0.0, island().ground(0.0, 14.0), 14.0);
+    t.go(0, place);
+    t.go(1, place + vec3(0.0, 0.0, 1.2));
+    t.g.act(0, Act::Grab(1));
+    assert_eq!((t.info(0).carry, t.info(1).by), (Some(1), Some(0)));
+    t.wait(0.2);
+    assert!(t.g.player(1).unwrap().at.y > place.y + 1.2, "porté à bout de bras");
+    t.g.act(0, Act::Throw { dir: [0.0, 0.3, 1.0], power: 1.0 });
+    assert_eq!((t.info(0).carry, t.info(1).by), (None, None));
+    assert!(t.did(0, Prank::ThrowFriend));
+    // Se débattre libère, et on ne porte pas quelqu'un indéfiniment.
+    t.wait(0.5);
+    t.go(1, place + vec3(0.0, 0.0, 1.2));
+    t.g.act(0, Act::Grab(1));
+    for _ in 0..8 {
+        t.g.act(1, Act::Wiggle);
+    }
+    assert_eq!(t.info(1).by, None);
+    t.wait(1.2);
+    t.go(1, place + vec3(0.0, 0.0, 1.2));
+    t.g.act(0, Act::Grab(1));
+    assert_eq!(t.info(1).by, Some(0));
+    t.wait(9.5);
+    assert_eq!(t.info(1).by, None);
+    for _ in 0..3 {
+        t.go(1, place + vec3(0.0, 0.0, 1.2));
+        t.g.act(0, Act::Punch { dir: [0.0, 0.0, 1.0] });
+    }
+    assert!(t.did(0, Prank::KnockOut));
+    assert!(!t.g.player(1).unwrap().free(0.0) || t.heard.iter().any(|e| matches!(e.1, Event::Ko { id: 1 })));
+}
+
+#[test]
+fn five_snowballs_make_a_snowman() {
+    let mut t = Table::new(2);
+    let col = island().spot("col").at;
+    let on = |x: f32, z: f32| vec3(col.x + x, island().ground(col.x + x, col.z + z), col.z + z);
+    // Marcher dans la neige remplit les poches.
+    t.at = vec![on(8.0, 4.0), on(8.0, 10.0)];
+    t.wait(0.5);
+    for _ in 0..6 {
+        let p = t.at[0];
+        t.g.motion(0, Motion { at: p.to_array(), pace: 0.5, stance: Stance::Walk as u8, ..Default::default() });
+        t.g.step();
+        if t.info(1).fx == Some(Fx::Snowman) {
+            break;
+        }
+        t.g.act(0, Act::Snowball { dir: [0.0, 0.0, 1.0] });
+        t.wait(0.5);
+    }
+    assert!(t.did(0, Prank::Snowman), "{:?}", t.info(0));
+    assert_eq!(t.info(1).fx, Some(Fx::Snowman));
+    t.wait(3.5);
+    assert_eq!(t.info(1).fx, None);
+}
+
+#[test]
+fn pranks_done_one_by_one() {
+    let mut t = Table::new(1);
+    let i = island();
+    t.grab(0, Item::Pie);
+    assert!(t.did(0, Prank::StealPie));
+    t.g.act(0, Act::Eat);
+    assert!(t.did(0, Prank::EatPie));
+    t.place(0, Place::Bell);
+    assert!(t.did(0, Prank::RingBell));
+    t.place(0, Place::Statue);
+    assert!(t.did(0, Prank::Moustache));
+    t.place(0, Place::Boat);
+    assert!(t.did(0, Prank::UntieBoat) && !t.g.fix.moored);
+
+    // Des vêtements pour tout le monde.
+    t.grab(0, Item::Underpants);
+    assert!(t.did(0, Prank::StealUnderpants));
+    t.place(0, Place::Statue);
+    assert!(t.did(0, Prank::HatOnStatue) && t.g.fix.statue_hat == Some(Hat::Underpants));
+    t.grab(0, Item::Bucket);
+    t.place(0, Place::Scarecrow);
+    assert!(t.did(0, Prank::HatOnScarecrow));
+    t.grab(0, Item::Underpants);
+    t.g.act(0, Act::Wear);
+    assert!(t.did(0, Prank::WearUnderpants));
+    t.g.act(0, Act::Wear);
+    assert_eq!(t.info(0).hat, None);
+
+    // Un poisson, puis un mouton, dans la fontaine.
+    let fountain = i.spot("fontaine").at;
+    for (item, prank) in [(Item::Fish, Prank::FishInFountain), (Item::Sheep, Prank::SheepInFountain)] {
+        t.grab(0, item);
+        t.go(0, fountain + vec3(1.6, 1.4, 0.0));
+        t.g.act(0, Act::Drop);
+        t.wait(1.5);
+        assert!(t.did(0, prank), "{prank:?}");
+    }
+    let stage = i.spot("estrade").at;
+    t.grab(0, Item::Sheep);
+    t.go(0, stage);
+    t.g.act(0, Act::Drop);
+    t.wait(1.0);
+    assert!(t.did(0, Prank::SheepOnStage));
+
+    // Le canon, avec puis sans mouton.
+    t.grab(0, Item::Sheep);
+    t.place(0, Place::Cannon);
+    t.wait(1.2);
+    assert!(t.did(0, Prank::SheepCannon));
+    t.place(0, Place::Cannon);
+    t.wait(1.2);
+    assert!(t.did(0, Prank::HumanCannon));
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Launch { player: 0, .. })));
+
+    t.grab(0, Item::Bucket);
+    t.place(0, Place::Fire);
+    assert!(t.did(0, Prank::ColdShower) && !t.g.fix.fire);
+    t.grab(0, Item::Apple);
+    t.place(0, Place::Well);
+    t.wait(2.0);
+    assert!(t.did(0, Prank::Well));
+    t.grab(0, Item::Rocket);
+    t.g.act(0, Act::Eat);
+    assert!(t.did(0, Prank::EarlyFireworks));
+    t.grab(0, Item::Horn);
+    let firmin = t.g.whereabouts(Who::Firmin.body()).unwrap();
+    t.go(0, firmin + vec3(0.0, 0.0, 3.0));
+    t.g.act(0, Act::Eat);
+    assert!(t.did(0, Prank::WakeFirmin));
+    t.g.act(0, Act::Drop);
+
+    // Trois portes, et personne derrière.
+    for k in 0..3 {
+        t.place(0, Place::Door(k));
+        t.go(0, vec3(0.0, i.ground(0.0, 9.0), 9.0));
+        t.wait(2.2);
+    }
+    assert!(t.did(0, Prank::KnockKnock));
+
+    // Trois moutons dehors.
+    t.place(0, Place::Gate);
+    assert!(t.g.fix.gate);
+    for k in 0..3 {
+        let s = t.g.state();
+        let inside = s
+            .props
+            .iter()
+            .filter(|p| p.item == Item::Sheep)
+            .find(|p| t.g.whereabouts(p.id).is_some_and(|a| a.x > 73.0 && a.x < 88.0 && a.z > 18.0 && a.z < 32.0));
+        if let Some(p) = inside.map(|p| p.id) {
+            let at = t.g.whereabouts(p).unwrap();
+            t.go(0, at + vec3(0.6, -0.2, 0.0));
+            t.g.act(0, Act::Grab(p));
+            t.go(0, vec3(62.0 + k as f32 * 2.0, i.ground(62.0, 40.0), 40.0));
+            t.g.act(0, Act::Drop);
+            t.wait(0.4);
+        }
+    }
+    assert!(t.did(0, Prank::FreeSheep));
+
+    // Trois caisses l'une sur l'autre, là où c'est plat.
+    let floor = i.ground(-3.0, 9.0);
+    let crates: Vec<_> = t.g.state().props.iter().filter(|p| p.item == Item::Crate).map(|p| p.id).take(3).collect();
+    for (k, id) in crates.iter().enumerate() {
+        let at = t.g.whereabouts(*id).unwrap();
+        t.go(0, at + vec3(0.6, -0.2, 0.0));
+        t.g.act(0, Act::Grab(*id));
+        assert_eq!(t.info(0).hold, Some(*id));
+        t.at[0] = vec3(-3.0, floor + k as f32 * 0.96 + 0.05, 8.0);
+        t.wait(0.4);
+        t.g.act(0, Act::Drop);
+        t.wait(0.9);
+    }
+    t.wait(1.5);
+    assert!(t.did(0, Prank::CrateTower));
+    let done = PRANKS.iter().filter(|e| t.did(0, e.prank)).count();
+    println!("{done} bêtises, {} points", t.info(0).score);
+}
+
+#[test]
+fn pranks_that_need_a_push() {
+    let mut t = Table::new(2);
+    let i = island();
+    let on = |x: f32, z: f32| vec3(x, i.ground(x, z), z);
+    let mayor = Who::Mayor.body();
+
+    // Cinq tomates pour le maire.
+    for k in 0..12 {
+        t.grab(0, Item::Tomato);
+        let at = t.g.whereabouts(mayor).unwrap();
+        t.at[0] = at + vec3(0.0, 0.0, 2.4);
+        t.wait(0.15);
+        let at = t.g.whereabouts(mayor).unwrap();
+        let dir = (at - t.at[0]).normalize();
+        t.g.act(0, Act::Throw { dir: [dir.x, -0.05, dir.z], power: 0.5 });
+        t.wait(0.6);
+        if t.did(0, Prank::TomatoRain) {
+            println!("{} tomates lancées", k + 1);
+            break;
+        }
+    }
+    assert!(t.did(0, Prank::TomatoMayor) && t.did(0, Prank::TomatoRain));
+
+    t.grab(0, Item::Bucket);
+    let (sheep, at) = t.item(Item::Sheep);
+    t.go(0, at + vec3(0.8, 0.0, 0.0));
+    t.g.act(0, Act::Dress(sheep));
+    assert!(t.did(0, Prank::HatOnSheep));
+    let at = t.g.whereabouts(sheep).unwrap();
+    t.go(0, at + vec3(0.8, 0.0, 0.0));
+    t.g.act(0, Act::Ride(sheep));
+    assert_eq!(t.info(0).ride, Some(sheep));
+    // Au galop : Odile n'aime pas qu'on monte ses moutons.
+    t.at[0] = on(-40.0, 33.0);
+    t.wait(5.3);
+    assert!(t.did(0, Prank::RideSheep));
+    t.g.act(0, Act::Stop);
+
+    // En l'air sous une poule, puis d'un élan de balançoire, puis au bout de la piste de luge.
+    let fly = |t: &mut Table, stance: Stance, at: Vec3, seconds: f32| {
+        for _ in 0..(seconds / STEP) as usize {
+            t.at[0] = at;
+            t.g.motion(0, Motion { at: at.to_array(), stance: stance as u8, ..Default::default() });
+            t.g.step();
+            t.hear();
+        }
+    };
+    t.grab(0, Item::Hen);
+    fly(&mut t, Stance::Glide, on(0.0, 20.0) + Vec3::Y * 9.0, 3.2);
+    assert!(t.did(0, Prank::HenGlide));
+    t.g.act(0, Act::Drop);
+    let (seat, at, _) = offers::seats(&i).into_iter().find(|s| matches!(s.0, Seat::Swing(_))).unwrap();
+    t.go(0, at);
+    t.g.act(0, Act::Sit(Some(seat)));
+    t.g.act(0, Act::Sit(None));
+    fly(&mut t, Stance::Air, at + vec3(3.0, 3.0, 3.0), 0.3);
+    t.go(0, on(at.x + 5.5, at.z + 5.5));
+    assert!(t.did(0, Prank::SwingJump));
+    let (seat, at, _) = offers::seats(&i).into_iter().find(|s| s.0 == Seat::Sled).unwrap();
+    t.go(0, at);
+    t.g.act(0, Act::Sit(Some(seat)));
+    t.g.act(0, Act::Sit(None));
+    let sea = vec3(6.0, -0.9, 112.0);
+    t.go(0, sea);
+    assert!(t.did(0, Prank::SledPlunge));
+
+    // Deux copains au bout du ponton : un seul reste sec.
+    let pier = i.spot("ponton").at;
+    t.go(0, pier);
+    t.go(1, pier + vec3(0.0, 0.0, 1.0));
+    t.g.act(0, Act::Punch { dir: [0.0, 0.0, 1.0] });
+    t.go(1, sea);
+    assert!(t.did(0, Prank::PushFriend));
+    let firmin = Who::Firmin.body();
+    for _ in 0..4 {
+        let at = t.g.whereabouts(firmin).unwrap();
+        t.at[0] = at - vec3(0.8, 0.0, 0.0);
+        t.wait(0.4);
+        t.g.act(0, Act::Punch { dir: [1.0, 0.0, 0.0] });
+        t.wait(1.2);
+    }
+    assert!(t.did(0, Prank::PushIntoWater), "Firmin est encore au sec, en {:?}", t.g.whereabouts(firmin));
+
+    // Tout ce qui tombe, roule ou voyage.
+    let top = i.spot("phare").at;
+    t.grab(0, Item::Pumpkin);
+    t.go(0, top + vec3(0.0, 0.4, 0.0));
+    t.g.act(0, Act::Throw { dir: [0.0, 0.0, -1.0], power: 1.0 });
+    t.wait(4.0);
+    assert!(t.did(0, Prank::FlyingPumpkin));
+    let summit = i.spot("belvedere");
+    t.grab(0, Item::Cheese);
+    t.go(0, summit.at);
+    let mut rolled = false;
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::FRAC_PI_4;
+        t.g.act(0, Act::Throw { dir: [a.sin(), 0.0, a.cos()], power: 1.0 });
+        t.wait(8.0);
+        rolled = t.did(0, Prank::RollCheese);
+        if rolled {
+            break;
+        }
+        t.grab(0, Item::Cheese);
+        t.go(0, summit.at);
+    }
+    assert!(rolled);
+    let gnome = t.grab(0, Item::Gnome);
+    let home = t.g.whereabouts(gnome).unwrap();
+    t.go(0, on(if home.x > 0.0 { -80.0 } else { 80.0 }, 40.0));
+    t.g.act(0, Act::Drop);
+    t.wait(0.6);
+    assert!(t.did(0, Prank::GnomeTravels));
+
+    // L'oie n'aime pas les chapeaux des autres.
+    t.grab(0, Item::Underpants);
+    t.g.act(0, Act::Wear);
+    let (_, goose) = t.item(Item::Goose);
+    t.at[0] = goose + vec3(3.0, 0.0, 0.0);
+    t.wait(8.0);
+    assert!(t.did(0, Prank::GooseHat));
+
+    // Quatre bêtes en vedette.
+    let stage = i.spot("estrade");
+    let stars: Vec<_> = t.g.state().props.iter().filter(|p| matches!(p.item, Item::Hen | Item::Sheep)).map(|p| p.id).take(4).collect();
+    for (k, id) in stars.into_iter().enumerate() {
+        t.go(0, t.g.whereabouts(id).unwrap() + vec3(0.6, -0.2, 0.0));
+        t.g.act(0, Act::Grab(id));
+        assert_eq!(t.info(0).hold, Some(id));
+        t.at[0] = stage.local(k as f32 * 1.6 - 2.4, 0.2, 0.0);
+        t.wait(0.1);
+        t.g.act(0, Act::Drop);
+        t.wait(0.15);
+    }
+    assert!(t.did(0, Prank::MarketDay));
+}
+
+#[test]
+fn the_speech_is_interrupted() {
+    let mut t = Table::new(1);
+    let stage = island().spot("estrade").at;
+    while !(folk::SPEECH.0 + 0.03..1.0).contains(&t.g.phase) {
+        t.wait(1.0);
+    }
+    t.grab(0, Item::Horn);
+    t.go(0, stage + vec3(0.0, 0.0, 9.0));
+    t.g.act(0, Act::Eat);
+    assert!(t.did(0, Prank::MayorSpeech));
+}
+
+#[test]
+fn stolen_hats_start_a_chase() {
+    let mut t = Table::new(1);
+    let mayor = Who::Mayor.body();
+    let at = t.g.whereabouts(mayor).unwrap();
+    t.go(0, at + vec3(0.8, 0.0, 0.8));
+    t.g.act(0, Act::Snatch(mayor));
+    assert!(t.did(0, Prank::MayorHat));
+    let s = t.g.state();
+    assert!(s.folk[0].hat.is_none() && s.folk[0].angry);
+    assert_eq!(s.prop(t.info(0).hold.unwrap()).unwrap().item, Item::TopHat);
+    // On reste planté là : il nous attrape, et reprend son bien.
+    t.wait(4.0);
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Caught { player: 0, .. })), "le maire n'a pas su attraper quelqu'un d'immobile");
+    assert_eq!(t.info(0).hold, None);
+}
+
+#[test]
+fn hiding_in_a_bush_shakes_them_off() {
+    let mut t = Table::new(1);
+    let mayor = Who::Mayor.body();
+    let at = t.g.whereabouts(mayor).unwrap();
+    t.go(0, at + vec3(0.8, 0.0, 0.8));
+    t.g.act(0, Act::Snatch(mayor));
+    let bush = island()
+        .things
+        .iter()
+        .filter(|b| b.model.starts_with("bush") && b.at.distance(at) > 16.0)
+        .min_by(|a, b| a.at.distance(at).total_cmp(&b.at.distance(at)))
+        .unwrap()
+        .at;
+    t.go(0, bush);
+    t.wait(8.0);
+    assert!(t.did(0, Prank::HideAndEscape));
+}
+
+#[test]
+fn seven_stars_call_the_dragon() {
+    let mut t = Table::new(1);
+    for k in 0..7 {
+        t.place(0, Place::Star(k));
+    }
+    assert!(t.g.fix.dragon && t.found(0, secret::DRAGON));
+    t.wait(5.0);
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Ask(a) if a.options.len() == 4)));
+    t.g.act(0, Act::Answer(1));
+    assert_eq!(t.info(0).fx, Some(Fx::Giant));
+    t.wait(4.5);
+    assert!(!t.g.fix.dragon && t.g.fix.stars == 0);
+}
+
+#[test]
+fn every_flash_runs_to_its_end() {
+    let mut t = Table::new(2);
+    for kind in FlashKind::ALL {
+        t.heard.clear();
+        t.g.begin_flash(*kind);
+        assert!(t.g.state().flash.is_some_and(|f| f.kind == *kind && !f.title.is_empty() && !f.text.is_empty()));
+        t.wait(52.0);
+        let ended = t.heard.iter().filter(|e| matches!(e.1, Event::FlashOver { .. })).count();
+        assert!(ended >= 1, "{kind:?} ne finit jamais");
+    }
+}
+
+#[test]
+fn the_shop_the_gate_and_the_seats() {
+    let mut t = Table::new(1);
+    let hats = Who::Zephyrin.body();
+    let at = t.g.whereabouts(hats).unwrap();
+    t.go(0, at + vec3(0.9, 0.0, 0.0));
+    t.g.act(0, Act::Talk(hats));
+    t.hear();
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Ask(a) if a.options.len() == 9)));
+    t.g.act(0, Act::Answer(0));
+    assert_eq!(t.info(0).hat, None, "sans bouton doré, pas de chapeau");
+    // Deux boutons dorés, et c'est réglé.
+    let gold = buttons(&island());
+    for b in &gold[..2] {
+        t.go(0, *b - Vec3::Y * 0.5);
+        t.wait(0.3);
+    }
+    assert_eq!(t.info(0).purse, 2);
+    t.go(0, at + vec3(0.9, 0.0, 0.0));
+    t.wait(0.2);
+    t.g.act(0, Act::Talk(hats));
+    t.g.act(0, Act::Answer(0));
+    assert_eq!((t.info(0).hat, t.info(0).purse), (Some(Hat::Straw), 0));
+    for (seat, at, _) in offers::seats(&island()) {
+        t.go(0, at);
+        t.g.act(0, Act::Sit(Some(seat)));
+        assert_eq!(t.info(0).seat, Some(seat));
+        t.g.act(0, Act::Sit(None));
+        assert_eq!(t.info(0).seat, None);
+    }
+}
+
+#[test]
+fn eight_robots_play_a_whole_day() {
+    let ground = Ground::new(island());
+    let mut g = Game::new(island(), 42);
+    let mut robots: Vec<Robot> = (0..8).map(|k| Robot::new(k, 100 + k as u32)).collect();
+    for k in 0..8 {
+        g.join(&format!("Robot {k}"), Looks::default(), [k; 16]).unwrap();
+    }
+    g.act(0, Act::Start(12));
+    let mut state = g.state();
+    let (mut worst, mut spent, mut biggest, mut states, mut heaviest) = (Duration::ZERO, Duration::ZERO, 0, 0, 0);
+    let mut events = 0;
+    let steps = (12.0 * 60.0 / STEP) as u32 + 200;
+    for n in 0..steps {
+        let now = Instant::now();
+        g.step();
+        let took = now.elapsed();
+        (worst, spent) = (worst.max(took), spent + took);
+        for (to, e) in g.drain() {
+            events += 1;
+            assert_eq!(decode::<Event>(&encode(&e)).as_ref(), Some(&e));
+            for r in robots.iter_mut().filter(|r| to == To::All || to == To::One(r.me)) {
+                r.hear(&e);
+            }
+        }
+        if n % 4 == 0
+            && let Some(s) = g.news()
+        {
+            states += 1;
+            heaviest = heaviest.max(encode(&s).len());
+            state = s;
+        }
+        if n % 2 == 0 {
+            for s in g.snaps() {
+                biggest = biggest.max(encode(&s).len());
+                robots.iter_mut().for_each(|r| r.see(&s));
+            }
+            for r in &mut robots {
+                let (m, acts) = r.step(&ground, &state, STEP * 2.0);
+                assert!(m.sane(), "{m:?}");
+                g.motion(r.me, m);
+                for a in acts {
+                    g.act(r.me, a);
+                }
+            }
+        }
+    }
+    println!("{events} événements, {states} états de {heaviest} octets au plus, instantané de {biggest} octets au plus");
+    println!("un pas : {:?} en moyenne, {worst:?} au pire", spent / steps);
+    let (mut pranks, mut secrets) = (0_u64, 0_u64);
+    for p in &g.players {
+        (pranks, secrets) = (pranks | p.info.pranks, secrets | p.info.secrets);
+        println!(
+            "{} : {} points, {} bêtises, {} clins d'œil, {} boutons",
+            p.info.name,
+            p.info.score,
+            p.info.pranks.count_ones(),
+            p.info.secrets.count_ones(),
+            p.info.buttons.count_ones()
+        );
+    }
+    let missing: Vec<_> = PRANKS.iter().filter(|e| pranks & e.prank.bit() == 0).map(|e| e.title).collect();
+    println!("bêtises jamais faites : {missing:?}");
+    let unseen: Vec<_> = secrets::SECRETS.iter().enumerate().filter(|(k, _)| secrets & (1 << k) == 0).map(|(_, s)| s.title).collect();
+    println!("clins d'œil jamais vus : {unseen:?}");
+    let Stage::Ceremony(c) = &g.stage else { panic!("la journée n'a pas fini : {:?}", g.stage) };
+    assert_eq!(c.ranking.len(), 8);
+    assert!(c.ranking.windows(2).all(|w| w[0].1 >= w[1].1));
+    assert!((0..8).all(|k| c.awards.iter().any(|a| a.player == k)));
+    for a in &c.awards {
+        println!("  {} : {} — {}", a.player, a.title, a.why);
+    }
+    assert!(
+        pranks.count_ones() >= 15 && secrets.count_ones() >= 15,
+        "{} bêtises, {} clins d'œil",
+        pranks.count_ones(),
+        secrets.count_ones()
+    );
+    assert!(biggest < 1100 && heaviest < 12_000);
+    // Et l'on revient au point de départ, prêts à recommencer.
+    for _ in 0..(50.0 / STEP) as u32 {
+        g.step();
+        g.drain();
+    }
+    assert_eq!(g.stage, Stage::Lobby);
+}

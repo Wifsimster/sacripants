@@ -28,7 +28,10 @@ fn mesh_of(m: &Model, snow: f32) -> Mesh {
     let byte = |b: u8| b as f32 / 255.0;
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.pos.clone())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.nrm.iter().map(|n| [n[0] as f32 / 127.0, n[1] as f32 / 127.0, n[2] as f32 / 127.0]).collect::<Vec<_>>())
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_NORMAL,
+            m.nrm.iter().map(|n| [n[0] as f32 / 127.0, n[1] as f32 / 127.0, n[2] as f32 / 127.0]).collect::<Vec<_>>(),
+        )
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.mat.iter().map(|v| [byte(v[0]), byte(v[2])]).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, m.mat.iter().map(|v| [byte(v[3]), byte(v[1]) * snow]).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.col.iter().map(|c| c.map(byte)).collect::<Vec<_>>())
@@ -121,13 +124,18 @@ pub fn raise_island(mut commands: Commands, land: Res<Land>, paints: Res<Paints>
     // La mer, jusqu'à l'horizon, et le lac.
     let mut sheet = |at: Vec2, half: f32, y: f32, lake: f32| {
         let corner = |x: f32, z: f32| [at.x + x * half, y, at.y + z * half];
-        Mesh3d(meshes.add(
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)])
-                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
-                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[lake, 0.0]; 4])
-                .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3])),
-        ))
+        Mesh3d(
+            meshes.add(
+                Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                    .with_inserted_attribute(
+                        Mesh::ATTRIBUTE_POSITION,
+                        vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)],
+                    )
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4])
+                    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[lake, 0.0]; 4])
+                    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 1, 2, 3])),
+            ),
+        )
     };
     let (sea, lake) = (sheet(Vec2::ZERO, 1400.0, 0.0, 0.0), sheet(LAKE, 20.0, LAKE_Y, 1.0));
     for m in [sea, lake] {
@@ -145,7 +153,14 @@ pub fn raise_island(mut commands: Commands, land: Res<Land>, paints: Res<Paints>
         let near = if t.far < 120.0 { 26.0 } else { 46.0 };
         let small = t.far < 75.0;
         let mut put = |shape: &Shape, from: f32, to: f32| {
-            let mut e = commands.spawn((Mesh3d(shape.mesh.clone()), MeshMaterial3d(paints.thing.clone()), shape.bounds, at, tag(t.a, t.b), VisibilityRange::abrupt(from, to)));
+            let mut e = commands.spawn((
+                Mesh3d(shape.mesh.clone()),
+                MeshMaterial3d(paints.thing.clone()),
+                shape.bounds,
+                at,
+                tag(t.a, t.b),
+                VisibilityRange::abrupt(from, to),
+            ));
             if small {
                 e.insert(NotShadowCaster);
             }
@@ -175,5 +190,7 @@ fn dome() -> Mesh {
             }
         }
     }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos).with_inserted_indices(Indices::U32(idx))
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_indices(Indices::U32(idx))
 }

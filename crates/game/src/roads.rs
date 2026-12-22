@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use world::glam::{Vec2, vec2, vec3};
+use world::glam::{Vec2, Vec3, vec2, vec3};
 use world::island::HALF;
 use world::rapier::prelude::QueryFilter;
 use world::{Island, Scene};
@@ -15,6 +15,8 @@ pub struct Roads {
     height: Vec<f32>,
     /// Les chemins coûtent moins cher que l'herbe.
     cost: Vec<f32>,
+    /// Numéro du bout de terre : on ne va à pied ni d'un îlot à l'autre, ni dans une tour fermée.
+    land: Vec<u16>,
 }
 
 #[derive(PartialEq)]
@@ -48,29 +50,63 @@ impl Roads {
             let p = center(k);
             let ground = island.ground(p.x, p.y);
             let water = island.water(p.x, p.y).unwrap_or(-9.0);
-            if ground < -3.6 || island.normal(p.x, p.y).y < 0.7 {
+            // Juste au-dessus du sol, ou du ponton : jamais sur les toits. Un seul rayon passerait entre deux planches.
+            let from = vec3(p.x, ground.max(water) + 1.0, p.y);
+            let rays = [0.0, -0.3, 0.3].map(|z| scene.floor(from + Vec3::Z * z));
+            let Some(y) = rays.into_iter().flatten().reduce(f32::max).filter(|y| *y > water - 0.35) else { continue };
+            let bridge = y > ground + 0.5;
+            if !bridge && (ground < -3.6 || island.normal(p.x, p.y).y < 0.7) {
                 continue;
             }
-            // Juste au-dessus du sol, ou du ponton : jamais sur les toits.
-            let from = vec3(p.x, ground.max(water) + 1.0, p.y);
-            let Some(y) = scene.floor(from).filter(|y| *y > water - 0.35) else { continue };
             if scene.free(vec3(p.x, y, p.y), QueryFilter::only_fixed()) {
                 height[k] = y;
                 let map = ((p.y + HALF) * 2.0) as usize * world::island::MAP + ((p.x + HALF) * 2.0) as usize;
                 cost[k] = if island.ways[map][0] > 0.4 { 1.0 } else { 2.0 };
             }
         }
-        Self { height, cost }
+        let mut roads = Self { height, cost, land: vec![0; N * N] };
+        let mut lands = 0;
+        for k in 0..N * N {
+            if roads.land[k] == 0 && !roads.height[k].is_nan() {
+                lands += 1;
+                roads.land[k] = lands;
+                let mut todo = vec![k];
+                while let Some(k) = todo.pop() {
+                    for c in roads.around(k).into_iter().flatten() {
+                        if roads.land[c] == 0 {
+                            roads.land[c] = lands;
+                            todo.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        roads
+    }
+
+    /// Les cases où l'on peut poser le pied depuis celle-ci : les quatre côtés, puis les quatre coins.
+    fn around(&self, k: usize) -> [Option<usize>; 8] {
+        let (i, j) = ((k % N) as i32, (k / N) as i32);
+        let at = |x: i32, y: i32| ((0..N as i32).contains(&x) && (0..N as i32).contains(&y)).then_some(y as usize * N + x as usize);
+        [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)].map(|(di, dj)| {
+            let c = at(i + di, j + dj)?;
+            // On ne coupe pas les coins des murs.
+            let corner = di != 0 && dj != 0 && [at(i + di, j), at(i, j + dj)].iter().flatten().any(|c| self.height[*c].is_nan());
+            // Vrai aussi pour une case où l'on ne tient pas : sa hauteur n'est pas un nombre.
+            let step = (self.height[c] - self.height[k]).abs() < 0.75;
+            (step && !corner).then_some(c)
+        })
     }
 
     pub fn open(&self, p: Vec2) -> bool {
         !self.height[cell(p)].is_nan()
     }
 
-    /// La case praticable la plus proche.
-    fn nearest(&self, p: Vec2) -> Option<usize> {
+    /// La case praticable la plus proche, sur ce bout de terre s'il est donné.
+    fn nearest(&self, p: Vec2, land: Option<u16>) -> Option<usize> {
+        let fits = |k: usize| !self.height[k].is_nan() && land.is_none_or(|l| self.land[k] == l);
         let k = cell(p);
-        if !self.height[k].is_nan() {
+        if fits(k) {
             return Some(k);
         }
         let (ci, cj) = ((k % N) as i32, (k / N) as i32);
@@ -84,7 +120,7 @@ impl Roads {
                     }
                     let c = y as usize * N + x as usize;
                     let d = center(c).distance(p);
-                    if !self.height[c].is_nan() && best.is_none_or(|(b, _)| d < b) {
+                    if fits(c) && best.is_none_or(|(b, _)| d < b) {
                         best = Some((d, c));
                     }
                 }
@@ -98,7 +134,8 @@ impl Roads {
 
     /// Un chemin en ligne brisée, du départ exclu à l'arrivée incluse.
     pub fn path(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
-        let (start, goal) = (self.nearest(from)?, self.nearest(to)?);
+        let start = self.nearest(from, None)?;
+        let goal = self.nearest(to, Some(self.land[start]))?;
         if start == goal {
             return Some(vec![to]);
         }
@@ -107,32 +144,14 @@ impl Roads {
         let mut came = vec![u32::MAX; N * N];
         let mut heap = BinaryHeap::from([Step(0.0, start as u32)]);
         far[start] = 0.0;
-        let mut spent = 0;
         while let Some(Step(_, k)) = heap.pop() {
             let k = k as usize;
             if k == goal {
                 break;
             }
-            spent += 1;
-            if spent > 60_000 {
-                return None;
-            }
-            let (i, j) = ((k % N) as i32, (k / N) as i32);
-            for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-                let (x, y) = (i + di, j + dj);
-                if !(0..N as i32).contains(&x) || !(0..N as i32).contains(&y) {
-                    continue;
-                }
-                let c = y as usize * N + x as usize;
-                let climb = self.height[c] - self.height[k];
-                if !(climb.abs() < 0.75) {
-                    continue;
-                }
-                // On ne coupe pas les coins des murs.
-                if di != 0 && dj != 0 && (self.height[j as usize * N + x as usize].is_nan() || self.height[y as usize * N + i as usize].is_nan()) {
-                    continue;
-                }
-                let step = if di != 0 && dj != 0 { 1.414 } else { 1.0 };
+            for (way, c) in self.around(k).into_iter().enumerate() {
+                let Some(c) = c else { continue };
+                let step = if way < 4 { 1.0 } else { 1.414 };
                 let g = far[k] + step * self.cost[c];
                 if g < far[c] {
                     far[c] = g;
@@ -193,7 +212,25 @@ mod tests {
         let roads = Roads::new(&scene, &island);
         println!("grille en {:?}", t.elapsed());
         let place = vec2(3.0, 9.0);
-        for name in ["ponton", "phare", "potager", "enclos", "moulin", "clairiere", "campement", "ruines", "canon", "rive", "terrain", "epee", "bibliotheque", "forge", "marche", "tarte", "geant"] {
+        for name in [
+            "ponton",
+            "phare",
+            "potager",
+            "enclos",
+            "moulin",
+            "clairiere",
+            "campement",
+            "ruines",
+            "canon",
+            "rive",
+            "terrain",
+            "epee",
+            "bibliotheque",
+            "forge",
+            "marche",
+            "tarte",
+            "geant",
+        ] {
             let s = island.spot(name).at;
             let t = std::time::Instant::now();
             let path = roads.path(place, vec2(s.x, s.z));

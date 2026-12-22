@@ -1,0 +1,842 @@
+//! Ce qu'un joueur demande, et ce que la partie en fait. Tout est revérifié ici : distance, mains libres, tour de rôle.
+
+use world::glam::{Vec2, Vec3, vec3};
+use world::signs::HOME;
+
+use crate::folk::Who;
+use crate::offers::{ARM, seats};
+use crate::play::{Game, Later, flat};
+use crate::quiz::Topic;
+use crate::secrets::SECRETS;
+use crate::*;
+
+/// Marge laissée au réseau quand on vérifie une distance.
+const SLACK: f32 = 1.6;
+
+fn aim(dir: [f32; 3]) -> Option<Vec3> {
+    let d = Vec3::from(dir);
+    (d.is_finite() && d.length_squared() > 0.01).then(|| d.normalize())
+}
+
+impl Game {
+    fn close(&self, id: PlayerId, at: Vec3, reach: f32) -> bool {
+        self.player(id).is_some_and(|p| flat(p.at).distance(flat(at)) < reach + SLACK && (p.at.y - at.y).abs() < reach.max(2.2) + SLACK)
+    }
+
+    pub fn act(&mut self, id: PlayerId, act: Act) {
+        let now = self.now;
+        // Ce que l'on peut faire même porté, sonné ou changé en bonhomme de neige.
+        match act {
+            Act::Looks(name, looks) => {
+                if let Some(p) = self.player_mut(id) {
+                    (p.info.name, p.info.looks) = (tidy(&name), looks);
+                }
+                return;
+            }
+            Act::Answer(k) => return self.answer(id, k),
+            Act::Start(minutes) => {
+                if id == 0 && self.stage == Stage::Lobby {
+                    self.start(minutes.min(60));
+                }
+                return;
+            }
+            Act::Skip => {
+                if id == 0 {
+                    self.skip();
+                }
+                return;
+            }
+            Act::Wiggle => return self.wiggle(id),
+            Act::Found(k) => {
+                if matches!(k as usize, secret::KONAMI | secret::MOON) {
+                    self.wink(id, k as usize);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if matches!(self.stage, Stage::Ceremony(_)) {
+            if let Act::Emote(e) = act {
+                self.tell(To::All, Event::Emote { player: id, emote: e });
+            }
+            return;
+        }
+        let Some(p) = self.player(id).filter(|p| p.free(now)) else { return };
+        let (at, yaw) = (p.at, p.yaw);
+        let ahead = vec3(yaw.sin(), 0.0, yaw.cos());
+        match act {
+            Act::Grab(body) if body < FOLK => self.lift(id, body as PlayerId),
+            Act::Grab(body) => self.grab(id, body),
+            Act::Drop => {
+                if let Some(c) = self.player(id).and_then(|p| p.info.carry) {
+                    self.release(c);
+                } else {
+                    self.drop_held(id, Vec3::ZERO);
+                }
+            }
+            Act::Throw { dir, power } => {
+                let Some(dir) = aim(dir) else { return };
+                let power = if power.is_finite() { power.clamp(0.0, 1.0) } else { 0.0 };
+                self.throw(id, dir, power);
+            }
+            Act::Eat => self.eat(id),
+            Act::Wear => self.wear(id),
+            Act::Dress(body) => self.dress(id, body),
+            Act::Use(place) => self.use_place(id, place),
+            Act::Talk(body) => {
+                let k = body.wrapping_sub(FOLK) as usize;
+                if self.folk.get(k).is_some_and(|f| self.close(id, f.walker.at, ARM)) {
+                    self.talk(id, k);
+                }
+            }
+            Act::Punch { dir } => self.punch(id, aim(dir).unwrap_or(ahead)),
+            Act::Snowball { dir } => {
+                let Some(dir) = aim(dir) else { return };
+                let Some(p) = self.player_mut(id).filter(|p| p.info.snow > 0 && p.info.carry.is_none()) else { return };
+                p.info.snow -= 1;
+                let vel = dir * Shot::Snow.speed() + Vec3::Y * 2.0;
+                self.shoot(id as BodyId, Shot::Snow, at + Vec3::Y * 1.05 + ahead * 0.35, vel);
+            }
+            Act::Energy { dir } => {
+                let Some(dir) = aim(dir) else { return };
+                let Some(p) = self.player_mut(id).filter(|p| now > p.charged + 4.0 && p.info.carry.is_none()) else { return };
+                p.charged = now;
+                self.shoot(id as BodyId, Shot::Energy, at + Vec3::Y * 0.8 + ahead * 0.5, dir * Shot::Energy.speed());
+                self.wink(id, secret::ENERGY);
+            }
+            Act::Sit(seat) => self.sit(id, seat),
+            Act::Dial { desk, signs } => self.dial(id, desk, signs),
+            Act::Cross(k) => self.cross(id, k),
+            Act::Bump(k) => self.bump(id, k),
+            Act::Snatch(body) if body < FOLK => {
+                let Some(q) = self.player(body as PlayerId).filter(|q| q.info.id != id && q.info.online) else { return };
+                if !self.close(id, q.at, ARM) || self.player(id).is_some_and(|p| p.info.hat.is_some()) {
+                    return;
+                }
+                let hat = self.player_mut(body as PlayerId).and_then(|q| q.info.hat.take());
+                if let Some(p) = self.player_mut(id) {
+                    p.info.hat = hat;
+                    p.tally.hats += 1;
+                }
+                self.tell(To::One(body as PlayerId), Event::Notice("Votre chapeau ! Rattrapez-le !".into()));
+            }
+            Act::Snatch(body) => {
+                let k = body.wrapping_sub(FOLK) as usize;
+                let free = self.player(id).is_some_and(|p| p.info.hold.is_none() && p.info.carry.is_none());
+                if free && self.folk.get(k).is_some_and(|f| self.close(id, f.walker.at, ARM)) {
+                    self.snatch(id, k);
+                }
+            }
+            Act::Pet(body) => self.pet(id, body),
+            Act::Ride(body) => {
+                let ridden = self.players.iter().any(|p| p.info.ride == Some(body));
+                let ok = self.prop(body).is_some_and(|p| p.item == Item::Sheep && p.holder.is_none() && self.close(id, p.at, ARM));
+                if ok
+                    && !ridden
+                    && let Some(p) = self.player_mut(id).filter(|p| p.info.hold.is_none() && p.info.carry.is_none())
+                {
+                    (p.info.ride, p.ride_since, p.info.seat) = (Some(body), now, None);
+                    self.tell(To::All, Event::Bleat { id: body });
+                    self.alarm(id, Some(Who::Odile), false);
+                }
+            }
+            Act::Emote(emote) => self.emote(id, emote),
+            Act::Stop => {
+                if let Some(p) = self.player_mut(id) {
+                    p.info.ride = None;
+                    p.fishing = None;
+                }
+                self.tell(To::One(id), Event::Fishing(false));
+            }
+            _ => {}
+        }
+    }
+
+    // ------------------------------------------------------- entre sacripants
+
+    /// Soulève un copain.
+    fn lift(&mut self, id: PlayerId, other: PlayerId) {
+        let now = self.now;
+        let Some(q) = self.player(other).filter(|q| other != id && q.info.online && q.info.by.is_none()) else { return };
+        let busy = self.player(id).is_none_or(|p| p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some());
+        if busy || !self.close(id, q.at, ARM) {
+            return;
+        }
+        // Celui qu'on soulève lâche tout, y compris celui qu'il portait.
+        self.let_go(other);
+        if let Some(q) = self.player_mut(other) {
+            (q.info.by, q.wiggle, q.carried_since) = (Some(id), 0, now);
+        }
+        if let Some(p) = self.player_mut(id) {
+            (p.info.carry, p.info.seat) = (Some(other), None);
+        }
+    }
+
+    /// Repose celui qu'on porte, devant celui qui porte.
+    pub(crate) fn release(&mut self, carried: PlayerId) {
+        let Some(by) = self.player_mut(carried).and_then(|p| p.info.by.take()) else { return };
+        let Some(q) = self.player_mut(by) else { return };
+        q.info.carry = None;
+        let (at, yaw) = (q.at, q.yaw);
+        let dir = vec3(yaw.sin(), 0.0, yaw.cos());
+        let room = self.scene.sweep(at + Vec3::Y * 0.8, dir, 0.3, 1.1);
+        let down = at + dir * room;
+        let y = self.scene.floor(down).unwrap_or(at.y);
+        self.teleport(carried, vec3(down.x, y.max(at.y - 2.0), down.z), yaw);
+    }
+
+    fn wiggle(&mut self, id: PlayerId) {
+        let Some(p) = self.player_mut(id).filter(|p| p.info.by.is_some()) else { return };
+        p.wiggle += 1;
+        if p.wiggle < 8 {
+            return;
+        }
+        let by = p.info.by;
+        self.release(id);
+        // Libéré d'un coup de reins : celui qui portait en perd l'équilibre.
+        if let Some(by) = by {
+            self.stun(by, 0.8);
+        }
+    }
+
+    fn throw(&mut self, id: PlayerId, dir: Vec3, power: f32) {
+        let Some(p) = self.player(id) else { return };
+        let (at, vel) = (p.at, p.vel);
+        if let Some(other) = p.info.carry {
+            let push = dir * (9.0 + 10.0 * power) + Vec3::Y * (4.0 + 2.5 * power) + vel * 0.4;
+            if let Some(q) = self.player_mut(other) {
+                q.info.by = None;
+            }
+            if let Some(p) = self.player_mut(id) {
+                p.info.carry = None;
+                p.tally.throws += 1;
+            }
+            self.tell(To::All, Event::Throw { player: id });
+            self.fling(other, push, 0.9, Some((id, true)));
+            self.crime(id, Prank::ThrowFriend, at);
+            return;
+        }
+        let Some(item) = p.info.hold.and_then(|h| self.prop(h)).map(|p| p.item) else { return };
+        let strength = if item.heavy() { 0.62 } else { 1.0 };
+        let push = dir * (6.0 + 13.0 * power) * strength + Vec3::Y * (2.2 + 1.6 * power) + vec3(vel.x, 0.0, vel.z) * 0.6;
+        self.drop_held(id, push);
+        self.tell(To::All, Event::Throw { player: id });
+        if item == Item::Sheep {
+            self.alarm(id, Some(Who::Odile), false);
+        }
+    }
+
+    fn punch(&mut self, id: PlayerId, dir: Vec3) {
+        let now = self.now;
+        let Some(p) =
+            self.player_mut(id).filter(|p| now > p.jab + 0.32 && p.info.hold.is_none() && p.info.carry.is_none() && p.info.ride.is_none())
+        else {
+            return;
+        };
+        p.jab = now;
+        let chest = p.chest();
+        let out = flat(dir).normalize_or(Vec2::Y);
+        let hits = |at: Vec3, wide: f32| {
+            let gap = flat(at) - flat(chest);
+            let d = gap.length();
+            d < 1.9 + wide && (at.y - chest.y).abs() < 1.5 && (d < 0.7 || gap.dot(out) / d > 0.45)
+        };
+        let fist = (chest + vec3(out.x, 0.0, out.y) * 0.9).to_array();
+        let others: Vec<_> = self
+            .players
+            .iter()
+            .filter(|q| q.info.id != id && q.info.online && q.info.by.is_none() && hits(q.chest(), 0.0))
+            .map(|q| q.info.id)
+            .collect();
+        let folk: Vec<_> = (0..self.folk.len()).filter(|k| hits(self.folk[*k].walker.at + Vec3::Y * 0.7, 0.1)).collect();
+        let props: Vec<_> =
+            self.props.iter().filter(|q| q.there() && q.holder.is_none() && hits(q.at, q.item.reach() * 0.7)).map(|q| q.id).collect();
+        let hit = !(others.is_empty() && folk.is_empty() && props.is_empty());
+        self.tell(To::All, Event::Punch { by: id, at: fist, hit });
+        for o in others {
+            if let Some(p) = self.player_mut(id) {
+                p.tally.punches += 1;
+            }
+            let Some(q) = self.player_mut(o) else { continue };
+            q.tally.punched += 1;
+            q.bashes.retain(|t| now - t < 4.0);
+            q.bashes.push(now);
+            let (at, ko) = (q.at, q.bashes.len() >= 3);
+            self.fling(o, vec3(out.x * 7.0, 3.8, out.y * 7.0), 0.3, Some((id, false)));
+            if ko {
+                if let Some(q) = self.player_mut(o) {
+                    q.bashes.clear();
+                }
+                self.let_go(o);
+                self.stun(o, 2.0);
+                self.tell(To::All, Event::Ko { id: o as BodyId });
+                self.crime(id, Prank::KnockOut, at);
+            }
+        }
+        for k in folk {
+            if let Some(p) = self.player_mut(id) {
+                p.tally.punches += 1;
+            }
+            self.bash_folk(k, id, out);
+        }
+        for prop in props {
+            let Some(q) = self.prop_mut(prop) else { continue };
+            q.last = Some((id, now));
+            let (item, body, hat, at) = (q.item, q.body, q.hat, q.at);
+            if item == Item::Goose && hat.is_some() {
+                // Elle lâche le chapeau qu'elle avait pris.
+                q.hat = None;
+                let free = self.player(id).is_some_and(|p| p.info.hat.is_none());
+                if free && let Some(p) = self.player_mut(id) {
+                    p.info.hat = hat;
+                }
+                self.tell(To::All, Event::Honk { at: at.to_array(), item });
+            }
+            let push = if item.heavy() {
+                3.0
+            } else if item == Item::Cow || item == Item::Boulder {
+                0.0
+            } else {
+                7.0
+            };
+            self.unpin(prop);
+            self.scene.world.bodies[body].set_linvel(vec3(out.x * push, push * 0.5, out.y * push), true);
+            if item == Item::Hen {
+                self.anger_hens(id);
+            }
+        }
+    }
+
+    /// Une poule, passe encore. Cinq, et toutes les autres s'en mêlent.
+    fn anger_hens(&mut self, id: PlayerId) {
+        let now = self.now;
+        let Some(p) = self.player_mut(id) else { return };
+        p.hens += 1;
+        if p.hens < 5 {
+            return;
+        }
+        p.hens = 0;
+        let at = p.at;
+        for k in 0..6 {
+            let a = k as f32 * 1.047;
+            let from = self.on_ground(at.x + a.sin() * 7.0, at.z + a.cos() * 7.0);
+            self.spawn_fleeting(Item::Hen, from, a);
+        }
+        for p in self.props.iter_mut().filter(|p| p.item == Item::Hen && p.at.distance(at) < 40.0) {
+            p.brain.after = Some((id, now + 14.0));
+        }
+        self.soon(15.0, Later::HensCalm);
+        self.tell(To::One(id), Event::Notice("Les poules se souviennent. Les poules se vengent. COUREZ.".into()));
+        self.wink(id, secret::HEN_REVENGE);
+    }
+
+    // ----------------------------------------------------------- les objets
+
+    fn grab(&mut self, id: PlayerId, body: BodyId) {
+        let Some(p) = self.prop(body) else { return };
+        let (item, at, home, stall, stolen) = (p.item, p.at, p.home, p.stall, p.stolen);
+        let busy = self.player(id).is_none_or(|q| q.info.carry.is_some() || q.info.ride.is_some());
+        let ridden = self.players.iter().any(|q| q.info.ride == Some(body));
+        if busy || ridden || p.holder.is_some() || !item.portable() || !self.close(id, at, ARM + item.reach() * 0.5) {
+            return;
+        }
+        let fresh = at.distance(home) < 3.0;
+        self.take(id, body);
+        if let Some(p) = self.prop_mut(body) {
+            p.stolen = true;
+        }
+        match item {
+            Item::Pie if fresh => self.crime(id, Prank::StealPie, at),
+            Item::Underpants if fresh => self.crime(id, Prank::StealUnderpants, at),
+            Item::Idol if fresh => {
+                self.wink(id, secret::IDOL);
+                self.soon(1.4, Later::Boulder { by: id });
+            }
+            Item::HeartCube => self.wink(id, secret::HEART_CUBE),
+            Item::Sheep => {
+                self.tell(To::All, Event::Bleat { id: body });
+                self.alarm(id, Some(Who::Odile), false);
+            }
+            _ if stall && !stolen => {
+                let five = self.player_mut(id).is_some_and(|q| {
+                    q.stalls += 1;
+                    q.stalls >= 5
+                });
+                if five {
+                    self.crime(id, Prank::StallThief, at);
+                } else {
+                    self.alarm(id, Some(Who::Rosalie), false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn eat(&mut self, id: PlayerId) {
+        let Some(p) = self.player(id) else { return };
+        let (at, Some(prop)) = (p.at, p.info.hold) else { return };
+        let Some(item) = self.prop(prop).map(|p| p.item) else { return };
+        if item.edible() {
+            self.vanish(prop, 45.0);
+            self.tell(To::All, Event::Eat { player: id, item });
+            if let Some(p) = self.player_mut(id) {
+                p.tally.eaten += 1;
+            }
+            if item == Item::Pie {
+                self.crime(id, Prank::EatPie, at);
+            }
+        } else if item.noisy() {
+            self.tell(To::All, Event::Honk { at: at.to_array(), item });
+            self.racket(id, at);
+        } else if item == Item::Rocket {
+            self.vanish(prop, 60.0);
+            let ahead = self.player(id).map_or(Vec3::Z, |p| vec3(p.yaw.sin(), 0.0, p.yaw.cos()));
+            let color = self.dice.index(6) as u8;
+            self.tell(To::All, Event::Rocket { at: (at + ahead * 0.9).to_array(), color });
+            self.crime(id, Prank::EarlyFireworks, at);
+            self.racket(id, at);
+        }
+    }
+
+    /// Enlève son chapeau. Ceux qu'on a chipés redeviennent des objets.
+    pub(crate) fn doff(&mut self, id: PlayerId) {
+        let Some(p) = self.player_mut(id) else { return };
+        let (at, yaw) = (p.at, p.yaw);
+        if let Some(item) = p.info.hat.take().and_then(|h| h.as_item()) {
+            let to = at + vec3(yaw.sin(), 0.0, yaw.cos()) * -0.7 + Vec3::Y * 0.6;
+            self.spawn_fleeting(item, to, yaw);
+        }
+    }
+
+    fn wear(&mut self, id: PlayerId) {
+        let Some(p) = self.player(id) else { return };
+        let at = p.at;
+        let held = p.info.hold.and_then(|h| Some((h, self.prop(h)?.item.as_hat()?)));
+        let Some((prop, hat)) = held else {
+            if p.info.hold.is_none() {
+                self.doff(id);
+            }
+            return;
+        };
+        self.doff(id);
+        self.vanish(prop, 90.0);
+        if let Some(p) = self.player_mut(id) {
+            p.info.hat = Some(hat);
+            p.tally.hats += 1;
+        }
+        if hat == Hat::Underpants {
+            self.crime(id, Prank::WearUnderpants, at);
+        }
+    }
+
+    /// Le chapeau que l'on tient, prêt à être posé sur quelqu'un d'autre.
+    fn spare_hat(&mut self, id: PlayerId) -> Option<Hat> {
+        let prop = self.player(id)?.info.hold?;
+        let hat = self.prop(prop)?.item.as_hat()?;
+        self.vanish(prop, 90.0);
+        Some(hat)
+    }
+
+    fn dress(&mut self, id: PlayerId, body: BodyId) {
+        let Some(p) = self.prop(body).filter(|p| p.hat.is_none() && matches!(p.item, Item::Sheep | Item::Gnome)) else { return };
+        let (at, item) = (p.at, p.item);
+        if !self.close(id, at, ARM) {
+            return;
+        }
+        let Some(hat) = self.spare_hat(id) else { return };
+        if let Some(p) = self.prop_mut(body) {
+            p.hat = Some(hat);
+        }
+        if item == Item::Sheep {
+            self.tell(To::All, Event::Bleat { id: body });
+            self.crime(id, Prank::HatOnSheep, at);
+        }
+    }
+
+    fn pet(&mut self, id: PlayerId, body: BodyId) {
+        let now = self.now;
+        let Some(p) = self.prop(body).filter(|p| matches!(p.item, Item::Cat | Item::Cow | Item::Duck)) else { return };
+        let (at, item) = (p.at, p.item);
+        if !self.close(id, at, ARM + 1.0) {
+            return;
+        }
+        self.tell(To::All, Event::Pet { at: at.to_array() });
+        if let Some(q) = self.player_mut(id) {
+            q.tally.petted += 1;
+        }
+        if item == Item::Cat
+            && let Some(p) = self.prop_mut(body)
+        {
+            // Le chat vous adopte un moment.
+            p.brain.after = Some((id, now + 25.0));
+        }
+        if item == Item::Cow {
+            self.read(id, secret::COW);
+        }
+    }
+
+    fn emote(&mut self, id: PlayerId, emote: Emote) {
+        self.tell(To::All, Event::Emote { player: id, emote });
+        let Some(at) = self.player(id).map(|p| p.at) else { return };
+        let near = |g: &Self, name: &str, r: f32| g.island.spot(name).at.distance(at) < r;
+        if emote == Emote::Cheer {
+            if near(self, "bibliotheque", 5.0) || near(self, "belvedere", 5.0) {
+                self.wink(id, secret::STEPS);
+            }
+            if near(self, "ponton", 3.5) {
+                self.wink(id, secret::BOW);
+            }
+        }
+        if emote == Emote::Sit && near(self, "campement", 4.5) && self.fix.fire {
+            self.wink(id, secret::BONFIRE);
+        }
+    }
+
+    fn sit(&mut self, id: PlayerId, seat: Option<Seat>) {
+        let now = self.now;
+        let Some(p) = self.player(id) else { return };
+        let (at, was) = (p.at, p.info.seat);
+        if let Some(want) = seat {
+            let Some((_, to, reach)) = seats(&self.island).into_iter().find(|s| s.0 == want) else { return };
+            let taken = matches!(want, Seat::Swing(_)) && self.players.iter().any(|p| p.info.id != id && p.info.seat == Some(want));
+            if taken || p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some() || !self.close(id, to, reach) {
+                return;
+            }
+        }
+        let Some(p) = self.player_mut(id) else { return };
+        p.info.seat = seat;
+        match was {
+            Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some(at),
+            Some(Seat::Sled) if seat.is_none() => p.sledded = now,
+            _ => {}
+        }
+    }
+
+    // --------------------------------------------------------- les endroits
+
+    /// Lit un clin d'œil : une de ses phrases, et une page de plus dans le carnet.
+    pub(crate) fn read(&mut self, id: PlayerId, k: usize) {
+        let s = &SECRETS[k];
+        let text = *self.dice.pick(s.lines);
+        self.tell(To::One(id), Event::Read { title: s.title.into(), text: text.into() });
+        self.wink(id, k);
+    }
+
+    fn use_place(&mut self, id: PlayerId, place: Place) {
+        let now = self.now;
+        // Pendant la pêche, on ferre d'où l'on est.
+        if let Place::Fishing(_) = place
+            && self.player(id).is_some_and(|p| p.fishing.is_some())
+        {
+            return self.reel(id);
+        }
+        let Some((spot, reach)) = self.places.at(place, &self.island, self.fix.phone) else { return };
+        if !self.close(id, spot, reach) {
+            return;
+        }
+        let held = self.player(id).and_then(|p| p.info.hold).and_then(|h| Some((h, self.prop(h)?.item)));
+        let free = held.is_none() && self.player(id).is_some_and(|p| p.info.carry.is_none());
+        match place {
+            Place::Bell => {
+                self.tell(To::All, Event::Bell { by: id });
+                self.racket(id, spot);
+                self.crime(id, Prank::RingBell, spot);
+            }
+            Place::Gate => {
+                self.fix.gate = !self.fix.gate;
+                self.gate_by = Some(id);
+                self.set_gate(self.fix.gate);
+                self.alarm(id, Some(Who::Odile), false);
+            }
+            Place::Statue => {
+                if self.fix.statue_hat.is_none()
+                    && let Some(hat) = self.spare_hat(id)
+                {
+                    self.fix.statue_hat = Some(hat);
+                    self.crime(id, Prank::HatOnStatue, spot);
+                } else if free && !self.fix.moustache {
+                    self.fix.moustache = true;
+                    self.crime(id, Prank::Moustache, spot);
+                }
+            }
+            Place::Scarecrow => {
+                if self.fix.scarecrow_hat.is_none()
+                    && let Some(hat) = self.spare_hat(id)
+                {
+                    self.fix.scarecrow_hat = Some(hat);
+                    self.crime(id, Prank::HatOnScarecrow, spot);
+                }
+            }
+            Place::Boat if self.fix.moored => {
+                self.fix.moored = false;
+                self.soon(140.0, Later::BoatBack);
+                self.crime(id, Prank::UntieBoat, spot);
+            }
+            Place::Cannon => match held {
+                Some((prop, Item::Sheep)) => {
+                    self.drop_held(id, Vec3::ZERO);
+                    self.soon(0.9, Later::Fire { by: id, sheep: Some(prop) });
+                }
+                None => {
+                    self.let_go(id);
+                    let canon = self.island.spot("canon");
+                    self.teleport(id, canon.at - Vec3::Y * 0.4, canon.yaw);
+                    self.stun(id, 1.0);
+                    self.soon(1.0, Later::Fire { by: id, sheep: None });
+                }
+                _ => {}
+            },
+            Place::Well => {
+                let Some((prop, item)) = held else { return };
+                self.vanish(prop, 30.0);
+                self.tell(To::All, Event::Splash { at: spot.to_array(), force: 0.4 });
+                // Le puits rend toujours autre chose.
+                let gifts = [Item::Boot, Item::Fish, Item::Bucket, Item::Pumpkin, Item::Hen, Item::Cowbell, Item::Crate, Item::Horn];
+                let gift = gifts.into_iter().cycle().skip(self.dice.index(8)).find(|g| *g != item).unwrap_or(Item::Boot);
+                self.soon(1.7, Later::WellSpits { item: gift, by: id });
+            }
+            Place::Door(k) => {
+                self.tell(To::All, Event::Knock { door: k, open: false });
+                self.soon(2.4, Later::DoorOpens { door: k, by: id });
+            }
+            Place::Fire => match held {
+                Some((prop, Item::Bucket)) if self.fix.fire => {
+                    self.vanish(prop, 40.0);
+                    self.fix.fire = false;
+                    self.tell(To::All, Event::Splash { at: spot.to_array(), force: 0.6 });
+                    self.soon(50.0, Later::FireAgain);
+                    self.crime(id, Prank::ColdShower, spot);
+                }
+                None if self.fix.fire => {
+                    self.tell(To::All, Event::Emote { player: id, emote: Emote::Sit });
+                    self.read(id, secret::BONFIRE);
+                }
+                _ => {}
+            },
+            Place::Sword if self.fix.sword && free => {
+                let done = self.player(id).map_or(0, |p| p.info.pranks.count_ones());
+                if done < 5 && self.scoring() {
+                    let text = format!(
+                        "L'épée ne bouge pas d'un poil. Elle ne se donne qu'aux vrais sacripants : cinq bêtises, et tu en as {done}."
+                    );
+                    self.tell(To::One(id), Event::Read { title: "Une épée dans un rocher".into(), text });
+                    return;
+                }
+                self.fix.sword = false;
+                self.soon(70.0, Later::SwordBack);
+                self.tell(To::All, Event::Emote { player: id, emote: Emote::Cheer });
+                self.read(id, secret::SWORD);
+                self.reward(id, 100, "L'épée de légende");
+            }
+            Place::Sphinx => {
+                if let Some(p) = self.player_mut(id) {
+                    p.sphinx = 0;
+                }
+                self.riddle_for(id, Topic::Sphinx);
+            }
+            Place::Race => {
+                if let Some(p) = self.player_mut(id) {
+                    p.race = Some((now, 0));
+                }
+                self.tell(To::One(id), Event::Checkpoint { player: id, k: 0 });
+                self.tell(To::One(id), Event::Notice("Partez ! Suivez les portes, de l'une à l'autre.".into()));
+            }
+            Place::Fishing(_) if free => {
+                let wait = 2.5 + self.dice.next() * 5.0;
+                if let Some(p) = self.player_mut(id) {
+                    p.fishing = Some((now + wait, now + wait + 0.95));
+                }
+                self.tell(To::One(id), Event::Fishing(true));
+            }
+            Place::Dig(k) if held.is_some_and(|h| h.1 == Item::Shovel) && self.fix.dug & (1 << k) == 0 => {
+                self.fix.dug |= 1 << k;
+                self.tell(To::All, Event::Dig { at: spot.to_array() });
+                self.soon(160.0, Later::DigAgain(k));
+                self.gild(id, 3);
+                self.reward(id, 60, "Un trésor enfoui");
+            }
+            Place::Secret(k) if (k as usize) < SECRETS.len() => {
+                let k = k as usize;
+                self.read(id, k);
+                match k {
+                    secret::PHONE_BOX => self.vworp(Some(id)),
+                    secret::RABBIT => {
+                        self.tell(To::All, Event::Honk { at: spot.to_array(), item: Item::Cat });
+                        let away = self.player(id).map_or(Vec2::Y, |p| (flat(p.at) - flat(spot)).normalize_or(Vec2::Y));
+                        self.fling(id, vec3(away.x * 12.0, 9.0, away.y * 12.0), 0.8, None);
+                    }
+                    secret::BENCH => self.tell(To::All, Event::Emote { player: id, emote: Emote::Sit }),
+                    _ => {}
+                }
+            }
+            Place::Iris(k) if k < 2 => {
+                self.fix.iris[k as usize] = !self.fix.iris[k as usize];
+            }
+            Place::Sign(k) if (k as usize) < 6 && self.fix.signs & (1 << k) == 0 => {
+                self.fix.signs |= 1 << k;
+                self.tell(To::All, Event::Sign { player: id, k });
+                self.reward(id, 40, "Un signe relevé");
+                if self.fix.signs == 0b11_1111 {
+                    self.tell(
+                        To::All,
+                        Event::Notice(
+                            "Les six signes sont réunis ! Il ne manque que le point d'origine, puis le gros bouton rouge.".into(),
+                        ),
+                    );
+                }
+            }
+            Place::Star(k) if (k as usize) < 7 && self.fix.stars & (1 << k) == 0 && !self.fix.dragon => {
+                self.fix.stars |= 1 << k;
+                self.tell(To::All, Event::Star { player: id, k });
+                self.reward(id, 30, "Une boule à étoiles");
+                if self.fix.stars == 0b111_1111 {
+                    self.fix.dragon = true;
+                    self.tell(To::All, Event::Dragon { on: true });
+                    for p in self.online() {
+                        self.wink(p, secret::DRAGON);
+                    }
+                    self.soon(4.5, Later::DragonAsks { player: id });
+                }
+            }
+            Place::Pipe(k) => {
+                let to = if k == 0 { self.island.spot("tuyauB") } else { self.island.spot(&format!("secret{}", secret::PIPE)) };
+                self.teleport(id, to.at + Vec3::Y * 1.7, to.yaw);
+                self.fling(id, vec3(to.yaw.sin() * 3.0, 9.0, to.yaw.cos() * 3.0), 0.1, None);
+                self.wink(id, secret::PIPE);
+            }
+            Place::Rope => {
+                let well = self.island.spot("puits").at;
+                self.teleport(id, well + Vec3::Y * 3.0, 0.4);
+                self.fling(id, vec3(3.0, 9.5, 4.0), 0.3, None);
+                self.tell(To::All, Event::Splash { at: (well + Vec3::Y).to_array(), force: 0.6 });
+            }
+            Place::Hoard => {
+                let new = self.player_mut(id).is_some_and(|p| !std::mem::replace(&mut p.hoard, true));
+                if new {
+                    self.gild(id, 5);
+                    self.reward(id, 150, "Le coffre de la grotte oubliée");
+                } else {
+                    self.tell(To::One(id), Event::Notice("Vide. Quelqu'un est déjà passé. Vous, en fait.".into()));
+                }
+            }
+            Place::Ruins => {
+                if self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::ZODIAC) == 0) {
+                    self.read(id, secret::ZODIAC);
+                } else {
+                    self.wake_pads();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Des boutons dorés plein les poches.
+    pub(crate) fn gild(&mut self, id: PlayerId, n: u8) {
+        if let Some(p) = self.player_mut(id) {
+            p.info.purse = p.info.purse.saturating_add(n);
+        }
+    }
+
+    /// Tire la ligne : trop tôt, trop tard, ou juste à temps.
+    fn reel(&mut self, id: PlayerId) {
+        let now = self.now;
+        let Some(p) = self.player_mut(id) else { return };
+        let Some((bite, gone)) = p.fishing.take() else { return };
+        self.tell(To::One(id), Event::Fishing(false));
+        if now < bite || now > gone + 0.25 {
+            self.tell(
+                To::One(id),
+                Event::Notice(if now < bite { "Trop tôt ! Attendez que ça tire." } else { "Trop tard, il est déjà loin." }.into()),
+            );
+            return;
+        }
+        let luck = self.dice.next();
+        let item = match luck {
+            l if l < 0.12 => Item::GoldFish,
+            l if l < 0.27 => Item::Boot,
+            l if l < 0.33 => Item::Bucket,
+            _ => Item::Fish,
+        };
+        let Some(at) = self.player(id).map(|p| p.at) else { return };
+        self.tell(To::All, Event::Splash { at: at.to_array(), force: 0.3 });
+        let prop = self.spawn_fleeting(item, at + Vec3::Y, 0.0);
+        self.take(id, prop);
+        match item {
+            Item::GoldFish => {
+                self.reward(id, 90, "Un poisson doré");
+                self.gild(id, 2);
+            }
+            Item::Boot => self.tell(To::One(id), Event::Notice("Une botte. Pointure 42. Tiens donc.".into())),
+            _ => self.reward(id, 20, "Une belle prise"),
+        }
+    }
+
+    // -------------------------------------------------------------- l'anneau
+
+    fn dial(&mut self, id: PlayerId, desk: u8, signs: [u8; 7]) {
+        let Some((at, reach)) = self.places.at(Place::Desk(desk), &self.island, 0) else { return };
+        if self.fix.ring != Ring::Shut || !self.close(id, at, reach + 1.0) || signs.iter().any(|s| *s > 38) {
+            return;
+        }
+        let good = signs[..6] == self.fix.address && signs[6] == HOME;
+        self.fix.ring = Ring::Dialing { since: self.tick, good };
+        self.dialer = Some(id);
+    }
+
+    fn cross(&mut self, id: PlayerId, k: u8) {
+        if k > 1 || !matches!(self.fix.ring, Ring::Open { .. }) {
+            return;
+        }
+        let names = ["anneauA", "anneauB"];
+        let (here, there) = (self.island.spot(names[k as usize]), self.island.spot(names[1 - k as usize]));
+        if !self.close(id, here.at, 3.6) {
+            return;
+        }
+        self.tell(To::All, Event::Cross { at: (here.at + Vec3::Y * 1.4).to_array() });
+        if self.fix.iris[1 - k as usize] {
+            // De l'autre côté, l'iris est fermé. Aïe.
+            self.tell(To::All, Event::Bong { ring: 1 - k });
+            self.teleport(id, here.local(0.0, 0.4, 1.6), here.yaw);
+            let out = here.ahead();
+            self.fling(id, vec3(out.x * 9.0, 5.0, out.z * 9.0), 1.0, None);
+            self.stun(id, 1.6);
+            return;
+        }
+        let carried = self.player(id).and_then(|p| p.info.carry);
+        let ride = self.player(id).and_then(|p| p.info.ride);
+        self.teleport(id, there.local(0.0, 0.35, 1.5), there.yaw);
+        let out = there.ahead();
+        self.fling(id, vec3(out.x * 5.0, 2.0, out.z * 5.0), 0.1, None);
+        // Le mouton suit.
+        if let Some(p) = self.player_mut(id) {
+            p.info.ride = ride;
+        }
+        self.tell(To::All, Event::Cross { at: (there.at + Vec3::Y * 1.4).to_array() });
+        self.wink(id, secret::RING_A);
+        if let Some(c) = carried {
+            self.wink(c, secret::RING_A);
+        }
+    }
+
+    fn bump(&mut self, id: PlayerId, k: u8) {
+        if k as usize >= secrets::BLOCKS.len() || self.fix.blocks & (1 << k) != 0 {
+            return;
+        }
+        let at = self.island.spot(&format!("bloc{k}")).at;
+        if !self.close(id, at - Vec3::Y * 1.2, 1.5) {
+            return;
+        }
+        self.fix.blocks |= 1 << k;
+        self.tell(To::All, Event::Block { k });
+        self.soon(45.0, Later::BlockAgain(k));
+        self.wink(id, secret::BLOCK);
+        if self.dice.next() < 0.7 {
+            self.gild(id, 1);
+        } else {
+            let gift = *self.dice.pick(&[Item::Apple, Item::Hen, Item::Tomato]);
+            let prop = self.spawn_fleeting(gift, at + Vec3::Y * 1.0, 0.0);
+            self.release_at(prop, at + Vec3::Y * 1.0, vec3(1.5, 6.0, 1.0), 0.0, None);
+        }
+        self.reward(id, 10, "Bing !");
+    }
+}

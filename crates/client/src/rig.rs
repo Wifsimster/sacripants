@@ -217,7 +217,9 @@ fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
     // Les objets sont en mètres : on annule la taille du porteur.
     let at = |x: f32, y: f32, z: f32, s: f32| Transform::from_xyz(x, y, z).with_scale(Vec3::splat(s / size));
     match name {
-        "horn" | "cowbell" | "lantern" | "trophy" | "shovel" | "sword" | "rocket" | "carrot" => (true, at(0.0, 0.0, 0.0, 0.75).with_rotation(Quat::from_rotation_x(1.2))),
+        "horn" | "cowbell" | "lantern" | "trophy" | "shovel" | "sword" | "rocket" | "carrot" => {
+            (true, at(0.0, 0.0, 0.0, 0.75).with_rotation(Quat::from_rotation_x(1.2)))
+        }
         "hammer" => (true, at(0.0, 0.1, 0.35, 0.62).with_rotation(Quat::from_rotation_x(1.35))),
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
         n if n.starts_with("tool:") => (true, Transform::from_rotation(Quat::from_rotation_x(PI / 2.0 - 0.5))),
@@ -241,7 +243,13 @@ impl Plugin for RigPlugin {
 }
 
 /// Habille ceux qui viennent d'apparaître ou de changer de tête.
-fn dress(mut commands: Commands, library: Res<Library>, paints: Res<Paints>, changed: Query<(Entity, &Looks, Option<&Children>), Changed<Looks>>, parts: Query<&Part>) {
+fn dress(
+    mut commands: Commands,
+    library: Res<Library>,
+    paints: Res<Paints>,
+    changed: Query<(Entity, &Looks, Option<&Children>), Changed<Looks>>,
+    parts: Query<&Part>,
+) {
     for (who, l, children) in &changed {
         for c in children.into_iter().flatten() {
             if parts.contains(*c) {
@@ -277,7 +285,13 @@ fn dress(mut commands: Commands, library: Res<Library>, paints: Res<Paints>, cha
 }
 
 /// Met et retire chapeaux, écharpes et objets tenus.
-fn accessorize(mut commands: Commands, library: Res<Library>, paints: Res<Paints>, mut all: Query<(Entity, &Figure, &Looks, &mut Worn, &Children)>, parts: Query<&Part>) {
+fn accessorize(
+    mut commands: Commands,
+    library: Res<Library>,
+    paints: Res<Paints>,
+    mut all: Query<(Entity, &Figure, &Looks, &mut Worn, &Children)>,
+    parts: Query<&Part>,
+) {
     for (who, f, l, mut worn, children) in &mut all {
         let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape };
         if *worn == now {
@@ -551,14 +565,22 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mu
         let base = Transform::from_scale(vec3(wide, 1.0 - f.squash * 0.5, wide) * f.size);
         let pelvis = base * Transform::from_xyz(0.0, j.hip, 0.0).with_rotation(turned(j.pitch) * Quat::from_rotation_z(j.roll));
         let trunk = pelvis * Transform::from_rotation(Quat::from_rotation_y(j.twist) * turned(j.lean));
-        let arm = |side: f32, up: f32, out: f32| trunk * Transform::from_translation(SHOULDER * vec3(side, 1.0, 1.0)).with_rotation(turned(-up) * Quat::from_rotation_z(out * side));
+        let arm = |side: f32, up: f32, out: f32| {
+            trunk
+                * Transform::from_translation(SHOULDER * vec3(side, 1.0, 1.0))
+                    .with_rotation(turned(-up) * Quat::from_rotation_z(out * side))
+        };
         let leg = |side: f32, up: f32| pelvis * Transform::from_xyz(0.066 * side, 0.0, 0.0).with_rotation(turned(-up));
         let right = arm(1.0, j.arms[0], j.outs[0]);
         let big = if looks.child { 1.16 } else { 1.0 } * f.big_head;
-        let head = trunk * Transform::from_xyz(0.0, NECK, 0.006).with_rotation(Quat::from_rotation_y(j.look) * turned(j.nod - j.lean * 0.6)).with_scale(Vec3::splat(big));
+        let head = trunk
+            * Transform::from_xyz(0.0, NECK, 0.006)
+                .with_rotation(Quat::from_rotation_y(j.look) * turned(j.nod - j.lean * 0.6))
+                .with_scale(Vec3::splat(big));
 
         let shut = matches!(f.stance, Stance::Lie | Stance::Laugh) || blinks(t, f.seed);
-        let speaking = (f.talking && (t * 15.0 + f.seed * 9.0).sin() > -0.2) || matches!(f.stance, Stance::Laugh | Stance::Fall | Stance::Cheer | Stance::Dizzy | Stance::Held | Stance::Throw);
+        let speaking = (f.talking && (t * 15.0 + f.seed * 9.0).sin() > -0.2)
+            || matches!(f.stance, Stance::Laugh | Stance::Fall | Stance::Cheer | Stance::Dizzy | Stance::Held | Stance::Throw);
         for c in children {
             let Ok((part, mut at, mut seen)) = parts.get_mut(*c) else { continue };
             let show = match part {
@@ -578,7 +600,9 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mu
                 Part::Head | Part::Hair | Part::Beard | Part::Eyes | Part::EyesShut | Part::Talk | Part::Smile | Part::Sad => head,
                 Part::Hat => head * hat_fit(f.hat.unwrap_or("")),
                 Part::Scarf => trunk * Transform::from_xyz(0.0, NECK, 0.0),
-                Part::Cape => trunk * Transform::from_xyz(0.0, 0.02, -0.03).with_rotation(turned(0.35 * f.pace + 0.1 * (t * 9.0).sin() * f.pace)),
+                Part::Cape => {
+                    trunk * Transform::from_xyz(0.0, 0.02, -0.03).with_rotation(turned(0.35 * f.pace + 0.1 * (t * 9.0).sin() * f.pace))
+                }
                 Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size) {
                     (true, fit) => right * Transform::from_translation(HAND) * fit,
                     (false, fit) => trunk * fit,

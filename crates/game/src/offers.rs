@@ -1,0 +1,325 @@
+//! Ce que l'on peut faire là où l'on est : le client l'affiche, les robots s'en servent, et l'hôte vérifie la distance.
+
+use world::glam::{Vec3, vec2, vec3};
+use world::island::DEEP;
+use world::models::models;
+use world::{Island, secrets};
+
+use crate::folk::Who;
+use crate::*;
+
+/// Portée d'un bras, d'une corps à l'autre.
+pub const ARM: f32 = 2.3;
+
+/// Les endroits où l'on peut faire quelque chose : lesquels, où, et à quelle distance.
+pub struct Places(Vec<(Place, Vec3, f32)>);
+
+impl Places {
+    pub fn new(island: &Island) -> Self {
+        let s = |n: &str| island.spot(n);
+        let on = |x: f32, z: f32| vec3(x, island.ground(x, z).max(0.0), z);
+        let mut all = vec![
+            (Place::Bell, s("cloche").at - Vec3::Y * 6.6, 2.7),
+            (Place::Gate, on(72.0, 24.4), 2.7),
+            (Place::Statue, s("statue").at - Vec3::Y * 2.6, 3.6),
+            (Place::Scarecrow, s("epouvantail").at - Vec3::Y * 1.4, 2.6),
+            (Place::Boat, vec3(8.6, 1.0, 84.0), 3.2),
+            (Place::Cannon, s("canon").at - Vec3::Y * 0.8, 3.2),
+            (Place::Well, s("puits").at, 3.2),
+            (Place::Fire, s("campement").at, 3.2),
+            (Place::Sword, s("epee").at - Vec3::Y * 0.2, 2.9),
+            (Place::Sphinx, s("ilotSphinx").at, 3.6),
+            (Place::Race, on(START.0, START.1), 3.0),
+            (Place::Rope, s("corde").at, 2.4),
+            (Place::Hoard, s("coffre").at, 2.6),
+            (Place::Ruins, s("stele").at, 2.5),
+            (Place::Pipe(0), s(&format!("secret{}", secret::PIPE)).at, 2.6),
+            (Place::Pipe(1), s("tuyauB").at, 2.6),
+        ];
+        for k in 0..BANKS.len() {
+            let (x, z, _) = BANKS[k];
+            let y = if k == 0 { s("ponton").at.y } else { island.ground(x, z) };
+            all.push((Place::Fishing(k as u8), vec3(x, y, z), 2.6));
+        }
+        for (k, (x, z)) in DIGS.iter().enumerate() {
+            all.push((Place::Dig(k as u8), on(*x, *z), 2.2));
+        }
+        for k in (0..).take_while(|k| island.spots.contains_key(&format!("porte{k}"))) {
+            all.push((Place::Door(k as u8), s(&format!("porte{k}")).at, 1.9));
+        }
+        for k in 0..2 {
+            let at = s(&format!("pupitre{k}")).at;
+            all.push((Place::Desk(k), at, 2.3));
+            all.push((Place::Iris(k), at, 2.3));
+        }
+        for k in 0..secrets::STONES.len() {
+            all.push((Place::Sign(k as u8), s(&format!("signe{k}")).at, 2.5));
+        }
+        for k in 0..secrets::STARS.len() {
+            all.push((Place::Star(k as u8), s(&format!("etoile{k}")).at, 2.0));
+        }
+        for (k, what) in secrets::SECRETS.iter().enumerate() {
+            if what.verb.is_empty()
+                || matches!(k, secret::PHONE_BOX | secret::PIPE | secret::HERMIT | secret::FORT | secret::COW | secret::ZODIAC)
+            {
+                continue;
+            }
+            let (at, wide) = match k {
+                secret::BENCH => (s("banc").at, 0.6),
+                secret::WANTED => (s("panneau").at, 0.8),
+                secret::CART => (on(48.0, 9.0), 1.0),
+                _ => {
+                    let wide = if what.model.is_empty() || matches!(what.model, "tracks" | "footprint") {
+                        0.6
+                    } else {
+                        let m = models().get(what.model);
+                        (m.hi.x - m.lo.x).max(m.hi.z - m.lo.z) * what.scale / 2.0
+                    };
+                    (s(&format!("secret{k}")).at, wide)
+                }
+            };
+            all.push((Place::Secret(k as u8), at, 1.5 + wide));
+        }
+        Self(all)
+    }
+
+    /// La cabine bleue ne tient pas en place : on la cherche là où elle est.
+    pub fn at(&self, place: Place, island: &Island, phone: u8) -> Option<(Vec3, f32)> {
+        if place == Place::Secret(secret::PHONE_BOX as u8) {
+            return Some((island.spot(&format!("cabine{phone}")).at, 2.4));
+        }
+        self.0.iter().find(|p| p.0 == place).map(|p| (p.1, p.2))
+    }
+}
+
+/// Où l'on s'assied, et à quelle distance on peut le faire.
+pub fn seats(island: &Island) -> Vec<(Seat, Vec3, f32)> {
+    let swing = island.spot("balancoire");
+    vec![
+        (Seat::Swing(0), swing.local(-1.1, 0.0, 0.0), 1.9),
+        (Seat::Swing(1), swing.local(1.1, 0.0, 0.0), 1.9),
+        (Seat::Slide, island.chute[0], 2.0),
+        (Seat::Sled, island.spot("luge").at, 3.2),
+        (Seat::Roundabout, island.spot("tourniquet").at, 2.7),
+    ]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    /// E
+    Use,
+    /// F
+    More,
+}
+
+/// Une chose à faire, ici et maintenant.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Offer {
+    pub key: Key,
+    pub label: String,
+    pub act: Act,
+    pub at: Vec3,
+    rank: f32,
+}
+
+/// Ce que l'on sait de la partie quand on regarde autour de soi.
+pub struct View<'a> {
+    pub island: &'a Island,
+    pub places: &'a Places,
+    pub state: &'a State,
+    pub me: PlayerId,
+    pub at: Vec3,
+    pub yaw: f32,
+    /// Où est chaque corps à cet instant.
+    pub bodies: &'a dyn Fn(BodyId) -> Option<Vec3>,
+    pub fishing: bool,
+}
+
+/// Tout ce que l'on peut faire, le plus évident d'abord.
+pub fn offers(v: &View) -> Vec<Offer> {
+    let Some(me) = v.state.player(v.me) else { return vec![] };
+    let mut all: Vec<Offer> = vec![];
+    let ahead = vec2(v.yaw.sin(), v.yaw.cos());
+    // Près, et de préférence devant soi. `None` : hors de portée.
+    let near = |at: Vec3, reach: f32| {
+        let gap = at - v.at;
+        let flat = vec2(gap.x, gap.z);
+        let d = flat.length();
+        let up = gap.y.abs();
+        (d < reach && up < reach.max(2.2) && (v.at.y < DEEP) == (at.y < DEEP))
+            .then(|| d + if d > 0.5 { 0.8 - 0.8 * (flat / d).dot(ahead) } else { 0.0 } + up * 0.3)
+    };
+    let mut add = |key: Key, rank: f32, label: String, act: Act, at: Vec3| all.push(Offer { key, label, act, at, rank });
+    let use_ = Key::Use;
+    let more = Key::More;
+
+    // Occupé : une seule chose à faire.
+    if me.by.is_some() || me.fx == Some(Fx::Snowman) {
+        return vec![];
+    }
+    if v.fishing {
+        add(use_, 0.0, "Ferrer !".into(), Act::Use(Place::Fishing(0)), v.at);
+        add(more, 0.0, "Ranger la canne".into(), Act::Stop, v.at);
+        return all;
+    }
+    if let Some(c) = me.carry {
+        let name = v.state.player(c).map_or("…", |p| p.name.as_str());
+        add(use_, 0.0, format!("Poser {name}"), Act::Drop, v.at);
+        return all;
+    }
+    if me.seat.is_some() {
+        add(use_, 0.0, "Descendre".into(), Act::Sit(None), v.at);
+        return all;
+    }
+    if me.ride.is_some() {
+        add(use_, 0.0, "Descendre".into(), Act::Stop, v.at);
+        return all;
+    }
+
+    let fix = &v.state.fixtures;
+    let held = me.hold.and_then(|h| v.state.prop(h)).map(|p| p.item);
+    let free = held.is_none();
+    let tall_hat = held.and_then(|i| i.as_hat());
+
+    for (place, at, reach) in &v.places.0 {
+        let Some(d) = near(*at, *reach) else { continue };
+        let (place, at) = (*place, *at);
+        let label: Option<String> = match place {
+            Place::Bell => Some("Tirer la corde".into()),
+            Place::Gate => Some(if fix.gate { "Fermer le portail" } else { "Ouvrir le portail" }.into()),
+            Place::Statue => match (tall_hat, free) {
+                (Some(_), _) if fix.statue_hat.is_none() => Some("Coiffer la statue".into()),
+                (_, true) if !fix.moustache => Some("Dessiner une moustache".into()),
+                _ => None,
+            },
+            Place::Scarecrow => (tall_hat.is_some() && fix.scarecrow_hat.is_none()).then(|| "Coiffer l'épouvantail".into()),
+            Place::Boat => fix.moored.then(|| "Détacher la barque".into()),
+            Place::Cannon => match held {
+                Some(Item::Sheep) => Some("Charger le mouton".into()),
+                None => Some("Se glisser dans le canon".into()),
+                _ => None,
+            },
+            Place::Well => held.map(|i| format!("Jeter {} au fond du puits", i.name())),
+            Place::Door(_) => Some("Toquer, et filer".into()),
+            Place::Fire => match held {
+                Some(Item::Bucket) if fix.fire => Some("Éteindre le feu".into()),
+                None if fix.fire => Some("Se reposer près du feu".into()),
+                _ => None,
+            },
+            Place::Sword => (free && fix.sword).then(|| "Tirer l'épée".into()),
+            Place::Sphinx => Some("Défier le Sphinx".into()),
+            Place::Race => Some("Courir le tour de l'île".into()),
+            Place::Fishing(_) => free.then(|| "Pêcher".into()),
+            Place::Dig(k) => (held == Some(Item::Shovel) && fix.dug & (1 << k) == 0).then(|| "Creuser ici".into()),
+            Place::Secret(k) => Some(secrets::SECRETS[k as usize].verb.into()),
+            Place::Desk(_) => (fix.ring == Ring::Shut).then(|| "Composer une adresse".into()),
+            Place::Iris(k) => Some(if fix.iris[k as usize % 2] { "Ouvrir l'iris" } else { "Fermer l'iris" }.into()),
+            Place::Sign(k) => (fix.signs & (1 << k) == 0).then(|| "Relever le signe".into()),
+            Place::Star(k) => (fix.stars & (1 << k) == 0 && !fix.dragon).then(|| "Ramasser la boule à étoiles".into()),
+            Place::Pipe(_) => Some("Descendre dans le tuyau".into()),
+            Place::Rope => Some("Grimper à la corde".into()),
+            Place::Hoard => Some("Ouvrir le coffre".into()),
+            Place::Ruins => {
+                Some(if me.secrets & (1 << secret::ZODIAC) == 0 { "Lire l'inscription du temple" } else { "Réveiller les disques" }.into())
+            }
+        };
+        let Some(label) = label else { continue };
+        let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
+        // Une porte se fait oublier devant tout le reste.
+        let rank = d + if matches!(place, Place::Door(_)) { 1.5 } else { 0.0 };
+        add(key, rank, label, Act::Use(place), at);
+    }
+    let phone = Place::Secret(secret::PHONE_BOX as u8);
+    if let Some((at, reach)) = v.places.at(phone, v.island, fix.phone)
+        && let Some(d) = near(at, reach)
+    {
+        add(use_, d, secrets::SECRETS[secret::PHONE_BOX].verb.into(), Act::Use(phone), at);
+    }
+    for (seat, at, reach) in seats(v.island) {
+        let Some(d) = near(at, reach).filter(|_| free) else { continue };
+        let taken = matches!(seat, Seat::Swing(_)) && v.state.players.iter().any(|p| p.seat == Some(seat));
+        let label = match seat {
+            Seat::Swing(_) => "Faire de la balançoire",
+            Seat::Slide => "Glisser !",
+            Seat::Sled => "Prendre la luge",
+            Seat::Roundabout => "Monter sur le tourniquet",
+        };
+        if !taken {
+            add(use_, d - 0.4, label.into(), Act::Sit(Some(seat)), at);
+        }
+    }
+
+    for f in &v.state.folk {
+        let Some((at, d)) = (v.bodies)(f.who.body()).and_then(|at| Some((at, near(at, ARM + 0.2)?))) else { continue };
+        let short = match f.who {
+            Who::Mayor => "au maire",
+            Who::Groseille => "à Mamie Groseille",
+            Who::Gaston => "à Gaston",
+            Who::Odile => "à Odile",
+            Who::Firmin => "à Firmin",
+            Who::Celestine => "à Célestine",
+            Who::Barnabe => "à Barnabé",
+            Who::Rosalie => "à Rosalie",
+            Who::Anselme => "au père Anselme",
+            Who::Tibor => "à Tibor",
+            Who::Lulu => "à Lulu",
+            Who::Pims => "à Pims",
+            Who::Zephyrin => "à Zéphyrin",
+            Who::Basile => "à Basile",
+            Who::Hermit => "au vieil ermite",
+            Who::Sage => "au vieux sage",
+        };
+        add(use_, d, format!("Parler {short}"), Act::Talk(f.who.body()), at);
+        if f.hat.is_some_and(|h| h.as_item().is_some()) && free {
+            let what = if f.who == Who::Gaston { "Chiper le képi" } else { "Chiper le chapeau" };
+            add(more, d - 1.0, what.into(), Act::Snatch(f.who.body()), at);
+        }
+    }
+    for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none()) {
+        let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
+        if free {
+            add(use_, d + 0.2, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
+        }
+        if p.hat.is_some() && me.hat.is_none() {
+            add(more, d, format!("Chiper le chapeau de {}", p.name), Act::Snatch(p.id as BodyId), at);
+        }
+    }
+    for p in &v.state.props {
+        if v.state.holder(p.id).is_some() {
+            continue;
+        }
+        let Some((at, d)) = (v.bodies)(p.id).and_then(|at| Some((at, near(at, ARM + p.item.reach() * 0.5)?))) else { continue };
+        if matches!(p.item, Item::Sheep | Item::Gnome) && p.hat.is_none() && tall_hat.is_some() {
+            let who = if p.item == Item::Sheep { "le mouton" } else { "le nain" };
+            add(use_, d - 0.5, format!("Coiffer {who}"), Act::Dress(p.id), at);
+        }
+        if free && p.item.portable() {
+            add(use_, d, format!("Prendre {}", p.item.name()), Act::Grab(p.id), at);
+        }
+        if free && matches!(p.item, Item::Cat | Item::Cow | Item::Duck) {
+            let verb = if p.item == Item::Cow { "Interroger" } else { "Caresser" };
+            add(use_, d, format!("{verb} {}", p.item.name()), Act::Pet(p.id), at);
+        }
+        if free && p.item == Item::Sheep {
+            add(more, d, "Monter sur le mouton".into(), Act::Ride(p.id), at);
+        }
+    }
+
+    // Ce que l'on fait de ce qu'on a en main, faute de mieux.
+    if let Some(item) = held {
+        add(use_, 9.0, format!("Poser {}", item.name()), Act::Drop, v.at);
+        if item.edible() {
+            add(more, 9.0, format!("Manger {}", item.name()), Act::Eat, v.at);
+        } else if item.noisy() {
+            add(more, 9.0, "Faire du bruit".into(), Act::Eat, v.at);
+        } else if item == Item::Rocket {
+            add(more, 9.0, "Allumer la mèche".into(), Act::Eat, v.at);
+        } else if item.as_hat().is_some() {
+            add(more, 9.0, "Mettre sur sa tête".into(), Act::Wear, v.at);
+        }
+    } else if me.hat.is_some() {
+        add(more, 9.5, "Enlever son chapeau".into(), Act::Wear, v.at);
+    }
+    all.sort_by(|a, b| a.rank.total_cmp(&b.rank));
+    all
+}

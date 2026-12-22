@@ -126,7 +126,8 @@ const BLOBS: [(f32, f32, f32); 16] = [
 pub const MOUNTAIN: Vec2 = vec2(-68.0, -58.0);
 /// Le col : un plateau de neige entre trois pics.
 pub const PASS: Vec2 = vec2(-114.0, -100.0);
-const PEAKS: [(f32, f32, f32, f32); 4] = [(-112.0, -131.0, 21.0, 17.0), (-143.0, -104.0, 20.0, 15.0), (-134.0, -124.0, 20.0, 21.0), (-88.0, -112.0, 16.0, 9.0)];
+const PEAKS: [(f32, f32, f32, f32); 4] =
+    [(-112.0, -131.0, 21.0, 17.0), (-143.0, -104.0, 20.0, 15.0), (-134.0, -124.0, 20.0, 21.0), (-88.0, -112.0, 16.0, 9.0)];
 /// Tout ce qui est plus bas est sous terre : ni mer, ni relief.
 pub const DEEP: f32 = -20.0;
 /// La grotte oubliée, sous la montagne. On n'y vient que par l'anneau.
@@ -148,7 +149,8 @@ pub const POND_R: f32 = 6.3;
 /// Le parc de jeux.
 pub const PARK: Vec2 = vec2(10.0, -57.0);
 /// La gouttière, dans le repère du toboggan : la même que dans `tools/models/secrets.ts`.
-const CHUTE: [(f32, f32); 9] = [(3.66, 0.7), (3.45, 1.3), (2.55, 2.5), (2.0, 3.3), (1.8, 3.9), (1.15, 5.0), (0.55, 6.0), (0.38, 6.8), (0.42, 7.3)];
+const CHUTE: [(f32, f32); 9] =
+    [(3.66, 0.7), (3.45, 1.3), (2.55, 2.5), (2.0, 3.3), (1.8, 3.9), (1.15, 5.0), (0.55, 6.0), (0.38, 6.8), (0.42, 7.3)];
 
 struct Flat {
     at: Vec2,
@@ -375,7 +377,7 @@ fn plan() -> Plan {
         p.put("pier", 6.0, 76.5 + k as f32 * 8.0, PI, 5.0);
         p.lift(0.35);
     }
-    p.spot("ponton", 6.0, 103.0, 0.0, 1.0);
+    p.spot("ponton", 6.0, 101.0, 0.0, 1.0);
     for (k, (x, z, yaw)) in [(-13.0, 57.0, 2.6), (22.0, 63.0, -2.2), (-27.0, 49.0, 2.2)].iter().enumerate() {
         p.house(["cottage0", "house1_1", "house1_0"][k], *x, *z, *yaw, k + 1);
     }
@@ -437,7 +439,11 @@ fn plan() -> Plan {
     // ------------------------------------------------------- la forêt
     p.flats.push(Flat { at: vec2(10.0, -80.0), r: 9.0, blend: 7.0, y: None });
     p.clear.push((vec2(10.0, -80.0), 10.0));
-    for (k, (x, z, s)) in [(4.5, -82.0, 1.5), (10.0, -86.5, 2.1), (15.5, -80.5, 1.7), (10.5, -76.0, 1.2), (-34.0, -70.0, 1.6), (38.0, -64.0, 1.8)].iter().enumerate() {
+    for (k, (x, z, s)) in
+        [(4.5, -82.0, 1.5), (10.0, -86.5, 2.1), (15.5, -80.5, 1.7), (10.5, -76.0, 1.2), (-34.0, -70.0, 1.6), (38.0, -64.0, 1.8)]
+            .iter()
+            .enumerate()
+    {
         p.put(&format!("bigMushroom{}", k % 3), *x, *z, k as f32, *s).solid = Solid::Bounce;
         p.clear.push((vec2(*x, *z), 3.5));
     }
@@ -545,7 +551,13 @@ fn plan() -> Plan {
     }
     p.put("igloo", -112.0, -115.5, 0.1, 1.15);
     p.spot("igloo", -112.0, -115.5, 0.1, 0.0);
-    for (x, z, yaw, s) in [(-107.0, -89.0, 0.6, 1.1), (-120.5, -113.0, 0.9, 1.0), (-130.0, -97.0, 1.7, 0.9), (-103.0, -111.5, -0.9, 1.05), (-60.5, -66.5, 0.4, 0.9)] {
+    for (x, z, yaw, s) in [
+        (-107.0, -89.0, 0.6, 1.1),
+        (-120.5, -113.0, 0.9, 1.0),
+        (-130.0, -97.0, 1.7, 0.9),
+        (-103.0, -111.5, -0.9, 1.05),
+        (-60.5, -66.5, 0.4, 0.9),
+    ] {
         p.put("snowman", x, z, yaw, s).solid = Solid::Post(0.5 * s, 2.0 * s);
     }
     p.small("crossSign", -101.5, -89.5, 0.8, 1.0).solid = Solid::Post(0.1, 2.0);
@@ -833,7 +845,10 @@ impl Island {
     }
     /// Distance au bord du chemin le plus proche ; négative dessus.
     pub fn path_distance(&self, p: Vec2) -> f32 {
-        self.paths.iter().map(|path| path.points.windows(2).map(|s| near_segment(p, s[0], s[1]).0).fold(f32::MAX, f32::min) - path.width / 2.0).fold(f32::MAX, f32::min)
+        self.paths
+            .iter()
+            .map(|path| path.points.windows(2).map(|s| near_segment(p, s[0], s[1]).0).fold(f32::MAX, f32::min) - path.width / 2.0)
+            .fold(f32::MAX, f32::min)
     }
 
     /// La neige : au col, sur les hauteurs et le long de la piste de luge.
@@ -903,10 +918,21 @@ impl Island {
                 let at = vec3(p.x, y - 0.12, p.y);
                 let tone = tones[(size * 2.99) as usize];
                 // Rien ne pousse en équilibre sur une crête.
-                if [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)].iter().map(|(x, z)| y - self.ground(p.x + x, p.y + z)).sum::<f32>() > 8.0 {
+                if [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)].iter().map(|(x, z)| y - self.ground(p.x + x, p.y + z)).sum::<f32>()
+                    > 8.0
+                {
                     continue;
                 }
-                self.things.push(Thing { model: trunk, at, yaw: turn, scale: s, a: 0xffffff, b: 0xffffff, solid: Solid::Post(0.085 * s, 1.2 * s), far: 240.0 });
+                self.things.push(Thing {
+                    model: trunk,
+                    at,
+                    yaw: turn,
+                    scale: s,
+                    a: 0xffffff,
+                    b: 0xffffff,
+                    solid: Solid::Post(0.085 * s, 1.2 * s),
+                    far: 240.0,
+                });
                 self.things.push(Thing { model: crown, at, yaw: turn, scale: s, a: tone, b: 0xffffff, solid: Solid::None, far: 420.0 });
                 splat(&mut wood, p, 4.5, 0.8);
             }
@@ -923,12 +949,25 @@ impl Island {
                     continue;
                 }
                 let y = self.ground(p.x, p.y);
-                let put = |model: String, scale: f32, solid: Solid, far: f32, sink: f32| Thing { model, at: vec3(p.x, y - sink, p.y), yaw: turn, scale, a: 0xffffff, b: 0xffffff, solid, far };
+                let put = |model: String, scale: f32, solid: Solid, far: f32, sink: f32| Thing {
+                    model,
+                    at: vec3(p.x, y - sink, p.y),
+                    yaw: turn,
+                    scale,
+                    a: 0xffffff,
+                    b: 0xffffff,
+                    solid,
+                    far,
+                };
                 if d < 5.0 {
                     let thing = match () {
-                        _ if d < -2.0 && roll < 0.05 => put(format!("seaRock{}", (kind * 2.0) as usize), 3.0 + size * 4.0, Solid::Hull, 260.0, 0.3),
+                        _ if d < -2.0 && roll < 0.05 => {
+                            put(format!("seaRock{}", (kind * 2.0) as usize), 3.0 + size * 4.0, Solid::Hull, 260.0, 0.3)
+                        }
                         _ if d > 0.5 && roll < 0.05 => put("shells".into(), 3.0 + size * 2.0, Solid::None, 50.0, 0.0),
-                        _ if d > 0.5 && roll < 0.075 => put(format!("rock{}", (kind * 3.0) as usize), 2.0 + size * 3.0, Solid::Hull, 160.0, 0.15),
+                        _ if d > 0.5 && roll < 0.075 => {
+                            put(format!("rock{}", (kind * 3.0) as usize), 2.0 + size * 3.0, Solid::Hull, 160.0, 0.15)
+                        }
                         _ => continue,
                     };
                     if near_path(self, p) > 2.5 && free(p, 0.5) {
@@ -943,7 +982,11 @@ impl Island {
                     if self.normal(p.x, p.y).y < 0.62 {
                         continue;
                     }
-                    if roll < 0.13 { put(format!("rock{}", (kind * 3.0) as usize), 3.0 + size * 4.5, Solid::Hull, 260.0, 0.5) } else { continue }
+                    if roll < 0.13 {
+                        put(format!("rock{}", (kind * 3.0) as usize), 3.0 + size * 4.5, Solid::Hull, 260.0, 0.5)
+                    } else {
+                        continue;
+                    }
                 } else if snowy {
                     match (kind * 100.0) as u32 {
                         _ if roll > 0.07 => continue,
@@ -991,11 +1034,29 @@ impl Island {
             let p = LAKE + vec2(a.sin(), a.cos()) * r;
             let y = self.ground(p.x, p.y);
             if (LAKE_Y - 0.9..LAKE_Y + 0.3).contains(&y) {
-                self.things.push(Thing { model: "reeds".into(), at: vec3(p.x, y, p.y), yaw: a, scale: 2.8, a: 0xffffff, b: 0xffffff, solid: Solid::None, far: 120.0 });
+                self.things.push(Thing {
+                    model: "reeds".into(),
+                    at: vec3(p.x, y, p.y),
+                    yaw: a,
+                    scale: 2.8,
+                    a: 0xffffff,
+                    b: 0xffffff,
+                    solid: Solid::None,
+                    far: 120.0,
+                });
             }
             if k % 4 == 0 {
                 let q = LAKE + vec2(a.cos(), a.sin()) * (3.0 + dice.next() * 6.0);
-                self.things.push(Thing { model: "lilypads".into(), at: vec3(q.x, LAKE_Y - 0.12, q.y), yaw: a, scale: 3.2, a: 0xffffff, b: 0xffffff, solid: Solid::None, far: 120.0 });
+                self.things.push(Thing {
+                    model: "lilypads".into(),
+                    at: vec3(q.x, LAKE_Y - 0.12, q.y),
+                    yaw: a,
+                    scale: 3.2,
+                    a: 0xffffff,
+                    b: 0xffffff,
+                    solid: Solid::None,
+                    far: 120.0,
+                });
             }
         }
         wood
@@ -1044,7 +1105,9 @@ impl Island {
             let (r, k) = match name.as_str() {
                 n if n.starts_with("porte") => (2.6, 0.8),
                 "bac" | "toboggan" | "balancoire" | "tourniquet" => (4.6, 0.9),
-                "tarte" | "campement" | "epee" | "canon" | "clairiere" | "mairie" | "marche" | "forge" | "bibliotheque" | "estrade" => (5.0, 0.7),
+                "tarte" | "campement" | "epee" | "canon" | "clairiere" | "mairie" | "marche" | "forge" | "bibliotheque" | "estrade" => {
+                    (5.0, 0.7)
+                }
                 "ruines" | "phare" | "moulin" => (8.0, 0.55),
                 "enclos" => (9.0, 0.35),
                 _ => continue,

@@ -13,9 +13,11 @@ fn main() {
         let row: String = (0..90)
             .map(|i| {
                 let x = x0 + i as f32 * step;
-                let solid = island.things.iter().any(|t| t.solid != Solid::None && !matches!(t.solid, Solid::Post(..)) && t.at.y < island.ground(x, z) + 3.0 && {
-                    let m = world::models::models().get(&t.model);
-                    vec2(t.at.x - x, t.at.z - z).length() < (m.hi.x - m.lo.x).min(m.hi.z - m.lo.z) * 0.5 * t.scale + 0.4
+                let solid = island.things.iter().any(|t| {
+                    t.solid != Solid::None && !matches!(t.solid, Solid::Post(..)) && t.at.y < island.ground(x, z) + 3.0 && {
+                        let m = world::models::models().get(&t.model);
+                        vec2(t.at.x - x, t.at.z - z).length() < (m.hi.x - m.lo.x).min(m.hi.z - m.lo.z) * 0.5 * t.scale + 0.4
+                    }
                 });
                 match island.inland(x, z) {
                     _ if solid => '#',

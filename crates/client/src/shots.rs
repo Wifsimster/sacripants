@@ -104,7 +104,13 @@ impl Plugin for PagesPlugin {
     }
 }
 
-fn leaf(mut commands: Commands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut at: Local<(usize, f32, bool)>, mut exit: MessageWriter<AppExit>) {
+fn leaf(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut menu: ResMut<Menu>,
+    mut at: Local<(usize, f32, bool)>,
+    mut exit: MessageWriter<AppExit>,
+) {
     let all = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Title, Page::Play, Page::Pause];
     let (k, spent, shot) = &mut *at;
     *spent += time.delta_secs();

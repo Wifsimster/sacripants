@@ -86,7 +86,12 @@ impl Game {
         let id = self.next_prop;
         self.next_prop += 1;
         let at = at + Vec3::Y * (item.foot() + 0.04);
-        let mut body = RigidBodyBuilder::dynamic().translation(at).rotation(vec3(0.0, yaw, 0.0)).linear_damping(0.15).angular_damping(1.2).ccd_enabled(!item.alive());
+        let mut body = RigidBodyBuilder::dynamic()
+            .translation(at)
+            .rotation(vec3(0.0, yaw, 0.0))
+            .linear_damping(0.15)
+            .angular_damping(1.2)
+            .ccd_enabled(!item.alive());
         if item.alive() {
             body = body.lock_rotations().can_sleep(false);
         }
@@ -140,7 +145,9 @@ impl Game {
         let s = |n: &str| island.spot(n);
         self.spawn(Item::Pie, s("tarte").at, 0.0);
         // Sur les étals, au hasard du comptoir.
-        for (k, items) in [(0, [Item::Tomato, Item::Tomato, Item::Tomato, Item::Apple]), (2, [Item::Apple, Item::Fish, Item::Apple, Item::Carrot])] {
+        for (k, items) in
+            [(0, [Item::Tomato, Item::Tomato, Item::Tomato, Item::Apple]), (2, [Item::Apple, Item::Fish, Item::Apple, Item::Carrot])]
+        {
             let stall = s(&format!("etal{k}"));
             for (j, item) in items.into_iter().enumerate() {
                 let p = stall.local(-0.75 + j as f32 * 0.5, 0.0, 0.25);
@@ -298,11 +305,6 @@ impl Game {
         }
         let Some(k) = self.props.iter().position(|p| p.id == id) else { return };
         let body = self.props[k].body;
-        if self.props[k].fleeting {
-            self.scene.world.remove_body(body);
-            self.props.remove(k);
-            return;
-        }
         let p = &mut self.props[k];
         (p.gone, p.holder, p.flying, p.hat) = (Some(now + seconds), None, None, None);
         self.scene.world.bodies[body].set_enabled(false);
@@ -327,14 +329,21 @@ impl Game {
         let now = self.now;
         let crowd: Vec<(PlayerId, Vec3, Vec3)> = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id, p.at, p.vel)).collect();
         let near = |at: Vec3, r: f32| crowd.iter().any(|c| c.1.distance(at) < r);
-        let mut k = 0;
-        while k < self.props.len() {
+        // Les objets de passage qui ont disparu sont rangés ici, et seulement ici : ailleurs, on parcourt la liste.
+        let world = &mut self.scene.world;
+        self.props.retain(|p| {
+            let over = p.fleeting && p.gone.is_some();
+            if over {
+                world.remove_body(p.body);
+            }
+            !over
+        });
+        for k in 0..self.props.len() {
             let p = &self.props[k];
             if let Some(when) = p.gone {
                 if now > when && !near(p.home, 10.0) {
                     self.send_home(k);
                 }
-                k += 1;
                 continue;
             }
             if let Some(h) = p.holder {
@@ -343,17 +352,15 @@ impl Game {
                     Some(at) => self.props[k].at = at,
                     None => self.props[k].holder = None,
                 }
-                k += 1;
                 continue;
             }
             if p.pinned {
-                k += 1;
                 continue;
             }
             // Tombé hors du monde, ou oublié loin de chez lui.
             let lost = p.at.y < -9.0 && p.at.y > DEEP || p.at.y < DEEP - 60.0;
             let away = p.at.distance(p.home) > if p.item.alive() { 30.0 } else { 2.5 };
-            if away && !near(p.at, 14.0) {
+            if (away || p.fleeting) && !near(p.at, 14.0) {
                 self.props[k].idle += STEP;
             }
             if lost || (self.props[k].idle > 85.0 && !near(self.props[k].home, 12.0)) {
@@ -363,14 +370,12 @@ impl Game {
                     continue;
                 }
                 self.send_home(k);
-                k += 1;
                 continue;
             }
             self.float(k);
             if self.props[k].item.alive() {
                 self.think(k, &crowd);
             }
-            k += 1;
         }
     }
 
@@ -427,7 +432,8 @@ impl Game {
         let wary = matches!(item, Item::Sheep | Item::Hen | Item::GoldHen | Item::Duck);
         // Une poule dorée ne se laisse pas approcher.
         let fear = if item == Item::GoldHen { 6.0 } else { 2.6 };
-        if wary && self.props[k].brain.after.is_none()
+        if wary
+            && self.props[k].brain.after.is_none()
             && let Some((_, q, vel)) = closest
             && q.distance(at) < fear
             && (vel.length() > 4.0 || item == Item::GoldHen)
@@ -454,7 +460,13 @@ impl Game {
                     let close = if matches!(item, Item::Goose | Item::Hen) { 0.2 } else { 2.0 };
                     brain.goal = if gap.length() > close { flat(c.1) } else { flat(at) };
                     brain.wait = now;
-                    rush = if item == Item::Hen { 3.6 } else if item == Item::Goose { 2.7 } else { 2.4 };
+                    rush = if item == Item::Hen {
+                        3.6
+                    } else if item == Item::Goose {
+                        2.7
+                    } else {
+                        2.4
+                    };
                 }
                 _ => brain.after = None,
             }
@@ -512,7 +524,9 @@ impl Game {
             return;
         }
         let Some((who, until)) = after else {
-            let prey = crowd.iter().find(|c| c.1.distance(at) < 8.5 && flat(c.1).distance(LAKE) < 21.0 && self.player(c.0).is_some_and(|p| !p.hidden && p.free(now)));
+            let prey = crowd.iter().find(|c| {
+                c.1.distance(at) < 8.5 && flat(c.1).distance(LAKE) < 21.0 && self.player(c.0).is_some_and(|p| !p.hidden && p.free(now))
+            });
             if let Some(c) = prey {
                 self.props[k].brain.after = Some((c.0, now + 9.0));
                 self.tell(To::All, Event::Honk { at: at.to_array(), item: Item::Goose });
@@ -614,7 +628,10 @@ impl Game {
         if self.props[k].last.is_some_and(|l| now - l.1 < 0.3) {
             return;
         }
-        let Some(p) = self.players.iter().find(|p| p.info.online && p.vel.length() > 1.0 && (p.at + Vec3::Y * 0.42 - at).length() < 0.95) else { return };
+        let Some(p) = self.players.iter().find(|p| p.info.online && p.vel.length() > 1.0 && (p.at + Vec3::Y * 0.42 - at).length() < 0.95)
+        else {
+            return;
+        };
         let away = (flat(at) - flat(p.at)).normalize_or(Vec2::Y);
         let dir = (away + flat(p.vel).normalize_or_zero()).normalize_or(away);
         let speed = flat(p.vel).length();
@@ -635,7 +652,8 @@ impl Game {
             at.distance(vec3(feet.x, y, feet.z)) < reach + 0.42
         };
         let folk = self.folk.iter().position(|f| touches(f.walker.at, 1.7));
-        let other = self.players.iter().find(|q| q.info.id != by && q.info.online && q.info.by.is_none() && touches(q.at, 1.2)).map(|q| q.info.id);
+        let other =
+            self.players.iter().find(|q| q.info.id != by && q.info.online && q.info.by.is_none() && touches(q.at, 1.2)).map(|q| q.info.id);
         if folk.is_none() && other.is_none() {
             return false;
         }

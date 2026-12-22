@@ -1,132 +1,81 @@
-//! Les énigmes de Turbo Méninges.
+//! Les énigmes posées par Célestine, le Père la Trouille, le Sphinx et les défis éclairs.
 //!
-//! Tout part d'une graine : `generate(famille, niveau, graine)` rend toujours la même énigme. Rien ici ne
-//! dépend du réseau ni de l'affichage, ce qui permet de tester des milliers d'énigmes par seconde.
+//! Tout part d'une graine : `generate(famille, niveau, graine)` rend toujours la même énigme.
 
 pub mod bank;
 pub mod curated;
-mod families;
+mod made;
 pub mod rng;
-pub mod safe;
-pub mod sketch;
 mod words;
 
-pub use families::Family;
 use rng::Rng;
-use serde::{Deserialize, Serialize};
-use sketch::{Ink, Sketch};
 
 /// Difficulté, de 1 (réflexe) à 3 (il faut réfléchir).
 pub type Level = u8;
 
-/// Ce que les joueurs voient au-dessus des réponses.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub enum Show {
-    Nothing,
-    /// Un mot ou un nombre affiché en très grand.
-    Big(String),
-    Sketch(Sketch),
-    /// Images montrées l'une après l'autre, puis masquées : énigmes de mémoire.
-    Flash {
-        frames: Vec<Sketch>,
-        frame_ms: u16,
-    },
+macro_rules! families {
+    ($($name:ident $build:path),* $(,)?) => {
+        /// Une famille d'énigmes. L'ordre fait partie des graines : on ajoute à la fin.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum Family { $($name),* }
+
+        impl Family {
+            pub const ALL: &'static [Family] = &[$(Family::$name),*];
+        }
+
+        fn build(family: Family, level: Level, rng: &mut Rng) -> Riddle {
+            match family { $(Family::$name => $build(level, rng)),* }
+        }
+    };
 }
 
-/// Façon de répondre.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub enum Input {
-    Choice(Vec<String>),
-    /// Choix entre des dessins.
-    Pick(Vec<Sketch>),
-    Number,
-    /// Mot à taper. `len` est affiché comme aide quand il est connu.
-    Word {
-        len: Option<u8>,
-    },
-    /// Suite de boutons de couleur.
-    Pads {
-        pads: Vec<Ink>,
-        len: u8,
-    },
+families! {
+    Sequences made::sequences,
+    Operators made::operators,
+    Calendar made::calendar,
+    Ranking made::ranking,
+    Ages made::ages,
+    OddWord made::odd_word,
+    Vowels made::vowels,
+    Geography bank::geography,
+    Science bank::science,
+    Arts bank::arts,
+    Screen bank::screen,
+    Versus bank::versus,
+    Teasers curated::teasers,
+    Proverbs curated::proverbs,
+    Charades curated::charades,
+    TrueFalse curated::true_false,
+    Idioms curated::idioms,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum Answer {
-    Choice(u8),
-    /// Toutes les réponses acceptées, la première étant celle affichée.
-    Text(Vec<String>),
-    Pads(Vec<u8>),
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum Guess {
-    Choice(u8),
-    Text(String),
-    Pads(Vec<u8>),
-}
-
-/// Partie visible d'une énigme : c'est la seule envoyée aux joueurs tant qu'elle n'est pas résolue.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Question {
-    pub family: Family,
-    pub level: Level,
-    pub prompt: String,
-    pub show: Show,
-    pub input: Input,
-}
-
-/// Énigme complète. Reste chez l'hôte.
+/// Une question à choix, et sa réponse. Reste chez l'hôte : les joueurs n'en reçoivent que l'énoncé.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Riddle {
-    pub question: Question,
-    pub answer: Answer,
+    pub prompt: String,
+    /// Un mot, un calcul ou un titre à montrer en grand.
+    pub big: Option<String>,
+    pub options: Vec<String>,
+    pub good: u8,
     /// Explication d'une phrase, montrée à la révélation.
     pub why: String,
 }
 
 impl Riddle {
-    pub fn accepts(&self, guess: &Guess) -> bool {
-        match (&self.answer, guess) {
-            (Answer::Choice(a), Guess::Choice(g)) => a == g,
-            (Answer::Pads(a), Guess::Pads(g)) => a == g,
-            (Answer::Text(ok), Guess::Text(g)) => {
-                let g = normalize(g);
-                !g.is_empty() && ok.iter().any(|a| normalize(a) == g)
-            }
-            _ => false,
-        }
+    pub fn solution(&self) -> &str {
+        &self.options[self.good as usize]
     }
 
-    /// Bonne réponse, en toutes lettres.
-    pub fn solution(&self) -> String {
-        match (&self.answer, &self.question.input) {
-            (Answer::Choice(i), Input::Choice(c)) => c[*i as usize].clone(),
-            (Answer::Choice(i), _) => format!("réponse {}", letter(*i as usize)),
-            (Answer::Text(ok), _) => ok[0].clone(),
-            (Answer::Pads(seq), Input::Pads { pads, .. }) => {
-                seq.iter().map(|&i| pads[i as usize].name()).collect::<Vec<_>>().join(", ")
-            }
-            (Answer::Pads(_), _) => String::new(),
-        }
-    }
-
-    /// Empreinte du contenu visible, stable d'une version à l'autre : sert à ne pas reposer une énigme déjà vue.
+    /// Empreinte de ce qui est demandé : sert à ne pas reposer une énigme déjà vue.
     pub fn fingerprint(&self) -> u64 {
-        // FNV-1a sur une forme textuelle : simple, stable, suffisant pour un historique local.
-        let text = format!(
-            "{:?}|{:?}|{:?}|{:?}",
-            self.question.prompt, self.question.show, self.question.input, self.answer
-        );
+        // FNV-1a : simple, stable, suffisant pour un historique local.
+        let text = format!("{}|{:?}|{}", self.prompt, self.big, self.solution());
         text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
     }
 }
 
-pub fn letter(i: usize) -> char {
-    (b'A' + i as u8) as char
-}
-
-/// Forme comparable d'une réponse tapée : sans accents, sans ponctuation, sans article de tête, en majuscules.
+/// Forme comparable d'un mot : sans accents, sans ponctuation, sans article de tête, en majuscules.
 pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.trim().to_lowercase().chars() {
@@ -158,31 +107,18 @@ pub fn normalize(s: &str) -> String {
 pub fn generate(family: Family, level: Level, seed: u64) -> Riddle {
     let level = level.clamp(1, 3);
     let salt = (family as u64) << 8 | u64::from(level);
-    let mut rng = Rng::new(seed ^ salt.wrapping_mul(0xD6E8_FEB8_6659_FD93));
-    let mut riddle = families::build(family, level, &mut rng);
-    riddle.question.family = family;
-    riddle.question.level = level;
-    riddle
+    build(family, level, &mut Rng::new(seed ^ salt.wrapping_mul(0xD6E8_FEB8_6659_FD93)))
 }
 
 /// Outils partagés par les générateurs.
 pub(crate) mod make {
     use super::*;
 
-    fn wrap(prompt: String, show: Show, input: Input, answer: Answer, why: String) -> Riddle {
-        // Famille et niveau sont posés par `generate`.
-        Riddle {
-            question: Question { family: Family::Sequences, level: 1, prompt, show, input },
-            answer,
-            why,
-        }
-    }
-
-    /// Question à choix : `good` et `bad` sont mélangés, les doublons écartés.
+    /// `good` et `bad` sont mélangés, les doublons écartés.
     pub fn choice(
         rng: &mut Rng,
         prompt: impl Into<String>,
-        show: Show,
+        big: Option<String>,
         good: impl Into<String>,
         bad: Vec<String>,
         why: impl Into<String>,
@@ -194,67 +130,26 @@ pub(crate) mod make {
                 options.push(b);
             }
         }
-        debug_assert!(options.len() >= 2, "pas assez de choix pour « {good} »");
         rng.shuffle(&mut options);
         let at = options.iter().position(|o| *o == good).expect("la bonne réponse est dans la liste");
-        wrap(prompt.into(), show, Input::Choice(options), Answer::Choice(at as u8), why.into())
+        ordered(prompt, big, options, at, why)
     }
 
-    /// Question à choix dont l'ordre des réponses compte (lettres repérées sur un dessin, oui/non).
-    pub fn ordered(
-        prompt: impl Into<String>,
-        show: Show,
-        options: Vec<String>,
-        good: usize,
-        why: impl Into<String>,
-    ) -> Riddle {
-        wrap(prompt.into(), show, Input::Choice(options), Answer::Choice(good as u8), why.into())
+    /// L'ordre des réponses compte : vrai puis faux.
+    pub fn ordered(prompt: impl Into<String>, big: Option<String>, options: Vec<String>, good: usize, why: impl Into<String>) -> Riddle {
+        Riddle { prompt: prompt.into(), big, options, good: good as u8, why: why.into() }
     }
 
-    /// Choix entre dessins. `bad` ne doit pas contenir de dessin égal à `good`.
-    pub fn pick(
-        rng: &mut Rng,
-        prompt: impl Into<String>,
-        show: Show,
-        good: Sketch,
-        bad: Vec<Sketch>,
-        why: impl Into<String>,
-    ) -> Riddle {
-        let mut options = vec![good.clone()];
-        for b in bad {
-            if options.len() < 4 && !options.contains(&b) {
-                options.push(b);
+    /// Un nombre à trouver, parmi des voisins plausibles.
+    pub fn number(rng: &mut Rng, prompt: impl Into<String>, big: Option<String>, good: i64, why: impl Into<String>) -> Riddle {
+        let mut bad = vec![];
+        while bad.len() < 3 {
+            let step = *rng.pick(&[1, 2, 3, 5, 10, (good / 6).max(4)]);
+            let n = good + if rng.chance(0.5) { step } else { -step };
+            if n >= 0 && !bad.contains(&n) {
+                bad.push(n);
             }
         }
-        debug_assert!(options.len() >= 2, "pas assez de dessins");
-        rng.shuffle(&mut options);
-        let at = options.iter().position(|o| *o == good).expect("le bon dessin est dans la liste");
-        wrap(prompt.into(), show, Input::Pick(options), Answer::Choice(at as u8), why.into())
-    }
-
-    pub fn number(prompt: impl Into<String>, show: Show, answer: i64, why: impl Into<String>) -> Riddle {
-        wrap(prompt.into(), show, Input::Number, Answer::Text(vec![answer.to_string()]), why.into())
-    }
-
-    pub fn word(
-        prompt: impl Into<String>,
-        show: Show,
-        answers: Vec<String>,
-        why: impl Into<String>,
-    ) -> Riddle {
-        let len = answers[0].chars().filter(|c| c.is_alphabetic()).count();
-        let len = (!answers[0].contains(' ')).then_some(len as u8);
-        wrap(prompt.into(), show, Input::Word { len }, Answer::Text(answers), why.into())
-    }
-
-    pub fn pads(
-        prompt: impl Into<String>,
-        show: Show,
-        pads: Vec<Ink>,
-        seq: Vec<u8>,
-        why: impl Into<String>,
-    ) -> Riddle {
-        let len = seq.len() as u8;
-        wrap(prompt.into(), show, Input::Pads { pads, len }, Answer::Pads(seq), why.into())
+        choice(rng, prompt, big, good.to_string(), bad.iter().map(i64::to_string).collect(), why)
     }
 }

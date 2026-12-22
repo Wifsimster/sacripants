@@ -9,7 +9,26 @@ fn main() {
     }
     println!();
     let i = world::Island::new();
-    for s in ["anneauA", "pupitre0", "anneauB", "pupitre1", "luge", "fortA", "fortB", "igloo", "etang", "geant", "fontaine", "mairie", "marche", "estrade", "balancoire", "toboggan", "tarte", "phare"] {
+    for s in [
+        "anneauA",
+        "pupitre0",
+        "anneauB",
+        "pupitre1",
+        "luge",
+        "fortA",
+        "fortB",
+        "igloo",
+        "etang",
+        "geant",
+        "fontaine",
+        "mairie",
+        "marche",
+        "estrade",
+        "balancoire",
+        "toboggan",
+        "tarte",
+        "phare",
+    ] {
         let p = i.spot(s);
         println!("{s} {:.1} {:.1} {:.1} yaw {:.2}", p.at.x, p.at.y, p.at.z, p.yaw);
     }

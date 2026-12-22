@@ -33,7 +33,18 @@ pub struct Eye {
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { yaw: std::f32::consts::PI, pitch: 0.28, far: 6.2, target: Vec3::Y * 5.0, now: 6.2, shake: 0.0, fixed: None, fov: 52.0, gliding: None, left: (Transform::IDENTITY, 52.0) }
+        Self {
+            yaw: std::f32::consts::PI,
+            pitch: 0.28,
+            far: 6.2,
+            target: Vec3::Y * 5.0,
+            now: 6.2,
+            shake: 0.0,
+            fixed: None,
+            fov: 52.0,
+            gliding: None,
+            left: (Transform::IDENTITY, 52.0),
+        }
     }
 }
 
@@ -78,8 +89,21 @@ fn open(mut commands: Commands) {
     ));
     commands.spawn((
         Sun,
-        DirectionalLight { illuminance: 10_000.0, shadow_maps_enabled: true, shadow_depth_bias: 0.05, shadow_normal_bias: 1.4, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.1, maximum_distance: 150.0, first_cascade_far_bound: 9.0, overlap_proportion: 0.2 }.build(),
+        DirectionalLight {
+            illuminance: 10_000.0,
+            shadow_maps_enabled: true,
+            shadow_depth_bias: 0.05,
+            shadow_normal_bias: 1.4,
+            ..default()
+        },
+        CascadeShadowConfigBuilder {
+            num_cascades: 4,
+            minimum_distance: 0.1,
+            maximum_distance: 150.0,
+            first_cascade_far_bound: 9.0,
+            overlap_proportion: 0.2,
+        }
+        .build(),
         Transform::default(),
     ));
 }
@@ -100,7 +124,11 @@ fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<(&mut Transform, 
     if let Some((spent, whole)) = eye.gliding {
         let f = smooth(0.0, 1.0, spent / whole);
         let (from, was) = eye.left;
-        *at = Transform { translation: from.translation.lerp(goal.translation, f), rotation: from.rotation.slerp(goal.rotation, f), scale: Vec3::ONE };
+        *at = Transform {
+            translation: from.translation.lerp(goal.translation, f),
+            rotation: from.rotation.slerp(goal.rotation, f),
+            scale: Vec3::ONE,
+        };
         wide = was + (eye.fov - was) * f;
         eye.gliding = (spent < whole).then_some((spent + dt, whole));
     } else {

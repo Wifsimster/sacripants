@@ -13,11 +13,13 @@ use world::{Island, Scene};
 
 use crate::flash::Flash;
 use crate::folk::Folk;
+use crate::offers::Places;
 use crate::props::Prop;
 use crate::quiz::Question;
 use crate::roads::Roads;
 use crate::secrets::SECRETS;
-use crate::*;
+use crate::wonders::Simon;
+use crate::{Pose, *};
 
 /// L'heure du matin au début de la journée, celle du soir à la fin.
 const MORNING: f32 = 0.06;
@@ -76,10 +78,19 @@ pub struct Player {
     pub(crate) knocks: Vec<u8>,
     pub(crate) stalls: u8,
     pub(crate) hens: u8,
-    pub(crate) busy: f32,
+    /// Personne ne le poursuit avant cet instant : il vient de se faire prendre.
+    pub(crate) grace: f32,
+    /// Dernière boule d'énergie, dernier coup de poing, dernière descente en luge.
+    pub(crate) charged: f32,
+    pub(crate) jab: f32,
+    pub(crate) sledded: f32,
+    /// A déjà vidé le coffre de la grotte.
+    pub(crate) hoard: bool,
+    /// La touche, puis l'instant où le poisson s'en va.
     pub(crate) fishing: Option<(f32, f32)>,
+    /// Départ, et prochaine porte.
     pub(crate) race: Option<(f32, u8)>,
-    pub(crate) simon: Vec<u8>,
+    pub(crate) on_pad: Option<u8>,
     pub(crate) sphinx: u8,
     pub(crate) question: Option<Question>,
     pub(crate) ninja: f32,
@@ -132,7 +143,22 @@ pub struct Game {
     pub(crate) stage_since: f32,
     pub(crate) ufo_done: bool,
     pub(crate) fin_next: f32,
-    pub(crate) simon: Vec<u8>,
+    pub(crate) simon: Option<Simon>,
+    pub(crate) pads: [Vec3; 4],
+    pub(crate) places: Places,
+    /// Les buissons où l'on se cache.
+    pub(crate) bushes: Vec<Vec3>,
+    pub(crate) speech_broken: bool,
+    /// Le collisionneur du portail quand il est fermé, et qui y a touché en dernier.
+    pub(crate) gate: Option<ColliderHandle>,
+    pub(crate) gate_by: Option<PlayerId>,
+    pub(crate) dialer: Option<PlayerId>,
+    pub(crate) phone_next: f32,
+    pub(crate) gnome_steps: u8,
+    /// Le rocher, qui il poursuit, et jusqu'à quand.
+    pub(crate) boulder: Option<(BodyId, PlayerId, f32)>,
+    /// Le mouton qui s'envole, d'où, et depuis quand.
+    pub(crate) ufo: Option<(BodyId, Vec3, f32)>,
     out: Vec<(To, Event)>,
     sent: Option<State>,
 }
@@ -152,18 +178,21 @@ pub(crate) enum Later {
     DoorOpens { door: u8, by: PlayerId },
     WellSpits { item: Item, by: PlayerId },
     Rocket { at: Vec3, color: u8 },
+    Sneeze { by: PlayerId },
     GiantSleeps,
+    Fire { by: PlayerId, sheep: Option<BodyId> },
+    HensCalm,
+    Chomp { player: PlayerId },
+    DragonAsks { player: PlayerId },
     FireAgain,
     BoatBack,
     DragonLeaves,
     BlockAgain(u8),
     DigAgain(u8),
     Boulder { by: PlayerId },
-    UfoLift { id: BodyId, from: Vec3, until: f32 },
     TomatoRain { until: f32 },
     SwordBack,
     Say { who: BodyId, text: String },
-    Tell { player: PlayerId, title: String, text: String },
 }
 
 pub(crate) fn flat(v: Vec3) -> Vec2 {
@@ -179,6 +208,8 @@ impl Game {
         let scene = Scene::new(&island);
         let roads = Roads::new(&scene, &island);
         let buttons = buttons(&island);
+        let bushes = island.things.iter().filter(|t| t.model.starts_with("bush")).map(|t| t.at).collect();
+        let (pads, places) = (pads(&island), Places::new(&island));
         let mut game = Self {
             island,
             scene,
@@ -207,13 +238,25 @@ impl Game {
             stage_since: 0.0,
             ufo_done: false,
             fin_next: 0.0,
-            simon: vec![],
+            simon: None,
+            pads,
+            places,
+            bushes,
+            speech_broken: false,
+            gate: None,
+            gate_by: None,
+            dialer: None,
+            phone_next: 0.0,
+            gnome_steps: 0,
+            boulder: None,
+            ufo: None,
             out: vec![],
             sent: None,
         };
         game.settle_folk();
         game.scatter();
         game.draw_address();
+        game.set_gate(false);
         game
     }
 
@@ -286,10 +329,14 @@ impl Game {
             knocks: vec![],
             stalls: 0,
             hens: 0,
-            busy: 0.0,
+            grace: 0.0,
+            charged: 0.0,
+            jab: 0.0,
+            sledded: -99.0,
+            hoard: false,
             fishing: None,
             race: None,
-            simon: vec![],
+            on_pad: None,
             sphinx: 0,
             question: None,
             ninja: 0.0,
@@ -411,10 +458,16 @@ impl Game {
 
     /// Une bêtise accomplie. Compte une fois par personne ; la première vaut plus, et sans témoin aussi.
     pub(crate) fn crime(&mut self, id: PlayerId, prank: Prank, at: Vec3) {
-        if !self.scoring() || self.has(id, prank) || self.player(id).is_none() {
+        if self.player(id).is_none() {
             return;
         }
         let unseen = !self.anyone_watching(id, at);
+        if !unseen && let Some(owner) = prank.owner() {
+            self.alarm(id, Some(owner), false);
+        }
+        if !self.scoring() || self.has(id, prank) {
+            return;
+        }
         let first = self.firsts & prank.bit() == 0;
         self.firsts |= prank.bit();
         let mut points = prank.entry().points as f32;
@@ -469,6 +522,9 @@ impl Game {
         self.scatter();
         self.settle_folk();
         self.draw_address();
+        self.set_gate(false);
+        (self.speech_broken, self.gate_by, self.dialer, self.gnome_steps) = (false, None, None, 0);
+        (self.boulder, self.ufo, self.simon) = (None, None, None);
         let ids: Vec<_> = self.players.iter().map(|p| p.info.id).collect();
         for id in ids {
             if !self.player(id).is_some_and(|p| p.info.online) {
@@ -476,9 +532,25 @@ impl Game {
                 continue;
             }
             let Some(p) = self.player_mut(id) else { continue };
-            p.info = PlayerInfo { score: 0, pranks: 0, secrets: 0, buttons: 0, purse: 0, hold: None, ride: None, carry: None, by: None, seat: None, snow: 0, fx: None, hat: None, ..p.info.clone() };
+            p.info = PlayerInfo {
+                score: 0,
+                pranks: 0,
+                secrets: 0,
+                buttons: 0,
+                purse: 0,
+                hold: None,
+                ride: None,
+                carry: None,
+                by: None,
+                seat: None,
+                snow: 0,
+                fx: None,
+                hat: None,
+                ..p.info.clone()
+            };
             (p.question, p.fishing, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
+            (p.grace, p.hoard) = (0.0, false);
             p.knocks.clear();
             p.tally = Tally::default();
             let a = id as f32 / 8.0 * TAU + 0.6;
@@ -556,7 +628,11 @@ impl Game {
             let (water, snow, ground) = {
                 let Some(p) = self.player(id) else { continue };
                 let deep = p.at.y < DEEP;
-                (if deep { None } else { self.island.water(p.at.x, p.at.z).filter(|w| p.at.y < w - 0.5) }, !deep && self.island.snow_at(p.at.x, p.at.z) > 0.35, self.island.ground(p.at.x, p.at.z))
+                (
+                    if deep { None } else { self.island.water(p.at.x, p.at.z).filter(|w| p.at.y < w - 0.5) },
+                    !deep && self.island.snow_at(p.at.x, p.at.z) > 0.35,
+                    self.island.ground(p.at.x, p.at.z),
+                )
             };
             let Some(p) = self.player_mut(id) else { continue };
             let body = p.body;
@@ -590,6 +666,10 @@ impl Game {
             }
             if p.info.ride.is_some() && now - p.ride_since > 5.0 {
                 done.push(Prank::RideSheep);
+            }
+            if water.is_some() && now - p.sledded < 6.0 {
+                p.sledded = -99.0;
+                done.push(Prank::SledPlunge);
             }
             let mut credit = None;
             if let Some((who, when, thrown)) = p.flung {

@@ -47,7 +47,21 @@ pub struct Speck {
 
 impl Speck {
     pub fn new(sort: Sort, at: Vec3, size: f32, life: f32, color: u32) -> Self {
-        Self { sort, at, vel: Vec3::ZERO, fall: 0.0, drag: 0.0, size, grow: 0.0, angle: 0.0, spin: 0.0, life, color, alpha: 1.0, stretch: 1.0 }
+        Self {
+            sort,
+            at,
+            vel: Vec3::ZERO,
+            fall: 0.0,
+            drag: 0.0,
+            size,
+            grow: 0.0,
+            angle: 0.0,
+            spin: 0.0,
+            life,
+            color,
+            alpha: 1.0,
+            stretch: 1.0,
+        }
     }
 }
 
@@ -87,7 +101,13 @@ impl Specks {
     pub fn dust(&mut self, at: Vec3, n: usize, force: f32) {
         for _ in 0..n {
             let d = self.around();
-            let mut s = Speck::new(Sort::Smoke, at + vec3(d.x, 0.15, d.z) * 0.2, 0.16 + self.dice.next() * 0.14, 0.45 + self.dice.next() * 0.3, 0xe9dcc0);
+            let mut s = Speck::new(
+                Sort::Smoke,
+                at + vec3(d.x, 0.15, d.z) * 0.2,
+                0.16 + self.dice.next() * 0.14,
+                0.45 + self.dice.next() * 0.3,
+                0xe9dcc0,
+            );
             s.vel = vec3(d.x, 0.35 + d.y.abs() * 0.5, d.z) * force;
             s.drag = 3.5;
             s.grow = 0.55;
@@ -193,7 +213,14 @@ pub fn draw(time: Res<Time>, mut specks: ResMut<Specks>, mut meshes: ResMut<Asse
         return;
     }
     let n = all.len() * 4;
-    let (mut pos, mut nrm, mut uv, mut kind, mut col, mut idx) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n * 3 / 2));
+    let (mut pos, mut nrm, mut uv, mut kind, mut col, mut idx) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n * 3 / 2),
+    );
     for (s, seed, left) in all {
         let k = pos.len() as u32;
         let [_, r, g, b] = s.color.to_be_bytes().map(|v| v as f32 / 255.0);

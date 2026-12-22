@@ -76,7 +76,9 @@ pub fn grow(
             && let Some(done) = block_on(poll_once(task))
         {
             budget -= 1;
-            *p = Patch::There(done.map(|(mesh, bounds)| commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paints.grass.clone()), bounds, NotShadowCaster)).id()));
+            *p = Patch::There(done.map(|(mesh, bounds)| {
+                commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(paints.grass.clone()), bounds, NotShadowCaster)).id()
+            }));
         }
     }
 }

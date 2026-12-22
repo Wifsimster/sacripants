@@ -139,7 +139,14 @@ fn press(
         Act::Random => {
             let mut dice = Dice::new(time.elapsed().as_nanos() as u32);
             let mut one = |n: usize| (dice.next() * n as f32) as u8 % n as u8;
-            set.looks = Looks { skin: one(SKIN.len()), hair: one(HAIRS as usize), hair_color: one(HAIR.len()), cloth: one(CLOTH.len()), torso: one(TORSOS as usize), ..before };
+            set.looks = Looks {
+                skin: one(SKIN.len()),
+                hair: one(HAIRS as usize),
+                hair_color: one(HAIR.len()),
+                cloth: one(CLOTH.len()),
+                torso: one(TORSOS as usize),
+                ..before
+            };
         }
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
@@ -154,7 +161,8 @@ fn press(
 }
 
 fn dial(menu: &mut Menu) {
-    menu.note = if menu.code.len() < CODE { "Il manque des lettres au code." } else { "Pas de tonalité : la ligne n'est pas encore posée." };
+    menu.note =
+        if menu.code.len() < CODE { "Il manque des lettres au code." } else { "Pas de tonalité : la ligne n'est pas encore posée." };
 }
 
 fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut set: ResMut<Settings>) {
@@ -176,7 +184,18 @@ fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut se
             }
         }
         // En haut d'un clavier français, les chiffres demandent Maj : ici, la touche suffit.
-        let top = [KeyCode::Digit0, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9];
+        let top = [
+            KeyCode::Digit0,
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+        ];
         let digit = top.iter().position(|d| *d == k.key_code).filter(|_| code).map(|d| d.to_string());
         let typed = digit.or_else(|| k.text.as_ref().map(|t| t.to_string())).unwrap_or_default();
         for c in typed.chars() {
@@ -225,7 +244,8 @@ fn turn_page(
         return;
     }
     let was = last.replace(menu.page);
-    let outside = |p: Page| matches!(p, Page::Title | Page::Join | Page::Me | Page::Book) || (p == Page::Settings && menu.back != Page::Pause);
+    let outside =
+        |p: Page| matches!(p, Page::Title | Page::Join | Page::Me | Page::Book) || (p == Page::Settings && menu.back != Page::Pause);
     for e in &roots {
         commands.entity(e).despawn();
     }
@@ -287,7 +307,13 @@ fn pose(time: Res<Time>, menu: Res<Menu>, set: Res<Settings>, mut you: Query<(&m
     }
 }
 
-fn window(set: Res<Settings>, menu: Res<Menu>, keys: Res<ButtonInput<KeyCode>>, mut windows: Query<&mut Window, With<PrimaryWindow>>, mut commands: Commands) {
+fn window(
+    set: Res<Settings>,
+    menu: Res<Menu>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut commands: Commands,
+) {
     if menu.photo {
         return;
     }
@@ -300,7 +326,8 @@ fn window(set: Res<Settings>, menu: Res<Menu>, keys: Res<ButtonInput<KeyCode>>, 
     }
     // F12 garde un souvenir dans le dossier Images.
     if keys.just_pressed(KeyCode::F12) {
-        let dir = std::env::var_os("USERPROFILE").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("Pictures").join("Sacripants");
+        let dir =
+            std::env::var_os("USERPROFILE").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("Pictures").join("Sacripants");
         let now = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
         match std::fs::create_dir_all(&dir) {
             Ok(()) => {
@@ -318,7 +345,13 @@ fn window(set: Res<Settings>, menu: Res<Menu>, keys: Res<ButtonInput<KeyCode>>, 
 
 // ------------------------------------------------------------ dessin
 
-fn live(time: Res<Time<Real>>, menu: Res<Menu>, set: Res<Settings>, mut texts: Query<(&Live, &mut Text)>, mut cells: Query<(&Cell, &mut Text), Without<Live>>) {
+fn live(
+    time: Res<Time<Real>>,
+    menu: Res<Menu>,
+    set: Res<Settings>,
+    mut texts: Query<(&Live, &mut Text)>,
+    mut cells: Query<(&Cell, &mut Text), Without<Live>>,
+) {
     let t = time.elapsed_secs();
     let put = |text: &mut Mut<Text>, now: String| {
         if text.0 != now {
@@ -370,7 +403,11 @@ impl Maker<'_> {
         let tilt = if self.n.is_multiple_of(2) { -1.3 } else { 1.0 };
         let first = self.n == 0;
         let (size, face) = if first { (60.0, Face(GOLD, 0xffdc6e)) } else { (40.0, Face(PAPER, GOLD)) };
-        let node = Node { width: px(if first { 470.0 } else { 410.0 }), padding: UiRect::axes(px(26), px(if first { 13.0 } else { 9.0 })), ..default() };
+        let node = Node {
+            width: px(if first { 470.0 } else { 410.0 }),
+            padding: UiRect::axes(px(26), px(if first { 13.0 } else { 9.0 })),
+            ..default()
+        };
         self.plate(p, node, face, tilt, act, label, size, PLUM);
     }
     fn small(&mut self, p: &mut ChildSpawnerCommands, label: &str, act: Act) {
@@ -380,7 +417,15 @@ impl Maker<'_> {
     fn swatch(&mut self, p: &mut ChildSpawnerCommands, color: u32, act: Act) {
         let k = self.n;
         self.n += 1;
-        p.spawn(button(Node { width: px(54), height: px(54), ..default() }, Face(color, color), 18.0, k, Motion::new(k / 4, vec2(-900.0, 0.0), 0.0), act)).insert(Outline::new(px(4), px(2), Color::NONE));
+        p.spawn(button(
+            Node { width: px(54), height: px(54), ..default() },
+            Face(color, color),
+            18.0,
+            k,
+            Motion::new(k / 4, vec2(-900.0, 0.0), 0.0),
+            act,
+        ))
+        .insert(Outline::new(px(4), px(2), Color::NONE));
     }
     fn swatches(&mut self, p: &mut ChildSpawnerCommands, title: &str, colors: &[u32], act: fn(u8) -> Act) {
         p.spawn(self.f.label(title, 28.0, PLUM));
@@ -412,37 +457,61 @@ fn screen(node: Node) -> impl Bundle {
 
 /// Le papier d'une page, posé à gauche ; le personnage reste visible à droite.
 fn sheet(width: f32) -> impl Bundle {
-    (plank(Node { width: px(width), padding: UiRect::all(px(38)), ..column(17.0) }, PAPER, 34.0), Motion::new(0, vec2(-1100.0, 0.0), -0.7), UiTransform::IDENTITY)
+    (
+        plank(Node { width: px(width), padding: UiRect::all(px(38)), ..column(17.0) }, PAPER, 34.0),
+        Motion::new(0, vec2(-1100.0, 0.0), -0.7),
+        UiTransform::IDENTITY,
+    )
 }
 
 fn hints(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(&str, &str)]) {
-    p.spawn((Node { position_type: PositionType::Absolute, right: px(46), bottom: px(34), ..row(26.0) }, Pickable::IGNORE)).with_children(|p| {
-        for (k, what) in list {
-            p.spawn(row(10.0)).with_children(|p| {
-                key(p, f, k);
-                p.spawn((f.text(what, 25.0, 0xffffff), TextShadow { offset: vec2(0.0, 3.0), color: hex(PLUM) }));
-            });
-        }
-    });
+    p.spawn((Node { position_type: PositionType::Absolute, right: px(46), bottom: px(34), ..row(26.0) }, Pickable::IGNORE)).with_children(
+        |p| {
+            for (k, what) in list {
+                p.spawn(row(10.0)).with_children(|p| {
+                    key(p, f, k);
+                    p.spawn((f.text(what, 25.0, 0xffffff), TextShadow { offset: vec2(0.0, 3.0), color: hex(PLUM) }));
+                });
+            }
+        },
+    );
 }
 
 fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
     let mut m = Maker { f, n: 0 };
-    let left = Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, padding: UiRect::left(px(78)), row_gap: px(20), ..default() };
+    let left = Node {
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::Center,
+        padding: UiRect::left(px(78)),
+        row_gap: px(20),
+        ..default()
+    };
     match page {
         Page::Title => {
-            commands.spawn(screen(Node { padding: UiRect { left: px(64), top: px(20), ..default() }, justify_content: JustifyContent::FlexStart, ..left })).with_children(|p| {
-                p.spawn((ImageNode::new(f.logo.clone()), Node { width: px(860), height: px(322), margin: UiRect::bottom(px(20)), ..default() }, Motion::new(0, vec2(0.0, -500.0), -1.5), UiTransform::IDENTITY, Pickable::IGNORE));
-                p.spawn((Node { padding: UiRect::left(px(46)), ..column(19.0) }, Pickable::IGNORE)).with_children(|p| {
-                    m.line(p, "Jouer", Act::Go(Page::Play));
-                    m.line(p, "Rejoindre un ami", Act::Go(Page::Join));
-                    m.line(p, "Mon garnement", Act::Go(Page::Me));
-                    m.line(p, "Mon carnet", Act::Go(Page::Book));
-                    m.line(p, "Réglages", Act::Go(Page::Settings));
-                    m.line(p, "Quitter", Act::Quit);
+            commands
+                .spawn(screen(Node {
+                    padding: UiRect { left: px(64), top: px(20), ..default() },
+                    justify_content: JustifyContent::FlexStart,
+                    ..left
+                }))
+                .with_children(|p| {
+                    p.spawn((
+                        ImageNode::new(f.logo.clone()),
+                        Node { width: px(860), height: px(322), margin: UiRect::bottom(px(20)), ..default() },
+                        Motion::new(0, vec2(0.0, -500.0), -1.5),
+                        UiTransform::IDENTITY,
+                        Pickable::IGNORE,
+                    ));
+                    p.spawn((Node { padding: UiRect::left(px(46)), ..column(19.0) }, Pickable::IGNORE)).with_children(|p| {
+                        m.line(p, "Jouer", Act::Go(Page::Play));
+                        m.line(p, "Rejoindre un ami", Act::Go(Page::Join));
+                        m.line(p, "Mon garnement", Act::Go(Page::Me));
+                        m.line(p, "Mon carnet", Act::Go(Page::Book));
+                        m.line(p, "Réglages", Act::Go(Page::Settings));
+                        m.line(p, "Quitter", Act::Quit);
+                    });
+                    hints(p, f, &[("Flèches", "choisir"), ("Entrée", "valider")]);
                 });
-                hints(p, f, &[("Flèches", "choisir"), ("Entrée", "valider")]);
-            });
         }
         Page::Join => {
             commands.spawn(screen(left)).with_children(|p| minitel(p, &mut m));
@@ -454,9 +523,10 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                     let k = m.n;
                     m.n += 1;
                     let node = Node { height: px(70), ..default() };
-                    p.spawn(button(node, Face(0xffffff, 0xfff0c2), 20.0, k, Motion::new(1, vec2(-900.0, 0.0), 0.0), Act::Name)).with_children(|p| {
-                        p.spawn((f.big("", 36.0, PLUM), Live(name_text)));
-                    });
+                    p.spawn(button(node, Face(0xffffff, 0xfff0c2), 20.0, k, Motion::new(1, vec2(-900.0, 0.0), 0.0), Act::Name))
+                        .with_children(|p| {
+                            p.spawn((f.big("", 36.0, PLUM), Live(name_text)));
+                        });
                     m.swatches(p, "Peau", &SKIN, Act::Skin);
                     m.stepper(p, "Coiffure", |_, s, _| format!("{} / {HAIRS}", s.looks.hair + 1), Act::Hair);
                     m.swatches(p, "Cheveux", &HAIR, Act::HairColor);
@@ -487,7 +557,12 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
         }
         Page::Pause => {
             commands.spawn((screen(left), BackgroundColor(hex(crate::ui::DEEP).with_alpha(0.42)))).with_children(|p| {
-                p.spawn((f.label("On souffle un peu", 66.0, PAPER), TextShadow { offset: vec2(0.0, 6.0), color: hex(PLUM) }, Motion::new(0, vec2(-900.0, 0.0), -1.5), UiTransform::IDENTITY));
+                p.spawn((
+                    f.label("On souffle un peu", 66.0, PAPER),
+                    TextShadow { offset: vec2(0.0, 6.0), color: hex(PLUM) },
+                    Motion::new(0, vec2(-900.0, 0.0), -1.5),
+                    UiTransform::IDENTITY,
+                ));
                 m.line(p, "Reprendre", Act::Go(Page::Play));
                 m.line(p, "Réglages", Act::Go(Page::Settings));
                 m.line(p, "Rentrer au titre", Act::Title);
@@ -514,7 +589,15 @@ fn toggle(p: &mut ChildSpawnerCommands, m: &mut Maker, title: &str, value: fn(&M
         p.spawn(m.f.big(title, 28.0, PLUM));
         let k = m.n;
         m.n += 1;
-        p.spawn(button(Node { width: px(264), height: px(54), ..default() }, Face(PAPER, GOLD), 20.0, k, Motion::new(k + 1, vec2(-900.0, 0.0), 0.0), act)).with_children(|p| {
+        p.spawn(button(
+            Node { width: px(264), height: px(54), ..default() },
+            Face(PAPER, GOLD),
+            20.0,
+            k,
+            Motion::new(k + 1, vec2(-900.0, 0.0), 0.0),
+            act,
+        ))
+        .with_children(|p| {
             p.spawn((m.f.big("", 30.0, PLUM), Live(value)));
         });
     });
@@ -523,9 +606,19 @@ fn toggle(p: &mut ChildSpawnerCommands, m: &mut Maker, title: &str, value: fn(&M
 /// L'écran d'un Minitel : fond noir, huit gris, et le bip qui va avec.
 fn minitel(p: &mut ChildSpawnerCommands, m: &mut Maker) {
     let f = m.f;
-    let case = plank(Node { width: px(850), padding: UiRect { left: px(34), right: px(34), top: px(34), bottom: px(24) }, ..column(22.0) }, 0xc9b48f, 40.0);
+    let case = plank(
+        Node { width: px(850), padding: UiRect { left: px(34), right: px(34), top: px(34), bottom: px(24) }, ..column(22.0) },
+        0xc9b48f,
+        40.0,
+    );
     p.spawn((case, Motion::new(0, vec2(-1100.0, 0.0), -0.7), UiTransform::IDENTITY)).with_children(|p| {
-        let glass = Node { padding: UiRect::all(px(34)), border: px(6).all(), border_radius: BorderRadius::all(px(30)), align_items: AlignItems::Center, ..column(20.0) };
+        let glass = Node {
+            padding: UiRect::all(px(34)),
+            border: px(6).all(),
+            border_radius: BorderRadius::all(px(30)),
+            align_items: AlignItems::Center,
+            ..column(20.0)
+        };
         p.spawn((glass, BackgroundColor(hex(0x10131a)), BorderColor::all(hex(0x5c4c36)))).with_children(|p| {
             p.spawn(Node { width: percent(100), justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|p| {
                 p.spawn(f.big("3615 SACRI", 32.0, 0x10131a)).insert(BackgroundColor(hex(0xe8ebf0)));
@@ -535,7 +628,14 @@ fn minitel(p: &mut ChildSpawnerCommands, m: &mut Maker) {
             p.spawn(row(16.0)).with_children(|p| {
                 for k in 0..CODE {
                     p.spawn((
-                        Node { width: px(92), height: px(112), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::bottom(px(6)), ..default() },
+                        Node {
+                            width: px(92),
+                            height: px(112),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            border: UiRect::bottom(px(6)),
+                            ..default()
+                        },
                         BackgroundColor(hex(0x232936)),
                         BorderColor::all(hex(0xe8ebf0)),
                     ))
@@ -545,14 +645,19 @@ fn minitel(p: &mut ChildSpawnerCommands, m: &mut Maker) {
                 }
             });
             p.spawn(Node { height: px(40), ..default() }).with_children(|p| {
-                p.spawn((f.text("", 28.0, 0xffd24a), Live(|m, _, _| if m.note.is_empty() { "Six lettres ou chiffres, puis Envoi.".into() } else { m.note.into() })));
+                p.spawn((
+                    f.text("", 28.0, 0xffd24a),
+                    Live(|m, _, _| if m.note.is_empty() { "Six lettres ou chiffres, puis Envoi.".into() } else { m.note.into() }),
+                ));
             });
         });
-        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(10), px(4)), ..default() }).with_children(|p| {
-            let node = || Node { padding: UiRect::axes(px(34), px(9)), ..default() };
-            m.plate(p, node(), Face(GOLD, 0xffdc6e), 0.0, Act::Dial, "Envoi", 34.0, PLUM);
-            m.plate(p, node(), Face(PAPER, GOLD), 0.0, Act::Back, "Sommaire", 34.0, PLUM);
-        });
+        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, padding: UiRect::axes(px(10), px(4)), ..default() }).with_children(
+            |p| {
+                let node = || Node { padding: UiRect::axes(px(34), px(9)), ..default() };
+                m.plate(p, node(), Face(GOLD, 0xffdc6e), 0.0, Act::Dial, "Envoi", 34.0, PLUM);
+                m.plate(p, node(), Face(PAPER, GOLD), 0.0, Act::Back, "Sommaire", 34.0, PLUM);
+            },
+        );
     });
 }
 
@@ -562,13 +667,26 @@ fn book(p: &mut ChildSpawnerCommands, m: &mut Maker) {
     p.spawn(sheet(760.0)).with_children(|p| {
         p.spawn(f.label("Mon carnet", 54.0, RED));
         p.spawn((f.text("", 28.0, PLUM), Live(|_, s, _| format!("{} clins d'œil dénichés sur {}", s.found.len(), SECRETS.len()))));
-        for (kind, color) in [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)] {
+        for (kind, color) in
+            [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)]
+        {
             let all = SECRETS.iter().filter(|s| s.kind == kind).count();
             p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(20.0) }).with_children(|p| {
                 p.spawn(f.big(kind.name(), 30.0, PLUM));
                 p.spawn(Node { column_gap: px(5), ..default() }).with_children(|p| {
                     for k in 0..all {
-                        p.spawn((Node { width: px(23), height: px(23), border: px(3).all(), border_radius: BorderRadius::all(px(7)), ..default() }, BackgroundColor(hex(SHADE)), BorderColor::all(hex(PLUM)), Tick { kind, k, color }));
+                        p.spawn((
+                            Node {
+                                width: px(23),
+                                height: px(23),
+                                border: px(3).all(),
+                                border_radius: BorderRadius::all(px(7)),
+                                ..default()
+                            },
+                            BackgroundColor(hex(SHADE)),
+                            BorderColor::all(hex(PLUM)),
+                            Tick { kind, k, color },
+                        ));
                     }
                 });
             });

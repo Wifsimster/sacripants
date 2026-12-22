@@ -84,7 +84,12 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
     put("bell", Transform::from_translation(bell.at + Vec3::Y * 0.6).with_rotation(turn), Moving::Bell(turn), 200.0);
     put("rope", Transform::from_translation(bell.at + turn * vec3(0.0, -0.4, 0.0)).with_rotation(turn), Moving::Rope(turn), 120.0);
     let gate = spot("portail");
-    put("penGate", Transform::from_translation(gate.at).with_rotation(Quat::from_rotation_y(-PI / 2.0)).with_scale(vec3(1.12, 1.0, 1.0)), Moving::Gate(-PI / 2.0), 160.0);
+    put(
+        "penGate",
+        Transform::from_translation(gate.at).with_rotation(Quat::from_rotation_y(-PI / 2.0)).with_scale(vec3(1.12, 1.0, 1.0)),
+        Moving::Gate(-PI / 2.0),
+        160.0,
+    );
     let giant = spot("geant");
     put("giantLids", Transform::from_translation(giant.at).with_rotation(yaw(&giant)).with_scale(Vec3::splat(1.25)), Moving::Lids, 300.0);
     let gun = spot("canon");
@@ -99,19 +104,36 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
     // L'eau de la fontaine, dans ses deux bassins.
     let f = spot("fontaine").at;
     for (r, y) in [(2.3, 0.42), (1.22, 1.9)] {
-        commands.spawn((piece(&library, &paints, "basin", 0x8fe6ec, WHITE), Transform::from_translation(f + Vec3::Y * y).with_scale(vec3(r, 1.0, r)), NotShadowCaster, far(140.0)));
+        commands.spawn((
+            piece(&library, &paints, "basin", 0x8fe6ec, WHITE),
+            Transform::from_translation(f + Vec3::Y * y).with_scale(vec3(r, 1.0, r)),
+            NotShadowCaster,
+            far(140.0),
+        ));
     }
 
     // Les mouettes tournent au-dessus du port et du phare.
     for k in 0..9 {
         let h = |s: u32| hash(k, 3, s);
         let center = if k < 5 { vec2(8.0, 96.0) } else { vec2(104.0, 86.0) };
-        let gull = Moving::Gull { center: center + vec2(h(1) - 0.5, h(2) - 0.5) * 26.0, radius: 9.0 + h(3) * 14.0, height: 13.0 + h(4) * 12.0, rate: 0.28 + h(5) * 0.2, seed: h(6) * TAU };
-        commands.spawn((piece(&library, &paints, "gull", WHITE, WHITE), Transform::from_scale(Vec3::splat(3.4)), gull, far(260.0))).with_children(|c| {
-            for side in [1.0, -1.0] {
-                c.spawn((piece(&library, &paints, "gullWing", WHITE, WHITE), Transform::from_scale(vec3(side, 1.0, 1.0)), Moving::Wing(side)));
-            }
-        });
+        let gull = Moving::Gull {
+            center: center + vec2(h(1) - 0.5, h(2) - 0.5) * 26.0,
+            radius: 9.0 + h(3) * 14.0,
+            height: 13.0 + h(4) * 12.0,
+            rate: 0.28 + h(5) * 0.2,
+            seed: h(6) * TAU,
+        };
+        commands
+            .spawn((piece(&library, &paints, "gull", WHITE, WHITE), Transform::from_scale(Vec3::splat(3.4)), gull, far(260.0)))
+            .with_children(|c| {
+                for side in [1.0, -1.0] {
+                    c.spawn((
+                        piece(&library, &paints, "gullWing", WHITE, WHITE),
+                        Transform::from_scale(vec3(side, 1.0, 1.0)),
+                        Moving::Wing(side),
+                    ));
+                }
+            });
     }
 
     let mut vents = vec![Vent { at: spot("campement").at + Vec3::Y * 0.3, fire: true, seed: 0.2 }];
@@ -170,7 +192,16 @@ fn sway(time: Res<Time>, mut fix: ResMut<Fixtures>, mut all: Query<(&mut Transfo
     }
 }
 
-fn breathe(time: Res<Time>, hour: Res<Hour>, fix: Res<Fixtures>, land: Res<Land>, vents: Option<Res<Vents>>, specks: Option<ResMut<Specks>>, eye: Query<&GlobalTransform, With<Camera3d>>, mut clock: Local<f32>) {
+fn breathe(
+    time: Res<Time>,
+    hour: Res<Hour>,
+    fix: Res<Fixtures>,
+    land: Res<Land>,
+    vents: Option<Res<Vents>>,
+    specks: Option<ResMut<Specks>>,
+    eye: Query<&GlobalTransform, With<Camera3d>>,
+    mut clock: Local<f32>,
+) {
     let (Some(vents), Some(mut specks), Some(eye)) = (vents, specks, eye.iter().next()) else { return };
     let eye = eye.translation();
     *clock += time.delta_secs();
@@ -184,7 +215,13 @@ fn breathe(time: Res<Time>, hour: Res<Hour>, fix: Res<Fixtures>, land: Res<Land>
         if v.fire && fix.fire {
             for k in 0..3 {
                 let a = k as f32 * TAU / 3.0;
-                let mut s = Speck::new(Sort::Flame, v.at + vec3(a.sin() * 0.22, 0.55 + k as f32 * 0.1, a.cos() * 0.22), 0.62 - k as f32 * 0.09, 1.0, 0xffffff);
+                let mut s = Speck::new(
+                    Sort::Flame,
+                    v.at + vec3(a.sin() * 0.22, 0.55 + k as f32 * 0.1, a.cos() * 0.22),
+                    0.62 - k as f32 * 0.09,
+                    1.0,
+                    0xffffff,
+                );
                 s.stretch = 1.35;
                 specks.hold(s, v.seed + k as f32 * 0.31);
             }
@@ -211,7 +248,8 @@ fn breathe(time: Res<Time>, hour: Res<Hour>, fix: Res<Fixtures>, land: Res<Land>
         for _ in 0..2 {
             let a = specks.dice.range(0.0, TAU);
             let (top, r) = if specks.dice.next() < 0.4 { (3.55, 0.0) } else { (1.98, 1.3) };
-            let mut s = Speck::new(Sort::Flake, f + vec3(a.sin() * r, top, a.cos() * r), 0.055, if r > 0.0 { 0.55 } else { 0.62 }, 0xdaf8ff);
+            let mut s =
+                Speck::new(Sort::Flake, f + vec3(a.sin() * r, top, a.cos() * r), 0.055, if r > 0.0 { 0.55 } else { 0.62 }, 0xdaf8ff);
             s.vel = vec3(a.sin(), if r > 0.0 { 0.2 } else { 1.9 }, a.cos()) * if r > 0.0 { 0.7 } else { 1.1 };
             s.fall = 9.0;
             s.alpha = 0.85;
@@ -228,7 +266,11 @@ fn breathe(time: Res<Time>, hour: Res<Hour>, fix: Res<Fixtures>, land: Res<Land>
                 continue;
             }
             let up = specks.dice.range(0.4, 2.6);
-            let mut s = if dark > 0.5 { Speck::new(Sort::Spark, vec3(p.x, y + up, p.z), 0.085, 4.5, 0xc8ff6a) } else { Speck::new(Sort::Flake, vec3(p.x, y + up, p.z), 0.028, 6.0, 0xffffff) };
+            let mut s = if dark > 0.5 {
+                Speck::new(Sort::Spark, vec3(p.x, y + up, p.z), 0.085, 4.5, 0xc8ff6a)
+            } else {
+                Speck::new(Sort::Flake, vec3(p.x, y + up, p.z), 0.028, 6.0, 0xffffff)
+            };
             s.vel = vec3(specks.dice.range(-0.2, 0.5), specks.dice.range(-0.05, 0.2), specks.dice.range(-0.2, 0.4));
             s.alpha = 0.8;
             specks.add(s);

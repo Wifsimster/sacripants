@@ -58,7 +58,12 @@ impl Scene {
                         let pts = scaled(m, t.scale);
                         if t.solid == Solid::Mesh {
                             let idx: Vec<[u32; 3]> = m.idx.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-                            SharedShape::trimesh_with_flags(pts, idx, TriMeshFlags::MERGE_DUPLICATE_VERTICES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES).ok()
+                            SharedShape::trimesh_with_flags(
+                                pts,
+                                idx,
+                                TriMeshFlags::MERGE_DUPLICATE_VERTICES | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES,
+                            )
+                            .ok()
                         } else {
                             SharedShape::convex_hull(&pts)
                         }
@@ -84,7 +89,12 @@ impl Scene {
     }
     /// La distance libre pour une boule qui avance : sert à la caméra.
     pub fn sweep(&self, from: Vec3, dir: Vec3, radius: f32, max: f32) -> f32 {
-        let q = self.world.broad_phase.as_query_pipeline(&DefaultQueryDispatcher, &self.world.bodies, &self.world.colliders, QueryFilter::only_fixed());
+        let q = self.world.broad_phase.as_query_pipeline(
+            &DefaultQueryDispatcher,
+            &self.world.bodies,
+            &self.world.colliders,
+            QueryFilter::only_fixed(),
+        );
         let options = ShapeCastOptions { max_time_of_impact: max, stop_at_penetration: false, ..Default::default() };
         q.cast_shape(&Pose::from_translation(from), dir, &Ball::new(radius), options).map_or(max, |(_, h)| h.time_of_impact)
     }
@@ -155,7 +165,19 @@ pub struct Walker {
 
 impl Walker {
     pub fn new(at: Vec3, yaw: f32) -> Self {
-        Self { at, vel: Vec3::ZERO, yaw, grounded: true, swimming: false, air: 0.0, loose: 0.0, coyote: 0.0, buffer: 0.0, climb: None, jumping: false }
+        Self {
+            at,
+            vel: Vec3::ZERO,
+            yaw,
+            grounded: true,
+            swimming: false,
+            air: 0.0,
+            loose: 0.0,
+            coyote: 0.0,
+            buffer: 0.0,
+            climb: None,
+            jumping: false,
+        }
     }
     pub fn climbing(&self) -> bool {
         self.climb.is_some()
@@ -209,10 +231,28 @@ impl Walker {
         }
         self.swimming = water.is_some();
 
-        let top = if self.swimming { 3.6 } else if intent.run { RUN } else { WALK } * intent.speed;
+        let top = if self.swimming {
+            3.6
+        } else if intent.run {
+            RUN
+        } else {
+            WALK
+        } * intent.speed;
         let want = intent.dir.clamp_length_max(1.0) * top;
         let flat = vec2(self.vel.x, self.vel.z);
-        let grip = if self.loose > 0.0 { 1.5 } else if self.swimming { 9.0 } else if self.grounded && self.at.y > DEEP && island.icy(self.at.x, self.at.z) { 3.2 } else if self.grounded { 46.0 } else if intent.dir == Vec2::ZERO { 8.0 } else { 26.0 };
+        let grip = if self.loose > 0.0 {
+            1.5
+        } else if self.swimming {
+            9.0
+        } else if self.grounded && self.at.y > DEEP && island.icy(self.at.x, self.at.z) {
+            3.2
+        } else if self.grounded {
+            46.0
+        } else if intent.dir == Vec2::ZERO {
+            8.0
+        } else {
+            26.0
+        };
         let gap = want - flat;
         let flat = flat + gap.clamp_length_max(grip * dt);
         (self.vel.x, self.vel.z) = (flat.x, flat.y);
@@ -230,7 +270,13 @@ impl Walker {
                 did.push(Did::Jump);
             }
         } else {
-            let gentle = if self.jumping && intent.held && self.vel.y > 0.0 { 0.82 } else if self.jumping && self.vel.y > 0.0 { 1.9 } else { 1.0 };
+            let gentle = if self.jumping && intent.held && self.vel.y > 0.0 {
+                0.82
+            } else if self.jumping && self.vel.y > 0.0 {
+                1.9
+            } else {
+                1.0
+            };
             self.vel.y -= GRAVITY * gentle * dt;
             if intent.glide {
                 self.vel.y = self.vel.y.max(-1.7);
@@ -249,7 +295,11 @@ impl Walker {
         let body = Capsule::new_y(TALL / 2.0 - RADIUS, RADIUS);
         let control = KinematicCharacterController {
             offset: CharacterLength::Absolute(0.03),
-            autostep: Some(CharacterAutostep { max_height: CharacterLength::Absolute(0.48), min_width: CharacterLength::Absolute(0.12), include_dynamic_bodies: true }),
+            autostep: Some(CharacterAutostep {
+                max_height: CharacterLength::Absolute(0.48),
+                min_width: CharacterLength::Absolute(0.12),
+                include_dynamic_bodies: true,
+            }),
             max_slope_climb_angle: 50_f32.to_radians(),
             min_slope_slide_angle: 52_f32.to_radians(),
             snap_to_ground: (self.vel.y <= 0.01 && !self.swimming).then_some(CharacterLength::Absolute(0.34)),

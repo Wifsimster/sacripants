@@ -40,7 +40,12 @@ fn tiled(n: usize, data: Vec<u8>) -> Image {
         all.extend_from_slice(&next);
         (level, size, count) = (next, half, count + 1);
     }
-    let mut image = Image::new_uninit(Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 }, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new_uninit(
+        Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
     image.texture_descriptor.mip_level_count = count;
     image.data = Some(all);
     image.sampler = sampler(true);
@@ -106,7 +111,11 @@ pub fn cobble() -> Image {
     let stones: Vec<Vec3> = (0..SIDE * SIDE)
         .map(|k| {
             let (i, j) = ((k % SIDE) as f32, k / SIDE);
-            vec3((i + 0.5 + (j % 2) as f32 * 0.5 + (dice.next() - 0.5) * 0.4) * unit, (j as f32 + 0.5 + (dice.next() - 0.5) * 0.35) * unit, dice.next())
+            vec3(
+                (i + 0.5 + (j % 2) as f32 * 0.5 + (dice.next() - 0.5) * 0.4) * unit,
+                (j as f32 + 0.5 + (dice.next() - 0.5) * 0.35) * unit,
+                dice.next(),
+            )
         })
         .collect();
     let mut out = vec![255_u8; N * N * 4];
@@ -134,7 +143,13 @@ pub fn cobble() -> Image {
 /// Une carte de l'île en demi-flottants.
 pub fn chart(data: &[[f32; 4]]) -> Image {
     let bytes = data.iter().flatten().flat_map(|v| f16::from_f32(*v).to_le_bytes()).collect();
-    let mut image = Image::new(Extent3d { width: MAP as u32, height: MAP as u32, depth_or_array_layers: 1 }, TextureDimension::D2, bytes, TextureFormat::Rgba16Float, RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new(
+        Extent3d { width: MAP as u32, height: MAP as u32, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        bytes,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::RENDER_WORLD,
+    );
     image.sampler = sampler(false);
     image
 }

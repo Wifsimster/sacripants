@@ -31,7 +31,8 @@ fn main() {
         DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sacripants !".into(),
-                resolution: big.map_or(WindowResolution::new(1600, 900), |(w, h)| WindowResolution::new(w, h).with_scale_factor_override(1.0)),
+                resolution: big
+                    .map_or(WindowResolution::new(1600, 900), |(w, h)| WindowResolution::new(w, h).with_scale_factor_override(1.0)),
                 decorations: big.is_none(),
                 resizable: big.is_none(),
                 present_mode: if shots.is_some() || big.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
@@ -42,7 +43,16 @@ fn main() {
     ));
     app.insert_resource(ClearColor(Color::BLACK));
     app.insert_resource(look::Land(Arc::new(Island::new())));
-    app.add_plugins((look::LookPlugin, rig::RigPlugin, eye::EyePlugin, scenery::SceneryPlugin, stroll::StrollPlugin, tableaux::ScenePlugin, ui::UiPlugin, menu::MenuPlugin));
+    app.add_plugins((
+        look::LookPlugin,
+        rig::RigPlugin,
+        eye::EyePlugin,
+        scenery::SceneryPlugin,
+        stroll::StrollPlugin,
+        tableaux::ScenePlugin,
+        ui::UiPlugin,
+        menu::MenuPlugin,
+    ));
     if photo {
         app.insert_resource(menu::Menu::photo());
     }

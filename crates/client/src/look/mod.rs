@@ -98,7 +98,12 @@ impl Material for Paint {
             _ => AlphaMode::Opaque,
         }
     }
-    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
         let shadow = descriptor.label.as_ref().is_some_and(|l| l.contains("prepass") || l.contains("shadow"));
         if !shadow {
             descriptor.vertex.shader = shader_of(key.bind_group_data);
@@ -165,7 +170,10 @@ impl Plugin for LookPlugin {
             format!("vec3<f32>({:?}, {:?}, {:?})", c.red, c.green, c.blue)
         });
         let n = CRYSTALS.len();
-        let common = format!("{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\n", include_str!("shaders/common.wesl"));
+        let common = format!(
+            "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\n",
+            include_str!("shaders/common.wesl")
+        );
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         for kind in KINDS {
             let (name, own) = match kind {
@@ -193,7 +201,17 @@ fn mix_paints(mut commands: Commands, land: Res<Land>, mut images: ResMut<Assets
     let (shape, ways) = (images.add(textures::chart(&land.0.shape)), images.add(textures::chart(&land.0.ways)));
     let glow = images.add(textures::glow(&land.0));
     let sky = sky::light(0.22, false).0;
-    let mut make = |kind| paints.add(Paint { sky, noise: noise.clone(), shape: shape.clone(), ways: ways.clone(), glow: glow.clone(), cobble: cobble.clone(), kind });
+    let mut make = |kind| {
+        paints.add(Paint {
+            sky,
+            noise: noise.clone(),
+            shape: shape.clone(),
+            ways: ways.clone(),
+            glow: glow.clone(),
+            cobble: cobble.clone(),
+            kind,
+        })
+    };
     commands.insert_resource(Paints {
         thing: make(Kind::Thing),
         ground: make(Kind::Ground),
@@ -219,7 +237,9 @@ fn paint_sky(
     for mut g in &mut cameras {
         g.lens.w = now;
     }
-    let due = last.is_none_or(|(t, phase, w, ring)| w != wink || ring != hour.ring || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase));
+    let due = last.is_none_or(|(t, phase, w, ring)| {
+        w != wink || ring != hour.ring || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase)
+    });
     if !due {
         return;
     }
