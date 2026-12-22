@@ -1,0 +1,11 @@
+//! Le monde de Sacripants, sans rien dessiner : l'île, ses modèles et sa physique.
+
+pub mod island;
+pub mod models;
+pub mod noise;
+pub mod phys;
+
+pub use glam;
+pub use island::{Island, Solid, Spot, Thing, facing};
+pub use phys::{Did, Intent, Scene, Walker, turn};
+pub use rapier3d as rapier;

@@ -1,0 +1,38 @@
+import { writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { EXTRA } from './extra.ts';
+import { MODELS } from './lib/assets/index.ts';
+import { sketch, type MeshData } from './lib/engine/mesh.ts';
+
+/**
+ * Bakes every model into one file the game embeds: `node tools/models/export.ts`.
+ * Each model comes twice: as it is, and lighter for a distant view (`name~`).
+ */
+
+const parts: Buffer[] = [];
+const put = (name: string, m: MeshData): void => {
+  const count = m.pos.length / 3;
+  const head = Buffer.alloc(1 + Buffer.byteLength(name) + 8);
+  head.writeUInt8(Buffer.byteLength(name), 0);
+  head.write(name, 1);
+  head.writeUInt32LE(count, head.length - 8);
+  head.writeUInt32LE(m.idx.length, head.length - 4);
+  parts.push(head);
+  for (const a of [m.pos, m.nrm, m.col, m.mat, m.idx]) parts.push(Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+};
+
+// Too small to ever be seen from afar in detail, or only ever seen near.
+const SKIP = /^(far|scaffold|materials|trade|eyes|mouth|redNose|gullWing|flutter|pennant|disc|orb|block|basin)/;
+let models = 0;
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA)]) {
+  if (/^(farHome|scaffold|materials)/.test(name)) continue;
+  put(name, make());
+  models++;
+  if (SKIP.test(name)) continue;
+  put(`${name}~`, sketch(make));
+}
+const raw = Buffer.concat(parts);
+const packed = deflateSync(raw, { level: 9 });
+const out = new URL('../../crates/world/assets/models.bin', import.meta.url);
+writeFileSync(out, Buffer.concat([Buffer.from('SACR'), Buffer.from(new Uint32Array([raw.length]).buffer), packed]));
+console.log(`${models} modèles, ${(raw.length / 1e6).toFixed(1)} Mo bruts, ${(packed.length / 1e6).toFixed(1)} Mo compressés`);

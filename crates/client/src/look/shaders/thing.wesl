@@ -1,0 +1,70 @@
+struct Out {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) col: vec4<f32>,
+    @location(3) own: vec3<f32>,
+    @location(4) sway_glow: vec2<f32>,
+}
+
+@vertex
+fn vertex(v: Vertex) -> Out {
+    var out: Out;
+    let m = mesh_functions::get_world_from_local(v.instance_index);
+    let tag = mesh_functions::get_tag(v.instance_index);
+    var P = (m * vec4(v.position, 1.0)).xyz;
+    let size = length(m[0].xyz);
+    let seed = fract(m[3].x * 0.137 + m[3].z * 0.291);
+    let sway = v.uv.x;
+    if (sway > 0.0) {
+        let t = globals.time;
+        let gust = noise0(P.xz * TILE * 0.09 - sky.wind.xy * t * 0.05).r;
+        let k = sky.wind.z * (0.35 + sky.wind.w * smoothstep(0.35, 0.75, gust));
+        let beat = sin(t * 1.7 + seed * 40.0 + P.y * 0.2) * 0.5 + 0.5;
+        let push = sky.wind.xy * sway * k * (0.55 + beat * 0.6);
+        let f = v.position * 23.0 + seed * 17.0;
+        let flutter = vec3(sin(t * 3.1 + f.x), sin(t * 2.7 + f.y) * 0.6, cos(t * 3.3 + f.z)) * sway * (0.018 + 0.03 * k);
+        P += (vec3(push.x, 0.0, push.y) * 0.8 + flutter) * size;
+    }
+    out.nrm = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, v.instance_index));
+    out.pos = P;
+    out.own = v.position * size * TILE + seed * 7.3;
+    var tint = vec3(1.0);
+    let which = v.uv_b.x;
+    let raw = select(tag & 0xffffu, tag >> 16u, which > 0.75);
+    if (which > 0.25) {
+        tint = vec3(f32(raw >> 11u) / 31.0, f32((raw >> 5u) & 63u) / 63.0, f32(raw & 31u) / 31.0);
+    }
+    out.col = vec4(lin(v.color.rgb) * lin(tint), v.color.a);
+    out.sway_glow = v.uv;
+    out.clip = position_world_to_clip(P);
+    return out;
+}
+
+@fragment
+fn fragment(in: Out) -> @location(0) vec4<f32> {
+    let N = normalize(in.nrm);
+    var albedo = in.col.rgb;
+    // Des coups de pinceau : rien ici n'est d'une seule couleur.
+    var w = abs(N) + 0.001;
+    w /= w.x + w.y + w.z;
+    let n = noise(in.own.zy * 0.55).r * w.x + noise(in.own.xz * 0.55).r * w.y + noise(in.own.xy * 0.55).r * w.z;
+    let fine = noise((in.own.xy + in.own.z) * 2.1).b;
+    let leaf = clamp(in.sway_glow.x * 8.0, 0.0, 1.0);
+    // Un feuillage collé à l'œil s'efface : il ne cache jamais ce qu'on fait.
+    if (leaf > 0.0 && dots(in.clip.xy) > smoothstep(2.6, 7.0, distance(view.world_position.xyz, in.pos))) { discard; }
+    albedo *= mix(0.78 + 0.36 * n + 0.08 * fine, 1.0, leaf * 0.7);
+    var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
+    let glow = i32(in.sway_glow.y * 3.0 + 0.5);
+    let night = sky.sun.w;
+    if (glow == 1) {
+        let V = normalize(view.world_position.xyz - in.pos);
+        c += sky.top.rgb * 0.5 * (0.2 + pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0)) * (1.0 - night);
+        c = mix(c, vec3(1.0, 0.52, 0.16) * (2.1 + 0.5 * n), smoothstep(0.25, 0.7, night));
+    } else if (glow == 2) {
+        c = in.col.rgb * 3.4;
+    } else if (glow == 3) {
+        c = mix(c, vec3(1.0, 0.56, 0.2) * 4.5, smoothstep(0.15, 0.6, night));
+    }
+    return vec4(hazed(c, in.pos), 1.0);
+}

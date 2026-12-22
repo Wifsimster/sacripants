@@ -1,0 +1,232 @@
+//! Tout ce qui fait l'image : matières, ciel, herbe, eau.
+
+pub mod grass;
+pub mod library;
+pub mod sky;
+pub mod specks;
+mod textures;
+
+use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_component::ExtractComponent;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+use world::Island;
+
+pub use sky::Hour;
+
+/// Le ciel du moment, tel que le lisent tous les shaders. Mêmes champs que `Sky` dans `common.wesl`.
+#[derive(Clone, Copy, ShaderType, Default, Debug)]
+pub struct Sky {
+    pub sun: Vec4,
+    pub sun_col: Vec4,
+    pub top: Vec4,
+    pub gnd: Vec4,
+    pub haze: Vec4,
+    pub zenith: Vec4,
+    pub wind: Vec4,
+    pub grass_a: Vec4,
+    pub grass_b: Vec4,
+    pub grass_c: Vec4,
+    pub sand: Vec4,
+    pub earth: Vec4,
+    pub shallow: Vec4,
+    pub deep: Vec4,
+    pub moon: Vec4,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kind {
+    Thing,
+    Ground,
+    Grass,
+    Water,
+    Dome,
+    Speck,
+}
+
+const KINDS: [Kind; 6] = [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Dome, Kind::Speck];
+
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+#[bind_group_data(Kind)]
+pub struct Paint {
+    #[uniform(0)]
+    pub sky: Sky,
+    #[texture(1)]
+    #[sampler(2)]
+    noise: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    shape: Handle<Image>,
+    #[texture(5)]
+    ways: Handle<Image>,
+    #[texture(6)]
+    glow: Handle<Image>,
+    #[texture(7)]
+    cobble: Handle<Image>,
+    kind: Kind,
+}
+
+impl From<&Paint> for Kind {
+    fn from(p: &Paint) -> Self {
+        p.kind
+    }
+}
+
+fn shader_of(kind: Kind) -> Handle<Shader> {
+    // Un identifiant fixe par matière : `specialize` ne peut rien aller chercher ailleurs.
+    let id = 0x5ac2_1fa7_0000_4000_8000_0000_0000_0000_u128 + kind as u128;
+    Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(id), std::marker::PhantomData)
+}
+
+impl Material for Paint {
+    fn vertex_shader() -> ShaderRef {
+        ShaderRef::Handle(shader_of(Kind::Thing))
+    }
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Handle(shader_of(Kind::Thing))
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        match self.kind {
+            Kind::Water => AlphaMode::Blend,
+            Kind::Speck => AlphaMode::Premultiplied,
+            _ => AlphaMode::Opaque,
+        }
+    }
+    fn specialize(_: &MaterialPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, key: MaterialPipelineKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        let shadow = descriptor.label.as_ref().is_some_and(|l| l.contains("prepass") || l.contains("shadow"));
+        if !shadow {
+            descriptor.vertex.shader = shader_of(key.bind_group_data);
+            if let Some(f) = &mut descriptor.fragment {
+                f.shader = shader_of(key.bind_group_data);
+            }
+            if key.bind_group_data != Kind::Thing && key.bind_group_data != Kind::Ground {
+                descriptor.primitive.cull_mode = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// L'étalonnage final, porté par la caméra.
+#[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
+#[extract_app(RenderApp)]
+pub struct Grade {
+    pub tint: Vec4,
+    pub warm: Vec4,
+    pub lens: Vec4,
+}
+
+impl FullscreenMaterial for Grade {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/grade.wesl".into()
+    }
+}
+
+/// Une matière par sorte de chose.
+#[derive(Resource)]
+pub struct Paints {
+    pub thing: Handle<Paint>,
+    pub ground: Handle<Paint>,
+    pub grass: Handle<Paint>,
+    pub water: Handle<Paint>,
+    pub dome: Handle<Paint>,
+    pub speck: Handle<Paint>,
+}
+
+impl Paints {
+    fn all(&self) -> [&Handle<Paint>; 6] {
+        [&self.thing, &self.ground, &self.grass, &self.water, &self.dome, &self.speck]
+    }
+}
+
+#[derive(Component)]
+pub struct Sun;
+
+/// L'île partagée par le dessin, la physique et la partie.
+#[derive(Resource, Clone)]
+pub struct Land(pub std::sync::Arc<Island>);
+
+pub struct LookPlugin;
+
+impl Plugin for LookPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((MaterialPlugin::<Paint>::default(), FullscreenMaterialPlugin::<Grade>::default()));
+        let common = include_str!("shaders/common.wesl");
+        let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+        for kind in KINDS {
+            let (name, own) = match kind {
+                Kind::Thing => ("thing", include_str!("shaders/thing.wesl")),
+                Kind::Ground => ("ground", include_str!("shaders/ground.wesl")),
+                Kind::Grass => ("grass", include_str!("shaders/grass.wesl")),
+                Kind::Water => ("water", include_str!("shaders/water.wesl")),
+                Kind::Dome => ("dome", include_str!("shaders/dome.wesl")),
+                Kind::Speck => ("speck", include_str!("shaders/speck.wesl")),
+            };
+            let shader = Shader::from_wesl(format!("{common}{own}"), format!("embedded://sacripants/{name}.wesl"));
+            let _ = shaders.insert(&shader_of(kind), shader);
+        }
+        app.insert_resource(Hour { phase: 0.22, wink: 0.0 })
+            .init_resource::<library::Library>()
+            .init_resource::<grass::Lawn>()
+            .add_systems(PreStartup, mix_paints)
+            .add_systems(Startup, (library::raise_island, specks::setup))
+            .add_systems(Update, (paint_sky, grass::grow, specks::draw));
+    }
+}
+
+fn mix_paints(mut commands: Commands, land: Res<Land>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
+    let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
+    let (shape, ways) = (images.add(textures::chart(&land.0.shape)), images.add(textures::chart(&land.0.ways)));
+    let glow = images.add(textures::glow(&land.0));
+    let sky = sky::light(0.22, false).0;
+    let mut make = |kind| paints.add(Paint { sky, noise: noise.clone(), shape: shape.clone(), ways: ways.clone(), glow: glow.clone(), cobble: cobble.clone(), kind });
+    commands.insert_resource(Paints {
+        thing: make(Kind::Thing),
+        ground: make(Kind::Ground),
+        grass: make(Kind::Grass),
+        water: make(Kind::Water),
+        dome: make(Kind::Dome),
+        speck: make(Kind::Speck),
+    });
+}
+
+/// Le ciel change lentement : deux fois par seconde suffisent, et les matières ne sont pas refaites à chaque image.
+fn paint_sky(
+    time: Res<Time>,
+    hour: Res<Hour>,
+    paints: Res<Paints>,
+    mut materials: ResMut<Assets<Paint>>,
+    mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
+    mut cameras: Query<&mut Grade>,
+    mut last: Local<Option<(f32, f32, bool)>>,
+) {
+    let now = time.elapsed_secs();
+    let wink = hour.wink > now;
+    for mut g in &mut cameras {
+        g.lens.w = now;
+    }
+    let due = last.is_none_or(|(t, phase, w)| w != wink || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase));
+    if !due {
+        return;
+    }
+    *last = Some((now, hour.phase, wink));
+    let (sky, grade) = sky::light(hour.phase, wink);
+    for handle in paints.all() {
+        if let Some(mut m) = materials.get_mut(handle) {
+            m.sky = sky;
+        }
+    }
+    for (mut at, mut light) in &mut sun {
+        *at = Transform::default().looking_to(-sky.sun.xyz(), Vec3::Y);
+        light.shadow_maps_enabled = sky.sun_col.xyz().length() > 0.05;
+    }
+    for mut g in &mut cameras {
+        g.tint = grade.tint;
+        g.warm = grade.warm;
+        g.lens.x = grade.lens.x;
+    }
+}
