@@ -1,0 +1,125 @@
+name: Sacripants
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: sacripants-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Relecture et essais
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ce que Bevy demande sous Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      # La version de Rust est écrite dans rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  version:
+    name: Prochaine version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # Le jeu affiche son numéro : il faut le connaître avant de compiler. Vide : rien à publier.
+      - id: next
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          npx --yes semantic-release@26 --dry-run | tee dry-run.log
+          version=$(grep -oP 'next release version is \K[0-9]+\.[0-9]+\.[0-9]+' dry-run.log | head -1 || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Les minutes Windows comptent double : on ne compile ici que ce que l'on va publier.
+  windows:
+    name: Le jeu pour Windows
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --package sacripants
+        env:
+          SACRIPANTS_VERSION: ${{ needs.version.outputs.version }}
+      - name: Une minute de jeu, sans carte graphique
+        shell: pwsh
+        run: ./tools/publication/essai.ps1 -Exe target/release/sacripants.exe -Version '${{ needs.version.outputs.version }}'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: essai
+          path: essai
+          if-no-files-found: ignore
+      - name: Le dossier à télécharger
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release/Sacripants | Out-Null
+          Copy-Item target/release/sacripants.exe release/Sacripants/Sacripants.exe
+          Copy-Item tools/publication/LISEZ-MOI.txt, CREDITS.md release/Sacripants
+          Copy-Item crates/client/assets/fonts/OFL-*.txt release/Sacripants
+          Compress-Archive release/Sacripants release/Sacripants-windows.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sacripants-windows
+          path: release/Sacripants-windows.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Publication
+    needs: [check, version, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: sacripants-windows
+          path: release
+      - run: npx --yes semantic-release@26
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
