@@ -12,7 +12,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
-use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
+use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use game::{Act, FlashKind, REHEARSAL};
 use world::island::CAVE;
 use world::signs::HOME;
@@ -42,6 +42,8 @@ enum Step {
     /// Lacet et tangage de la caméra en degrés, et distance.
     Look(f32, f32, f32),
     Photo(String),
+    /// Mesure les images par seconde pendant ce temps, sans attendre l'écran.
+    Pace(f32),
     /// Attend que ça morde.
     Bite,
     /// Attend que la partie soit prête.
@@ -108,6 +110,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "defi" => Step::Flash(*FlashKind::ALL.iter().find(|k| format!("{k:?}") == rest)?),
             "journee" => Step::Day(rest.parse().ok()?),
             "photo" => Step::Photo(rest.into()),
+            "cadence" => Step::Pace(rest.parse().ok()?),
             "mord" => Step::Bite,
             "pret" => Step::Ready,
             "dit-le-code" => Step::Tell(rest.into()),
@@ -138,11 +141,14 @@ struct Script {
     /// Secondes passées sur le geste en cours.
     spent: f32,
     begun: bool,
+    /// Durées des images, pour la mesure en cours.
+    frames: Vec<f32>,
 }
 
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false }).add_systems(PreUpdate, play.after(InputSystems));
+        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
+            .add_systems(PreUpdate, play.after(InputSystems));
     }
 }
 
@@ -159,13 +165,14 @@ fn play(
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
     (land, party): (Res<Land>, Res<Party>),
-    window: Query<(Entity, &Window), With<PrimaryWindow>>,
+    mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     buttons: Query<(&Press, &UiGlobalTransform)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
     let script = &mut *script;
-    let Ok((screen, scale)) = window.single().map(|(e, w)| (e, w.scale_factor())) else { return };
+    let Ok((screen, mut window)) = window.single_mut() else { return };
+    let scale = window.scale_factor();
     let begun = std::mem::replace(&mut script.begun, true);
     script.spent += dt;
     let Some(step) = script.left.front().cloned() else {
@@ -228,6 +235,25 @@ fn play(
                 }
             }
             true
+        }
+        Step::Pace(s) => {
+            if !begun {
+                window.present_mode = PresentMode::AutoNoVsync;
+            }
+            // Le temps que l'écran change de régime.
+            if script.spent > 0.5 {
+                script.frames.push(dt);
+            }
+            let over = script.spent >= s + 0.5;
+            if over {
+                window.present_mode = PresentMode::AutoVsync;
+                let mut all = std::mem::take(&mut script.frames);
+                all.sort_by(f32::total_cmp);
+                let mean = all.iter().sum::<f32>() / all.len() as f32;
+                let slow = all[all.len() * 99 / 100];
+                info!("cadence : {:.0} images par seconde, {:.0} dans le pire centième", 1.0 / mean, 1.0 / slow);
+            }
+            over
         }
         Step::Bite => hero.fishing == Some(true) || script.spent > 40.0,
         Step::Flash(kind) => {
