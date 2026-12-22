@@ -6,7 +6,7 @@ use world::glam::{Vec3, vec2};
 use world::phys::TALL;
 
 use crate::folk::Who;
-use crate::play::{Game, flat};
+use crate::play::{EVENING, Game, MORNING, flat};
 use crate::quiz::Topic;
 use crate::*;
 
@@ -92,13 +92,18 @@ pub struct FlashInfo {
     pub scores: Vec<(PlayerId, u32)>,
 }
 
-/// Plus de défi à partir de cette heure : il n'aurait pas le temps de finir avant la remise des prix.
-pub(crate) const LAST_FLASH: f32 = 0.665;
-
 /// Le couloir de « un, deux, trois, soleil » : du port vers la place.
 const LANE: (f32, f32, f32, f32) = (1.4, 33.0, 0.0, 9.5);
 
 impl Game {
+    /// Un défi a-t-il le temps de finir avant la remise des prix ? Une journée sans fin a toujours le temps.
+    pub(crate) fn time_for_flash(&self) -> bool {
+        let Stage::Day { minutes } = self.stage else { return false };
+        let left = (EVENING - self.phase) / (EVENING - MORNING) * f32::from(minutes) * 60.0;
+        let longest = FlashKind::ALL.iter().map(|k| k.seconds()).fold(0.0, f32::max);
+        minutes == 0 || left > longest + 3.0
+    }
+
     pub(crate) fn flash_info(&self, f: &Flash) -> FlashInfo {
         let mut scores: Vec<_> = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id, self.shown(f.kind, p.flash))).collect();
         scores.sort_by_key(|s| std::cmp::Reverse(s.1));
@@ -289,7 +294,7 @@ impl Game {
             self.begin_flash(kind);
         }
         let Some(kind) = self.flash.as_ref().map(|f| f.kind) else {
-            if now > self.next_flash && !self.players.is_empty() && self.phase < LAST_FLASH {
+            if now > self.next_flash && !self.players.is_empty() && self.time_for_flash() {
                 let kind = self.pick_flash();
                 self.begin_flash(kind);
             }

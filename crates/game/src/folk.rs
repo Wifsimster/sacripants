@@ -7,7 +7,6 @@ use world::phys::RUN;
 use world::rapier::prelude::*;
 use world::{Intent, Walker, facing, turn};
 
-use crate::flash::LAST_FLASH;
 use crate::play::{Flying, Game, Later, Player, body_groups, flat};
 use crate::quiz::Topic;
 use crate::*;
@@ -1079,7 +1078,7 @@ impl Game {
                 let left = (self.next_flash - now).max(0.0);
                 let text = match () {
                     _ if self.flash.is_some() => "OYEZ ! C'est maintenant ! Lis en haut de ton écran et COURS !".into(),
-                    _ if self.scoring() && self.phase < LAST_FLASH && left < 90.0 => {
+                    _ if self.time_for_flash() && left < 90.0 => {
                         format!("OYEZ ! Prochain défi dans {} secondes. Reste dans le coin !", left as u32 + 2)
                     }
                     _ => idle[0].to_string(),

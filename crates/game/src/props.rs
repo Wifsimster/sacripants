@@ -61,6 +61,9 @@ impl Prop {
     }
 }
 
+/// Objets passagers à la fois sur l'île.
+const MOST_FLEETING: usize = 120;
+
 /// Allure et rayon de promenade de chaque bête.
 fn habits(item: Item) -> (f32, f32) {
     match item {
@@ -82,9 +85,19 @@ impl Game {
         self.props.iter_mut().find(|p| p.id == id && p.gone.is_none())
     }
 
+    /// Un numéro libre. Au bout de très longues journées sans fin, on repart du premier.
+    fn fresh_id(&mut self) -> BodyId {
+        loop {
+            let id = self.next_prop;
+            self.next_prop = id.checked_add(1).unwrap_or(PROPS);
+            if !self.props.iter().any(|p| p.id == id) {
+                return id;
+            }
+        }
+    }
+
     pub(crate) fn spawn(&mut self, item: Item, at: Vec3, yaw: f32) -> BodyId {
-        let id = self.next_prop;
-        self.next_prop += 1;
+        let id = self.fresh_id();
         let at = at + Vec3::Y * (item.foot() + 0.04);
         let mut body = RigidBodyBuilder::dynamic()
             .translation(at)
@@ -126,6 +139,13 @@ impl Game {
 
     /// Un objet passager : il disparaîtra au lieu de rentrer chez lui.
     pub(crate) fn spawn_fleeting(&mut self, item: Item, at: Vec3, yaw: f32) -> BodyId {
+        // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient s'éclipse.
+        let passing = || self.props.iter().filter(|p| p.fleeting && p.gone.is_none());
+        if passing().count() >= MOST_FLEETING
+            && let Some(old) = passing().find(|p| p.holder.is_none()).map(|p| p.id)
+        {
+            self.vanish(old, 0.0);
+        }
         let id = self.spawn(item, at, yaw);
         self.props.last_mut().expect("on vient de l'ajouter").fleeting = true;
         id
@@ -707,5 +727,31 @@ impl Game {
             p.flung = Some((w, now, thrown));
         }
         self.tell(To::All, Event::Launch { player: id, vel: vel.to_array(), loose });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mob_of_hens_stays_within_reason() {
+        let mut g = Game::new(std::sync::Arc::new(world::Island::new()), 3);
+        g.start(15);
+        let usual = g.props.len();
+        for _ in 0..500 {
+            g.spawn_fleeting(Item::Hen, vec3(0.0, 1.0, 9.0), 0.0);
+        }
+        g.step();
+        assert!(g.props.len() <= usual + MOST_FLEETING);
+        // Au bout des numéros, on repart du début sans jamais donner deux fois le même.
+        g.next_prop = BodyId::MAX;
+        for _ in 0..3 {
+            g.spawn(Item::Apple, vec3(0.0, 1.0, 9.0), 0.0);
+        }
+        let mut ids: Vec<_> = g.props.iter().map(|p| p.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert!(ids.len() == g.props.len() && ids[0] >= PROPS);
     }
 }

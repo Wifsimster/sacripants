@@ -112,13 +112,14 @@ impl Game {
             Act::Bump(k) => self.bump(id, k),
             Act::Snatch(body) if body < FOLK => {
                 let Some(q) = self.player(body as PlayerId).filter(|q| q.info.id != id && q.info.online) else { return };
-                if !self.close(id, q.at, ARM) || self.player(id).is_some_and(|p| p.info.hat.is_some()) {
+                if !self.close(id, q.at, ARM) || q.info.hat.is_none() {
                     return;
                 }
-                let hat = self.player_mut(body as PlayerId).and_then(|q| q.bare());
-                if let Some(p) = self.player_mut(id) {
-                    p.info.hat = hat;
-                    p.tally.hats += 1;
+                let Some(hat) = self.player_mut(body as PlayerId).and_then(|q| q.bare()) else { return };
+                // Contre un chapeau acheté, on laisse le sien.
+                let left = self.don(id, hat);
+                if let Some(q) = self.player_mut(body as PlayerId).filter(|_| left.is_some()) {
+                    q.possess(left);
                 }
                 self.tell(To::One(body as PlayerId), Event::Notice("Votre chapeau ! Rattrapez-le !".into()));
             }
@@ -285,12 +286,15 @@ impl Game {
             let Some(q) = self.prop_mut(prop) else { continue };
             q.last = Some((id, now));
             let (item, body, hat, at) = (q.item, q.body, q.hat, q.at);
-            if item == Item::Goose && hat.is_some() {
-                // Elle lâche le chapeau qu'elle avait pris.
-                q.hat = None;
-                let free = self.player(id).is_some_and(|p| p.info.hat.is_none());
-                if free && let Some(p) = self.player_mut(id) {
-                    p.info.hat = hat;
+            if item == Item::Goose
+                && let Some(hat) = hat
+            {
+                // Elle lâche le chapeau qu'elle avait pris, si quelqu'un a la tête à le porter.
+                if hat.as_item().is_some() || self.player(id).is_some_and(|p| p.own.is_none()) {
+                    if let Some(q) = self.prop_mut(prop) {
+                        q.hat = None;
+                    }
+                    self.don(id, hat);
                 }
                 self.tell(To::All, Event::Honk { at: at.to_array(), item });
             }
@@ -407,19 +411,29 @@ impl Game {
     fn doff(&mut self, id: PlayerId) {
         let Some(p) = self.player_mut(id) else { return };
         let (at, yaw) = (p.at, p.yaw);
-        let Some(item) = p.info.hat.and_then(|h| h.as_item()) else { return };
-        p.bare();
+        let Some(item) = p.cover(None).and_then(|h| h.as_item()) else { return };
         let to = at + vec3(yaw.sin(), 0.0, yaw.cos()) * -0.7 + Vec3::Y * 0.6;
         self.spawn_fleeting(item, to, yaw);
     }
 
-    /// Met un chapeau. Un chapeau chipé se pose par-dessus celui que l'on possède.
-    pub(crate) fn don(&mut self, id: PlayerId, hat: Hat) {
+    /// Met un chapeau. Ce qui se ramasse se pose par-dessus celui que l'on possède ; le reste le remplace, et l'ancien
+    /// est rendu.
+    pub(crate) fn don(&mut self, id: PlayerId, hat: Hat) -> Option<Hat> {
+        if hat.as_item().is_none() {
+            return self.own(id, hat);
+        }
         self.doff(id);
-        let Some(p) = self.player_mut(id) else { return };
-        p.own = p.info.hat.filter(|_| hat.as_item().is_some());
-        p.info.hat = Some(hat);
+        let p = self.player_mut(id)?;
         p.tally.hats += 1;
+        p.cover(Some(hat))
+    }
+
+    /// Gagne ou achète un chapeau : celui-là, on ne l'enlève plus.
+    pub(crate) fn own(&mut self, id: PlayerId, hat: Hat) -> Option<Hat> {
+        self.doff(id);
+        let p = self.player_mut(id)?;
+        p.tally.hats += 1;
+        p.possess(Some(hat))
     }
 
     fn wear(&mut self, id: PlayerId) {

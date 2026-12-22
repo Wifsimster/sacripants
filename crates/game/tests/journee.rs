@@ -607,6 +607,44 @@ fn the_shop_the_gate_and_the_seats() {
     }
 }
 
+/// De quoi s'offrir un chapeau, puis le chapeau.
+fn shop_for(t: &mut Table, id: u8, hat: Hat) {
+    let (k, price) = Hat::SHOP.iter().enumerate().find(|(_, h)| h.0 == hat).map(|(k, h)| (k, h.2)).unwrap();
+    for b in buttons(&island()) {
+        if t.info(id).purse >= price {
+            break;
+        }
+        t.go(id, b - Vec3::Y * 0.5);
+        t.wait(0.3);
+    }
+    let seller = Who::Zephyrin.body();
+    t.go(id, t.g.whereabouts(seller).unwrap() + vec3(0.9, 0.0, 0.0));
+    t.g.act(id, Act::Talk(seller));
+    t.g.act(id, Act::Answer(k as u8));
+    assert_eq!(t.info(id).hat, Some(hat));
+}
+
+#[test]
+fn a_hat_is_never_lost_by_accident() {
+    let mut t = Table::new(2);
+    // Un seau acheté n'est pas un seau chipé : il ne s'enlève pas.
+    shop_for(&mut t, 0, Hat::Bucket);
+    t.g.act(0, Act::Wear);
+    assert_eq!(t.info(0).hat, Some(Hat::Bucket));
+    // Entre deux coquets, les chapeaux s'échangent.
+    shop_for(&mut t, 1, Hat::Straw);
+    t.go(0, vec3(0.0, 0.0, 6.0));
+    t.go(1, vec3(0.8, 0.0, 6.0));
+    t.g.act(0, Act::Snatch(1));
+    assert_eq!((t.info(0).hat, t.info(1).hat), (Some(Hat::Straw), Some(Hat::Bucket)));
+    t.g.act(1, Act::Snatch(0));
+    assert_eq!((t.info(0).hat, t.info(1).hat), (Some(Hat::Bucket), Some(Hat::Straw)));
+    t.g.act(1, Act::Snatch(0));
+    assert_eq!((t.info(0).hat, t.info(1).hat), (None, Some(Hat::Bucket)));
+    t.g.act(1, Act::Wear);
+    assert_eq!(t.info(1).hat, Some(Hat::Straw), "le chapeau acheté attendait dessous");
+}
+
 fn call_the_dragon(players: usize) -> Table {
     let mut t = Table::new(players);
     for k in 0..7 {

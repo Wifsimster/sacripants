@@ -170,7 +170,7 @@ impl Game {
         }
         p.sphinx = 0;
         self.reward(id, 250, "Le Sphinx vaincu");
-        self.don(id, Hat::Crown);
+        self.own(id, Hat::Crown);
         self.tell(To::All, Event::Notice("Le Sphinx s'incline. Il a même une couronne à offrir.".into()));
     }
 
@@ -191,7 +191,7 @@ impl Game {
             return;
         }
         p.info.purse -= price;
-        self.don(id, hat);
+        self.own(id, hat);
         self.say(body, "Mais c'est… SUBLIME ! On ne voit plus que toi. Hélas.");
     }
 

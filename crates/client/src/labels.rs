@@ -26,6 +26,9 @@ struct Bubble {
     entity: Option<Entity>,
 }
 
+/// Bulles à la fois. On n'en lit pas tant, et un hôte trafiqué pourrait en souffler sans fin.
+const MOST: usize = 48;
+
 #[derive(Resource, Default)]
 pub struct Bubbles {
     all: HashMap<From, Bubble>,
@@ -45,6 +48,9 @@ impl Bubbles {
     fn put(&mut self, from: From, text: &str) {
         let now = self.now;
         let lasts = 1.8 + text.chars().count() as f32 * 0.055;
+        if self.all.len() >= MOST && !self.all.contains_key(&from) {
+            return;
+        }
         let entity = self.all.remove(&from).and_then(|b| b.entity);
         // L'ancienne bulle est refaite avec le nouveau texte.
         self.all.insert(from, Bubble { text: text.into(), since: now, until: now + lasts, entity });

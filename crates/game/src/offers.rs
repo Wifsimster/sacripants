@@ -280,7 +280,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
         if free {
             add(use_, d + 0.2, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
         }
-        if p.hat.is_some() && me.hat.is_none() {
+        if p.hat.is_some() {
             add(more, d, format!("Chiper le chapeau de {}", p.name), Act::Snatch(p.id as BodyId), at);
         }
     }

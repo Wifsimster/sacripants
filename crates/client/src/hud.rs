@@ -349,12 +349,9 @@ fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query
         }
     }
     // Pas plus de six messages : les plus anciens cèdent leur place.
-    if let Ok(list) = stack.single()
-        && list.len() > 6
-        && let Some(e) = list.first()
-        && all.contains(*e)
-    {
-        commands.entity(*e).despawn();
+    let Ok(list) = stack.single() else { return };
+    for e in list.iter().take(list.len().saturating_sub(6)).filter(|e| all.contains(*e)) {
+        commands.entity(e).despawn();
     }
 }
 

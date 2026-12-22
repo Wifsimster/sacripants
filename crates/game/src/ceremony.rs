@@ -74,7 +74,7 @@ impl Game {
             self.let_go(*id);
             let (at, yaw) = podium(&self.island, k);
             if let Some(p) = self.player_mut(*id) {
-                (p.question, p.stun, p.info.fx) = (None, 0.0, None);
+                (p.question, p.race, p.stun, p.info.fx) = (None, None, 0.0, None);
             }
             self.tell(To::One(*id), Event::Unask);
             self.teleport(*id, at, yaw);
