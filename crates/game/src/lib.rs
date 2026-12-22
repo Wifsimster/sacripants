@@ -883,7 +883,7 @@ pub fn tidy(name: &str) -> String {
 
 /// Les portes de la course, dans l'ordre ; la dernière est la ligne d'arrivée.
 pub const GATES: [(f32, f32); 9] =
-    [(28.0, 57.0), (52.0, 60.0), (76.0, 68.0), (96.0, 78.0), (76.0, 42.0), (74.0, 9.0), (45.0, -13.0), (34.0, 0.0), (0.0, 11.0)];
+    [(28.0, 57.0), (58.0, 60.0), (76.0, 68.0), (96.0, 78.0), (76.0, 42.0), (74.0, 9.0), (45.0, -13.0), (34.0, 0.0), (0.0, 11.0)];
 /// D'où part la course.
 pub const START: (f32, f32) = (5.0, 50.0);
 /// Où creuser : une croix de cailloux blancs marque la place.

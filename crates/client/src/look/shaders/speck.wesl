@@ -21,6 +21,8 @@ fn vertex(v: Vertex) -> Out {
     var P = v.position + right * q.x + up * q.y;
     if (kind > 4.5 && kind < 5.5) { P = v.position + right * q.x + vec3(0.0, 1.0, 0.0) * q.y; }
     if (kind > 6.5 && kind < 8.5) { P = v.position + vec3(q.x, 0.0, q.y); }
+    // Une bouffée avancée vers l'œil ne se fait pas couper net par le sol.
+    if (kind < 0.5) { P += normalize(view.world_position.xyz - P) * v.uv.x * 0.8; }
     out.uv = v.normal.xy;
     out.col = vec4(lin(v.color.rgb), v.color.a);
     out.pos = P;

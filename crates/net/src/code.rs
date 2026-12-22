@@ -53,7 +53,7 @@ mod tests {
     fn a_code_reads_back_however_it_is_typed() {
         let code = Code::random();
         assert_eq!(Code::parse(code.as_str()), Some(code.clone()));
-        let spaced = format!(" {}-{} ", &code.as_str()[..3].to_lowercase(), &code.as_str()[3..]);
+        let spaced = format!(" {}-{} ", code.as_str()[..3].to_lowercase(), &code.as_str()[3..]);
         assert_eq!(Code::parse(&spaced), Some(code));
         for bad in ["", "ABC", "ABCDEFG", "ABCDÉF", "ABCDE!", "ABCD01"] {
             assert_eq!(Code::parse(bad), None, "{bad}");

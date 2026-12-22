@@ -14,9 +14,10 @@ use crate::eye::Eye;
 use crate::look::library::Library;
 use crate::look::specks::Specks;
 use crate::look::{Hour, Land, Paints};
-use crate::rig::{CLOTH, Figure, HAIR, HAIRS, Looks, SKIN, Stance, TORSOS};
+use crate::party::Party;
+use crate::rig::{CLOTH, Figure, HAIR, HAIRS, Looks, SKIN, Stance, TORSOS, Wears};
 use crate::settings::{MAX_NAME, Settings};
-use crate::stroll::Hero;
+use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
 use crate::ui::{Face, Fonts, GOLD, Motion, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, row};
 
@@ -39,7 +40,7 @@ pub struct Menu {
     /// D'où l'on vient : les réglages s'ouvrent du titre comme de la pause.
     back: Page,
     code: String,
-    note: &'static str,
+    note: String,
     naming: bool,
     /// Le personnage montre qu'il est content de sa tenue, jusqu'à cet instant.
     glad: f32,
@@ -72,11 +73,17 @@ enum Act {
     Fullscreen,
     Invert,
     Mouse(i8),
+    Music(i8),
+    Sounds(i8),
 }
 
 /// Un texte qui suit l'état du jeu.
 #[derive(Component)]
 struct Live(fn(&Menu, &Settings, f32) -> String);
+
+/// Le code de la partie en cours, sur la page de pause.
+#[derive(Component)]
+struct Invite;
 
 /// Une case de code sur le Minitel.
 #[derive(Component)]
@@ -94,7 +101,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>()
             .insert_resource(Settings::load())
             .add_observer(press)
-            .add_systems(Update, (typing, escape, turn_page, live, choices, pose, window, ticks).chain());
+            .add_systems(Update, (typing, escape, follow, turn_page, live, choices, pose, window, pointer, ticks).chain());
     }
 }
 
@@ -110,7 +117,8 @@ fn press(
     acts: Query<&Act>,
     mut menu: ResMut<Menu>,
     mut set: ResMut<Settings>,
-    time: Res<Time>,
+    (mut party, mut hero): (ResMut<Party>, ResMut<Hero>),
+    (time, land): (Res<Time>, Res<Land>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let Ok(act) = acts.get(e.entity) else { return };
@@ -121,15 +129,30 @@ fn press(
     let before = set.looks;
     match *act {
         Act::Go(p) => {
+            if p == Page::Play && menu.page == Page::Title {
+                // On joue chez soi, et la porte reste ouverte aux amis. On garde la place où l'on est déjà.
+                *party = Party::host(&set, &land);
+                hero.reset();
+                hero.settled = true;
+            }
             menu.back = menu.page;
-            (menu.page, menu.note) = (p, "");
+            menu.page = p;
+            menu.note.clear();
         }
-        Act::Back => menu.page = menu.back,
-        Act::Title => (menu.page, menu.back) = (Page::Title, Page::Title),
+        Act::Back => {
+            if menu.page == Page::Join {
+                *party = Party::default();
+            }
+            menu.page = menu.back;
+        }
+        Act::Title => {
+            *party = Party::default();
+            (menu.page, menu.back) = (Page::Title, Page::Title);
+        }
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Dial => dial(&mut menu),
+        Act::Dial => dial(&mut menu, &set, &mut party, &mut hero),
         Act::Name => menu.naming = !menu.naming,
         Act::Skin(k) => set.looks.skin = k,
         Act::HairColor(k) => set.looks.hair_color = k,
@@ -151,6 +174,8 @@ fn press(
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
         Act::Mouse(d) => set.mouse = set.mouse.saturating_add_signed(d).clamp(1, 10),
+        Act::Music(d) => set.music = set.music.saturating_add_signed(d).min(10),
+        Act::Sounds(d) => set.sounds = set.sounds.saturating_add_signed(d).min(10),
     }
     if set.looks != before {
         menu.glad = time.elapsed_secs() + 0.7;
@@ -160,9 +185,51 @@ fn press(
     }
 }
 
-fn dial(menu: &mut Menu) {
-    menu.note =
-        if menu.code.len() < CODE { "Il manque des lettres au code." } else { "Pas de tonalité : la ligne n'est pas encore posée." };
+fn dial(menu: &mut Menu, set: &Settings, party: &mut Party, hero: &mut Hero) {
+    if party.on() {
+        return;
+    }
+    menu.note = match net::Code::parse(&menu.code) {
+        Some(code) => {
+            *party = Party::join(set, code);
+            hero.reset();
+            hero.settled = false;
+            "Numérotation… bip bip krrrrshh.".into()
+        }
+        None if menu.code.len() < CODE => "Il manque des lettres au code.".into(),
+        None => "Ce code n'existe pas : une lettre a dû se tromper.".into(),
+    };
+}
+
+/// La partie commence ou s'arrête : le menu suit.
+fn follow(mut menu: ResMut<Menu>, mut party: ResMut<Party>) {
+    if menu.photo {
+        return;
+    }
+    if menu.page == Page::Join && party.ready() {
+        menu.page = Page::Play;
+        menu.note.clear();
+    }
+    if party.lost.is_some()
+        && let Some(why) = party.lost.take()
+    {
+        // La raison se lit sur le Minitel, d'où l'on peut rappeler.
+        (menu.page, menu.back) = (Page::Join, Page::Title);
+        menu.note = why;
+    }
+}
+
+/// Le curseur sort quand une page demande la souris.
+fn pointer(menu: Res<Menu>, focus: Res<Focus>, mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+    if menu.photo {
+        return;
+    }
+    let Ok(mut c) = cursor.single_mut() else { return };
+    let free = menu.page != Page::Play || focus.pointer;
+    if c.visible != free {
+        c.visible = free;
+        c.grab_mode = if free { CursorGrabMode::None } else { CursorGrabMode::Locked };
+    }
 }
 
 fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut set: ResMut<Settings>) {
@@ -201,7 +268,7 @@ fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut se
         for c in typed.chars() {
             if code && c.is_ascii_alphanumeric() && menu.code.len() < CODE {
                 menu.code.push(c.to_ascii_uppercase());
-                menu.note = "";
+                menu.note.clear();
             } else if !code && !c.is_control() && set.name.chars().count() < MAX_NAME {
                 set.name.push(c);
             }
@@ -209,14 +276,18 @@ fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut se
     }
 }
 
-fn escape(keys: Res<ButtonInput<KeyCode>>, mut menu: ResMut<Menu>, set: Res<Settings>) {
-    if menu.photo || !keys.just_pressed(KeyCode::Escape) {
+pub fn escape(keys: Res<ButtonInput<KeyCode>>, focus: Res<Focus>, mut menu: ResMut<Menu>, mut party: ResMut<Party>, set: Res<Settings>) {
+    // Une page ouverte en jeu se referme d'abord elle-même.
+    if menu.photo || focus.busy || !keys.just_pressed(KeyCode::Escape) {
         return;
     }
     if menu.naming {
         menu.naming = false;
         set.save();
         return;
+    }
+    if menu.page == Page::Join {
+        *party = Party::default();
     }
     menu.page = match menu.page {
         Page::Title => Page::Title,
@@ -237,7 +308,6 @@ fn turn_page(
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
-    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut last: Local<Option<Page>>,
 ) {
     if menu.photo || *last == Some(menu.page) {
@@ -277,25 +347,20 @@ fn turn_page(
                 specks.dust(at.translation + Vec3::Y * 0.5, 12, 2.2);
             }
         }
-        commands.entity(hero.body).insert((Visibility::Inherited, set.looks));
+        commands.entity(hero.body).insert((Visibility::Inherited, Wears(set.looks)));
         eye.glide(1.3);
         (eye.yaw, eye.pitch, eye.far, eye.now) = (tableaux::HOME.yaw, 0.24, 6.2, 6.2);
         eye.target = hero.walker.at + Vec3::Y * 1.35;
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
-    if let Ok(mut c) = cursor.single_mut() {
-        let play = menu.page == Page::Play;
-        c.visible = !play;
-        c.grab_mode = if play { CursorGrabMode::Locked } else { CursorGrabMode::None };
-    }
     draw(&mut commands, &fonts, menu.page);
 }
 
 /// Le double du joueur porte sa tenue, et réagit quand il en change.
-fn pose(time: Res<Time>, menu: Res<Menu>, set: Res<Settings>, mut you: Query<(&mut Looks, &mut Figure), With<You>>) {
-    for (mut looks, mut f) in &mut you {
-        if *looks != set.looks {
-            *looks = set.looks;
+fn pose(time: Res<Time>, menu: Res<Menu>, set: Res<Settings>, mut you: Query<(&mut Wears, &mut Figure), With<You>>) {
+    for (mut wears, mut f) in &mut you {
+        if wears.0 != set.looks {
+            wears.0 = set.looks;
             f.squash = -0.35;
         }
         let t = time.elapsed_secs();
@@ -349,8 +414,10 @@ fn live(
     time: Res<Time<Real>>,
     menu: Res<Menu>,
     set: Res<Settings>,
+    party: Res<Party>,
     mut texts: Query<(&Live, &mut Text)>,
     mut cells: Query<(&Cell, &mut Text), Without<Live>>,
+    mut invites: Query<&mut Text, (With<Invite>, Without<Live>, Without<Cell>)>,
 ) {
     let t = time.elapsed_secs();
     let put = |text: &mut Mut<Text>, now: String| {
@@ -360,6 +427,9 @@ fn live(
     };
     for (l, mut text) in &mut texts {
         put(&mut text, l.0(&menu, &set, t));
+    }
+    for mut text in &mut invites {
+        put(&mut text, if party.code.is_empty() { "…".into() } else { party.code.clone() });
     }
     for (c, mut text) in &mut cells {
         let caret = c.0 == menu.code.len() && t.fract() < 0.55;
@@ -477,6 +547,31 @@ fn hints(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(&str, &str)]) {
     );
 }
 
+/// Toutes les touches, d'un coup d'œil.
+fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
+    let list = [
+        ("ZQSD", "courir, deux fois Z pour filer"),
+        ("Espace", "sauter, se débattre"),
+        ("Maj", "marcher sur la pointe des pieds"),
+        ("E", "prendre, parler, se servir"),
+        ("F", "l'autre idée : manger, coiffer…"),
+        ("Clic", "cogner, ou lancer ce qu'on porte"),
+        ("Clic droit", "boule de neige"),
+        ("1 à 6", "gestes"),
+        ("Tab", "carnet"),
+        ("C", "carte"),
+    ];
+    let node = Node { position_type: PositionType::Absolute, right: px(70), top: px(210), padding: UiRect::all(px(30)), ..column(11.0) };
+    p.spawn((plank(node, PAPER, 30.0), Motion::new(1, vec2(1100.0, 0.0), 0.8), UiTransform::IDENTITY)).with_children(|p| {
+        for (k, what) in list {
+            p.spawn(row(16.0)).with_children(|p| {
+                p.spawn(Node { width: px(148), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|p| key(p, f, k));
+                p.spawn(f.text(what, 26.0, PLUM));
+            });
+        }
+    });
+}
+
 fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
@@ -547,6 +642,8 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                 p.spawn(sheet(690.0)).with_children(|p| {
                     p.spawn(f.label("Réglages", 54.0, RED));
                     toggle(p, &mut m, "Plein écran", |_, s, _| yes(s.fullscreen), Act::Fullscreen);
+                    m.stepper(p, "Musique", |_, s, _| s.music.to_string(), Act::Music);
+                    m.stepper(p, "Bruitages", |_, s, _| s.sounds.to_string(), Act::Sounds);
                     m.stepper(p, "Vitesse de la souris", |_, s, _| s.mouse.to_string(), Act::Mouse);
                     toggle(p, &mut m, "Regard inversé", |_, s, _| yes(s.invert), Act::Invert);
                     p.spawn(Node { height: px(8), ..default() });
@@ -566,6 +663,25 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                 m.line(p, "Reprendre", Act::Go(Page::Play));
                 m.line(p, "Réglages", Act::Go(Page::Settings));
                 m.line(p, "Rentrer au titre", Act::Title);
+                p.spawn((
+                    plank(
+                        Node {
+                            padding: UiRect::axes(px(26), px(12)),
+                            align_self: AlignSelf::FlexStart,
+                            margin: UiRect::top(px(14)),
+                            ..row(18.0)
+                        },
+                        PAPER,
+                        26.0,
+                    ),
+                    Motion::new(5, vec2(-900.0, 0.0), 0.8),
+                    UiTransform::IDENTITY,
+                ))
+                .with_children(|p| {
+                    p.spawn(f.text("Code pour tes amis", 26.0, PLUM));
+                    p.spawn((f.big("", 44.0, RED), Invite));
+                });
+                keyboard(p, f);
             });
         }
         Page::Play => {}
@@ -647,7 +763,7 @@ fn minitel(p: &mut ChildSpawnerCommands, m: &mut Maker) {
             p.spawn(Node { height: px(40), ..default() }).with_children(|p| {
                 p.spawn((
                     f.text("", 28.0, 0xffd24a),
-                    Live(|m, _, _| if m.note.is_empty() { "Six lettres ou chiffres, puis Envoi.".into() } else { m.note.into() }),
+                    Live(|m, _, _| if m.note.is_empty() { "Six lettres ou chiffres, puis Envoi.".into() } else { m.note.clone() }),
                 ));
             });
         });
@@ -655,7 +771,7 @@ fn minitel(p: &mut ChildSpawnerCommands, m: &mut Maker) {
             |p| {
                 let node = || Node { padding: UiRect::axes(px(34), px(9)), ..default() };
                 m.plate(p, node(), Face(GOLD, 0xffdc6e), 0.0, Act::Dial, "Envoi", 34.0, PLUM);
-                m.plate(p, node(), Face(PAPER, GOLD), 0.0, Act::Back, "Sommaire", 34.0, PLUM);
+                m.plate(p, node(), Face(PAPER, GOLD), 0.0, Act::Title, "Sommaire", 34.0, PLUM);
             },
         );
     });

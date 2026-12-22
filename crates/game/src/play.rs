@@ -22,8 +22,8 @@ use crate::wonders::Simon;
 use crate::{Pose, *};
 
 /// L'heure du matin au début de la journée, celle du soir à la fin.
-const MORNING: f32 = 0.06;
-const EVENING: f32 = 0.70;
+pub const MORNING: f32 = 0.06;
+pub const EVENING: f32 = 0.70;
 /// Durée de la remise des prix.
 pub const CEREMONY: f32 = 48.0;
 
@@ -635,11 +635,17 @@ impl Game {
                     self.island.ground(p.at.x, p.at.z),
                 )
             };
+            let tick = self.tick;
             let Some(p) = self.player_mut(id) else { continue };
             let body = p.body;
             let mut done = vec![];
-            if snow && p.info.snow < 5 && p.pace > 0.05 && !p.airborne() {
-                p.info.snow = 5;
+            if snow && p.info.snow < 5 && !p.airborne() {
+                // On fait provision en marchant ; sur place, une boule à la fois.
+                if p.pace > 0.05 {
+                    p.info.snow = 5;
+                } else if tick % 20 == 0 {
+                    p.info.snow += 1;
+                }
             }
             if p.info.fx.is_some() && now > p.fx_until {
                 p.info.fx = None;

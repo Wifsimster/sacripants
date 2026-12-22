@@ -12,7 +12,7 @@ use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Land, Paints};
 use crate::menu::Page;
-use crate::rig::{self, Figure, Looks, Stance};
+use crate::rig::{self, Figure, Looks, Stance, Wears};
 use crate::stroll::Hero;
 
 /// Un personnage figé en pleine action.
@@ -467,7 +467,7 @@ pub fn stage(commands: &mut Commands, library: &Library, paints: &Paints, t: &Ta
         (f.stance, f.pace, f.stride, f.gaze) = (a.stance, a.pace, a.stride, a.gaze);
         (f.hat, f.hold, f.talking, f.scarf, f.cape) = (a.hat, a.hold, a.talking, a.scarf, a.cape);
         let at = Transform::from_translation(a.at).with_rotation(yaw(a.yaw) * a.tilt);
-        let mut e = commands.spawn((Staged, a.looks, f, at, Visibility::default()));
+        let mut e = commands.spawn((Staged, Wears(a.looks), f, at, Visibility::default()));
         if a.you {
             e.insert(You);
         }

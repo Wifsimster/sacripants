@@ -1,10 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cast;
+mod decor;
+mod effects;
 mod eye;
+mod gala;
+mod hud;
+mod labels;
 mod look;
 mod menu;
+mod pages;
+mod party;
 mod rig;
 mod scenery;
+mod script;
 mod settings;
 mod shots;
 mod stroll;
@@ -48,11 +57,17 @@ fn main() {
         rig::RigPlugin,
         eye::EyePlugin,
         scenery::SceneryPlugin,
+        party::PartyPlugin,
         stroll::StrollPlugin,
+        cast::CastPlugin,
+        decor::DecorPlugin,
+        effects::EffectsPlugin,
+        labels::LabelsPlugin,
         tableaux::ScenePlugin,
         ui::UiPlugin,
         menu::MenuPlugin,
     ));
+    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin));
     if photo {
         app.insert_resource(menu::Menu::photo());
     }
@@ -61,6 +76,9 @@ fn main() {
     }
     if let Some(list) = shots {
         app.add_plugins(shots::ShotsPlugin(list));
+    }
+    if let Some(script) = script::asked() {
+        app.add_plugins(script);
     }
     if let Some(only) = teaser {
         app.add_plugins(tableaux::TeaserPlugin(only));

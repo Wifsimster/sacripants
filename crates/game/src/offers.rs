@@ -218,7 +218,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Star(k) => (fix.stars & (1 << k) == 0 && !fix.dragon).then(|| "Ramasser la boule à étoiles".into()),
             Place::Pipe(_) => Some("Descendre dans le tuyau".into()),
             Place::Rope => Some("Grimper à la corde".into()),
-            Place::Hoard => Some("Ouvrir le coffre".into()),
+            Place::Hoard => Some("Fouiller le coffre".into()),
             Place::Ruins => {
                 Some(if me.secrets & (1 << secret::ZODIAC) == 0 { "Lire l'inscription du temple" } else { "Réveiller les disques" }.into())
             }

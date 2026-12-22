@@ -6776,7 +6776,9 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_embedded_assets",
+ "game",
  "half",
+ "net",
  "serde",
  "serde_json",
  "world",

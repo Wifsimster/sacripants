@@ -1,0 +1,292 @@
+//! Mode de vérification : rejoue une suite de gestes dans le vrai jeu, et prend des photos en chemin.
+//! `sacripants --script "joue; attend 3; va 5.5,-63; regarde 180,20,6; tape E; tiens W 1.5; photo balancoire"`
+//!
+//! Les touches passent par les mêmes ressources que le clavier : tout le reste du jeu ignore qu'il s'agit d'un test.
+
+use std::collections::VecDeque;
+
+use bevy::input::ButtonState;
+use bevy::input::InputSystems;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::mouse::MouseButtonInput;
+use bevy::prelude::*;
+use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use bevy::ui::UiGlobalTransform;
+use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
+use game::Act;
+use world::island::CAVE;
+use world::signs::HOME;
+
+use crate::eye::Eye;
+use crate::look::Land;
+use crate::pages::Press;
+use crate::party::Party;
+use crate::stroll::Hero;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Wait(f32),
+    /// Appuie pendant tant de secondes.
+    Hold(KeyCode, f32),
+    Click(MouseButton, f32),
+    /// Met le curseur sur une touche du cadran : `signe1` à `signe7` dans l'ordre de l'adresse, `dome` ou `effacer`.
+    Point(String),
+    /// Se pose devant le villageois, la bête ou l'objet le plus proche de ce nom, et le regarde.
+    Meet(String),
+    /// Lance la journée, de tant de minutes.
+    Day(u8),
+    /// Pose le personnage là ; la hauteur est celle du sol, sauf si on la donne.
+    Go(Vec2, Option<f32>),
+    /// Lacet et tangage de la caméra en degrés, et distance.
+    Look(f32, f32, f32),
+    Photo(String),
+    /// Attend que la partie soit prête.
+    Ready,
+    /// Écrit le code de la partie dans ce fichier, ou l'y lit et le tape sur le Minitel.
+    Tell(String),
+    Type(String),
+}
+
+fn code(name: &str) -> Option<KeyCode> {
+    use KeyCode::*;
+    Some(match name {
+        "W" => KeyW,
+        "A" => KeyA,
+        "S" => KeyS,
+        "D" => KeyD,
+        "E" => KeyE,
+        "F" => KeyF,
+        "C" => KeyC,
+        "L" => KeyL,
+        "B" => KeyB,
+        "Q" => KeyQ,
+        "1" => Digit1,
+        "2" => Digit2,
+        "3" => Digit3,
+        "4" => Digit4,
+        "5" => Digit5,
+        "6" => Digit6,
+        "Espace" => Space,
+        "Maj" => ShiftLeft,
+        "Tab" => Tab,
+        "Entree" => Enter,
+        "Echap" => Escape,
+        "Haut" => ArrowUp,
+        "Bas" => ArrowDown,
+        "Gauche" => ArrowLeft,
+        "Droite" => ArrowRight,
+        _ => return None,
+    })
+}
+
+fn parse(text: &str) -> Result<VecDeque<Step>, String> {
+    let numbers = |s: &str| -> Vec<f32> { s.split(',').filter_map(|v| v.trim().parse().ok()).collect() };
+    let one = |s: &str| {
+        let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
+        let (first, long) = rest.split_once(' ').unwrap_or((rest, ""));
+        Some(match what {
+            "attend" => Step::Wait(rest.parse().ok()?),
+            "tape" => Step::Hold(code(rest)?, 0.07),
+            "tiens" => Step::Hold(code(first)?, long.parse().ok()?),
+            "clic" => Step::Click(MouseButton::Left, long.parse().or(first.parse()).unwrap_or(0.07)),
+            "clicdroit" => Step::Click(MouseButton::Right, long.parse().or(first.parse()).unwrap_or(0.07)),
+            "va" => match numbers(rest)[..] {
+                [x, z] => Step::Go(vec2(x, z), None),
+                [x, z, y] => Step::Go(vec2(x, z), Some(y)),
+                _ => return None,
+            },
+            "regarde" => match numbers(rest)[..] {
+                [yaw, pitch, far] => Step::Look(yaw, pitch, far),
+                _ => return None,
+            },
+            "vise" => Step::Point(rest.into()),
+            "rejoins" => Step::Meet(rest.into()),
+            "journee" => Step::Day(rest.parse().ok()?),
+            "photo" => Step::Photo(rest.into()),
+            "pret" => Step::Ready,
+            "dit-le-code" => Step::Tell(rest.into()),
+            "tape-le-code" => Step::Type(rest.into()),
+            _ => return None,
+        })
+    };
+    text.split(';').map(str::trim).filter(|s| !s.is_empty()).map(|s| one(s).ok_or_else(|| format!("geste inconnu : « {s} »"))).collect()
+}
+
+pub fn asked() -> Option<ScriptPlugin> {
+    let args: Vec<String> = std::env::args().collect();
+    let list = args.get(args.iter().position(|a| a == "--script")? + 1)?;
+    match parse(list) {
+        Ok(steps) => Some(ScriptPlugin(steps)),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
+}
+
+pub struct ScriptPlugin(VecDeque<Step>);
+
+#[derive(Resource)]
+struct Script {
+    left: VecDeque<Step>,
+    /// Secondes passées sur le geste en cours.
+    spent: f32,
+    begun: bool,
+}
+
+impl Plugin for ScriptPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false }).add_systems(PreUpdate, play.after(InputSystems));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut script: ResMut<Script>,
+    (mut keys, mut mouse, mut typed, mut pointer): (
+        ResMut<ButtonInput<KeyCode>>,
+        ResMut<ButtonInput<MouseButton>>,
+        MessageWriter<KeyboardInput>,
+        MessageWriter<WindowEvent>,
+    ),
+    (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
+    (land, party): (Res<Land>, Res<Party>),
+    window: Query<(Entity, &Window), With<PrimaryWindow>>,
+    buttons: Query<(&Press, &UiGlobalTransform)>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let dt = time.delta_secs();
+    let script = &mut *script;
+    let Ok((screen, scale)) = window.single().map(|(e, w)| (e, w.scale_factor())) else { return };
+    let begun = std::mem::replace(&mut script.begun, true);
+    script.spent += dt;
+    let Some(step) = script.left.front().cloned() else {
+        // Laisse aux dernières photos le temps de s'écrire.
+        if script.spent > 1.5 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    let over = match step {
+        Step::Wait(s) => script.spent >= s,
+        Step::Ready => party.ready() || script.spent > 40.0,
+        Step::Hold(k, s) => {
+            keys.press(k);
+            let over = script.spent >= s;
+            if over {
+                keys.release(k);
+            }
+            over
+        }
+        Step::Click(b, s) => {
+            mouse.press(b);
+            let over = script.spent >= s;
+            if over {
+                mouse.release(b);
+            }
+            for state in [(!begun).then_some(ButtonState::Pressed), over.then_some(ButtonState::Released)].into_iter().flatten() {
+                pointer.write(WindowEvent::MouseButtonInput(MouseButtonInput { button: b, state, window: screen }));
+            }
+            over
+        }
+        Step::Point(what) => {
+            let nth = what.strip_prefix("signe").and_then(|n| n.parse::<usize>().ok());
+            let sign = nth.and_then(|n| Some(*party.state.as_ref()?.fixtures.address.get(n - 1).unwrap_or(&HOME)));
+            let button = buttons.iter().find(|(p, _)| match p {
+                Press::Sign(k) => Some(*k) == sign,
+                Press::Dome => what == "dome",
+                Press::Rub => what == "effacer",
+            });
+            if let Some((_, place)) = button.filter(|_| !begun) {
+                let position = place.translation / scale;
+                pointer.write(WindowEvent::CursorMoved(CursorMoved { window: screen, position, delta: None }));
+            }
+            script.spent > 0.15
+        }
+        Step::Meet(name) => {
+            if let Some(state) = &party.state {
+                let folk = state.folk.iter().map(|f| (format!("{:?}", f.who), f.who.body()));
+                let props = state.props.iter().filter(|p| state.holder(p.id).is_none()).map(|p| (format!("{:?}", p.item), p.id));
+                let kids = state.players.iter().filter(|p| p.id != party.me).map(|p| (p.name.clone(), p.id as game::BodyId));
+                let all = folk.chain(props).chain(kids).filter(|(n, _)| *n == name).filter_map(|(_, id)| Some(party.at(id)?.at));
+                let near = all.min_by(|a, b| a.distance(hero.walker.at).total_cmp(&b.distance(hero.walker.at)));
+                if let Some(to) = near {
+                    let away = (vec3(hero.walker.at.x - to.x, 0.0, hero.walker.at.z - to.z)).normalize_or(Vec3::Z);
+                    hero.walker.at = to + away * 1.1 + Vec3::Y * 0.1;
+                    (hero.walker.vel, hero.walker.yaw) = (Vec3::ZERO, (-away.x).atan2(-away.z));
+                    eye.yaw = away.x.atan2(away.z);
+                } else {
+                    warn!("personne ne s'appelle {name} ici");
+                }
+            }
+            true
+        }
+        Step::Day(minutes) => {
+            party.act(Act::Start(minutes));
+            true
+        }
+        Step::Go(at, y) => {
+            let ground = land.0.ground(at.x, at.y).max(land.0.water(at.x, at.y).map_or(-99.0, |w| w - 0.8));
+            let y = y.unwrap_or(ground);
+            hero.walker.at = vec3(at.x, y.max(CAVE.y - 3.0) + 0.05, at.y);
+            hero.walker.vel = Vec3::ZERO;
+            true
+        }
+        Step::Look(yaw, pitch, far) => {
+            (eye.yaw, eye.pitch, eye.far) = (yaw.to_radians(), pitch.to_radians(), far);
+            true
+        }
+        Step::Photo(name) => {
+            if !begun {
+                std::fs::create_dir_all("captures").ok();
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{name}.png")));
+            }
+            script.spent > 0.25
+        }
+        Step::Tell(file) => {
+            let ready = matches!(party.status, Some(net::Status::Open { .. })) && !party.code.is_empty();
+            if ready && let Err(e) = std::fs::write(&file, &party.code) {
+                error!("code non écrit : {e}");
+            }
+            ready || script.spent > 40.0
+        }
+        Step::Type(file) => {
+            let code = std::fs::read_to_string(&file).unwrap_or_default();
+            if code.len() >= 6 {
+                let window = screen;
+                for c in code.trim().chars() {
+                    typed.write(KeyboardInput {
+                        key_code: KeyCode::F24,
+                        logical_key: Key::Character(c.to_string().into()),
+                        state: ButtonState::Pressed,
+                        text: Some(c.to_string().into()),
+                        repeat: false,
+                        window,
+                    });
+                }
+            }
+            code.len() >= 6 || script.spent > 40.0
+        }
+    };
+    if over {
+        script.left.pop_front();
+        (script.spent, script.begun) = (0.0, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_read_well() {
+        let s = parse("pret; attend 2; tiens W 1.5; tape E; clic 0.4; va 5.5,-63; regarde 180,20,6; photo parc").unwrap();
+        assert_eq!(s.len(), 8);
+        assert_eq!(s[2], Step::Hold(KeyCode::KeyW, 1.5));
+        assert_eq!(s[4], Step::Click(MouseButton::Left, 0.4));
+        assert_eq!(s[5], Step::Go(vec2(5.5, -63.0), None));
+        assert!(parse("danse").unwrap_err().contains("danse"));
+    }
+}

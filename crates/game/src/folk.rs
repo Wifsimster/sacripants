@@ -80,7 +80,8 @@ const SHEETS: [Sheet; 16] = [
             (0.27, ("estrade", 0.0, 0.6, 0.0), Stance::Point),
             (0.43, ("marche", 0.0, 2.5, 2.0), Stance::Stand),
             (0.55, ("mairie", 1.5, 3.0, 0.3), Stance::Stand),
-            (0.64, ("estrade", 0.0, 0.6, 0.0), Stance::Stand),
+            // À côté du podium, pas devant.
+            (0.64, ("estrade", 4.0, 0.6, -0.25), Stance::Stand),
         ],
         idle: &[
             "Honoré Boncourage, votre maire. Vous pouvez applaudir.",
@@ -425,6 +426,8 @@ pub struct Folk {
     chat: f32,
     throw_at: f32,
     line: usize,
+    /// La poursuite déjà annoncée à tout le monde.
+    told: Option<PlayerId>,
 }
 
 impl Folk {
@@ -470,6 +473,9 @@ impl Game {
     pub(crate) fn settle_folk(&mut self) {
         for f in std::mem::take(&mut self.folk) {
             self.scene.world.remove_body(f.body);
+            if let Some(player) = f.told {
+                self.tell(To::All, Event::Chased { player, by: f.who, on: false });
+            }
         }
         for who in Who::ALL.iter().copied() {
             let (at, yaw, pose) = self.post(who, 0.06);
@@ -499,6 +505,7 @@ impl Game {
                 chat,
                 throw_at: 0.0,
                 line: who as usize,
+                told: None,
             });
         }
     }
@@ -572,7 +579,7 @@ impl Game {
         let Some(p) = self.player(id).filter(|p| now > p.grace) else { return };
         let at = p.at;
         let sees: Vec<bool> = self.folk.iter().map(|f| self.sees(f, p, false)).collect();
-        let (mut lines, mut started) = (vec![], vec![]);
+        let (mut lines, mut started) = (vec![], 0);
         for (f, sees) in self.folk.iter_mut().zip(sees) {
             let mine = owner == Some(f.who);
             if !(sees || mine && sure) || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() {
@@ -580,7 +587,7 @@ impl Game {
             }
             if (mine || f.who == Who::Gaston && owner.is_some()) && !f.who.child() {
                 if f.chasing() != Some(id) {
-                    started.push(f.who);
+                    started += 1;
                     f.mood = Mood::Chase { who: id, since: now, seen: now, last: at };
                     (f.replan, f.hush) = (0.0, now + 4.0);
                     let s = f.who.sheet().angry;
@@ -600,10 +607,23 @@ impl Game {
             self.say(who.body(), line);
         }
         if let Some(p) = self.player_mut(id) {
-            p.tally.chased += started.len() as u32;
+            p.tally.chased += started;
         }
-        for by in started {
-            self.tell(To::All, Event::Chased { player: id, by, on: true });
+    }
+
+    /// Annonce les poursuites qui commencent et celles qui s'arrêtent, quelle qu'en soit la raison.
+    fn announce(&mut self) {
+        let mut news = vec![];
+        for f in &mut self.folk {
+            let now = f.chasing();
+            if now != f.told {
+                news.extend(f.told.map(|player| Event::Chased { player, by: f.who, on: false }));
+                news.extend(now.map(|player| Event::Chased { player, by: f.who, on: true }));
+                f.told = now;
+            }
+        }
+        for e in news {
+            self.tell(To::All, e);
         }
     }
 
@@ -654,7 +674,6 @@ impl Game {
                 Deed::Say(text) => self.say(who.body(), text),
                 Deed::Catch(id) => self.caught(k, id),
                 Deed::Lose(id, hidden) => {
-                    self.tell(To::All, Event::Chased { player: id, by: who, on: false });
                     self.say(who.body(), if hidden { "Mais… où est passé ce petit monstre ?" } else { "Pfff… pfff… On se reverra !" });
                     if hidden {
                         let at = self.player(id).map_or(Vec3::ZERO, |p| p.at);
@@ -673,6 +692,7 @@ impl Game {
                 Deed::Twins(id) => self.wink(id, secret::TWINS),
             }
         }
+        self.announce();
         self.bump_folk();
     }
 
@@ -720,15 +740,17 @@ impl Game {
                         f.mood = Mood::Chase { who, since, seen, last };
                         let away = p.info.by.is_some() || p.at.y < world::island::DEEP;
                         let hidden = p.hidden && now - seen > 1.8;
-                        if d < 1.35 && now > p.grace && !away && !p.hidden {
+                        // La surprise laisse le temps de détaler, ou de recommencer.
+                        let startled = now - since < 1.1;
+                        if d < 1.35 && now > p.grace && !away && !p.hidden && !startled {
                             does(Deed::Catch(who));
                             f.mood = Mood::Look { at: p.at, until: now + 2.2 };
                         } else if hidden || now - seen > 6.0 || now - since > 38.0 || d > 34.0 || now < p.grace {
                             does(Deed::Lose(who, hidden));
                             f.mood = Mood::Look { at: last, until: now + 2.0 };
                         }
-                        goal = flat(last);
-                        face = facing(flat(here), goal);
+                        face = facing(flat(here), flat(last));
+                        goal = flat(if startled { here } else { last });
                     }
                 }
             }
@@ -765,7 +787,7 @@ impl Game {
                         f.line += 1;
                         f.chat = now + 5.5;
                     }
-                } else if now > f.chat {
+                } else if now > f.chat && !matches!(self.stage, Stage::Ceremony(_)) {
                     // Une phrase en l'air quand un enfant passe.
                     f.chat = now + 22.0 + self.dice.next() * 26.0;
                     if !f.moving && self.players.iter().any(|p| p.info.online && p.at.distance(here) < 9.0) {
@@ -874,7 +896,6 @@ impl Game {
             }
         }
         self.tell(To::All, Event::Caught { player: id, by: who });
-        self.tell(To::All, Event::Chased { player: id, by: who, on: false });
         if who == Who::Groseille {
             // Il sort d'où, ce marteau ?
             self.say(who.body(), "Et VOILÀ pour les gourmands !");
@@ -982,6 +1003,9 @@ impl Game {
         }
         self.ouch(k);
         self.alarm(by, Some(who), true);
+        if let Mood::Chase { since, .. } = &mut self.folk[k].mood {
+            *since = now;
+        }
     }
 
     /// Chipe un chapeau directement sur la tête.

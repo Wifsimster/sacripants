@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
+pub use game::{Looks, Stance};
 
 use crate::look::Paints;
 use crate::look::library::{Library, WHITE, piece};
@@ -15,65 +15,9 @@ pub const CLOTH: [u32; 10] = [0xe4572e, 0x4f86c6, 0x76b041, 0xe8a93a, 0xa56cc1, 
 pub const HAIRS: u8 = 8;
 pub const TORSOS: u8 = 3;
 
-/// À quoi quelqu'un ressemble. Des numéros : c'est aussi ce qui passe sur le réseau.
-#[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Looks {
-    pub skin: u8,
-    pub hair: u8,
-    pub hair_color: u8,
-    pub cloth: u8,
-    pub torso: u8,
-    pub beard: bool,
-    pub child: bool,
-}
-
-impl Default for Looks {
-    fn default() -> Self {
-        Self { skin: 0, hair: 3, hair_color: 0, cloth: 0, torso: 0, beard: false, child: true }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Stance {
-    #[default]
-    Stand,
-    Walk,
-    Sneak,
-    Air,
-    Fall,
-    Climb,
-    Swim,
-    /// Accroché sous une poule.
-    Glide,
-    Sit,
-    Lie,
-    Fish,
-    Wave,
-    Cheer,
-    Dance,
-    Laugh,
-    Point,
-    /// Les quatre fers en l'air.
-    Dizzy,
-    Swing,
-    Ring,
-    Ride,
-    Whistle,
-    /// Le poing en avant.
-    Punch,
-    /// Le bras armé derrière la tête.
-    Throw,
-    /// Soulevé par quelqu'un d'autre.
-    Held,
-    /// Les bras en arrière.
-    Ninja,
-    /// Les mains rassemblées, une lueur entre les paumes.
-    Charge,
-    /// Assis sur la balançoire, la luge ou le toboggan.
-    Seat,
-    /// Debout, à souffler dans une corne.
-    Blow,
-}
+/// La tête et la tenue de quelqu'un.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub struct Wears(pub Looks);
 
 /// Quelqu'un, tel qu'il faut le montrer à cet instant.
 #[derive(Component)]
@@ -197,7 +141,7 @@ struct Worn {
 }
 
 /// Où se pose un chapeau, dans le repère de la tête.
-fn hat_fit(name: &str) -> Transform {
+pub fn hat_fit(name: &str) -> Transform {
     let on = |y: f32, z: f32, s: f32| Transform::from_xyz(0.0, y, z).with_scale(Vec3::splat(s));
     match name {
         "topHat" => on(0.45, -0.01, 0.72).with_rotation(Quat::from_rotation_z(-0.1)),
@@ -207,6 +151,7 @@ fn hat_fit(name: &str) -> Transform {
         "bucket" => on(0.5, 0.0, 0.95).with_rotation(Quat::from_rotation_x(PI)),
         "pumpkin" => on(0.36, 0.0, 0.66),
         "pie" => on(0.44, 0.0, 0.8).with_rotation(Quat::from_rotation_z(0.15)),
+        "crate" => on(0.42, 0.0, 0.5),
         "chicken0" | "chicken1" | "chicken2" => on(0.4, 0.0, 1.3),
         _ => Transform::from_scale(vec3(1.1, 1.06, 1.1)),
     }
@@ -223,6 +168,9 @@ fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
         "hammer" => (true, at(0.0, 0.1, 0.35, 0.62).with_rotation(Quat::from_rotation_x(1.35))),
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
         n if n.starts_with("tool:") => (true, Transform::from_rotation(Quat::from_rotation_x(PI / 2.0 - 0.5))),
+        "gnome" | "idol" | "heartCrate" => (false, at(0.0, 0.0, 0.32, 0.9)),
+        "chestBase" => (false, at(0.0, 0.0, 0.5, 0.75)),
+        "tomato" | "apple" | "fish" | "oldBoot" => (true, at(0.0, -0.05, 0.05, 1.0)),
         "sheep" => (false, at(0.0, 0.02, 0.33, 2.7).with_rotation(Quat::from_rotation_y(PI / 2.0))),
         "chicken0" | "chicken1" | "chicken2" => (false, at(0.0, 0.0, 0.26, 2.6)),
         "crate" | "keg" | "cheese" | "pumpkin" => (false, at(0.0, 0.1, 0.45, 0.9)),
@@ -247,10 +195,10 @@ fn dress(
     mut commands: Commands,
     library: Res<Library>,
     paints: Res<Paints>,
-    changed: Query<(Entity, &Looks, Option<&Children>), Changed<Looks>>,
+    changed: Query<(Entity, &Wears, Option<&Children>), Changed<Wears>>,
     parts: Query<&Part>,
 ) {
-    for (who, l, children) in &changed {
+    for (who, Wears(l), children) in &changed {
         for c in children.into_iter().flatten() {
             if parts.contains(*c) {
                 commands.entity(*c).despawn();
@@ -289,10 +237,10 @@ fn accessorize(
     mut commands: Commands,
     library: Res<Library>,
     paints: Res<Paints>,
-    mut all: Query<(Entity, &Figure, &Looks, &mut Worn, &Children)>,
+    mut all: Query<(Entity, &Figure, &Wears, &mut Worn, &Children)>,
     parts: Query<&Part>,
 ) {
-    for (who, f, l, mut worn, children) in &mut all {
+    for (who, f, Wears(l), mut worn, children) in &mut all {
         let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape };
         if *worn == now {
             continue;
@@ -549,7 +497,7 @@ fn aim(f: &Figure, t: f32) -> Joints {
     j
 }
 
-fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mut parts: Query<(&Part, &mut Transform, &mut Visibility)>) {
+fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mut parts: Query<(&Part, &mut Transform, &mut Visibility)>) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let turned = |x: f32| Quat::from_rotation_x(x);
     for (mut f, children, looks) in &mut all {
@@ -572,7 +520,7 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mu
         };
         let leg = |side: f32, up: f32| pelvis * Transform::from_xyz(0.066 * side, 0.0, 0.0).with_rotation(turned(-up));
         let right = arm(1.0, j.arms[0], j.outs[0]);
-        let big = if looks.child { 1.16 } else { 1.0 } * f.big_head;
+        let big = if looks.0.child { 1.16 } else { 1.0 } * f.big_head;
         let head = trunk
             * Transform::from_xyz(0.0, NECK, 0.006)
                 .with_rotation(Quat::from_rotation_y(j.look) * turned(j.nod - j.lean * 0.6))
@@ -603,7 +551,14 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mu
                 Part::Cape => {
                     trunk * Transform::from_xyz(0.0, 0.02, -0.03).with_rotation(turned(0.35 * f.pace + 0.1 * (t * 9.0).sin() * f.pace))
                 }
+                Part::Hold if f.stance == Stance::Glide => {
+                    trunk * Transform::from_xyz(0.0, 0.62, 0.02).with_scale(Vec3::splat(2.9 / f.size))
+                }
                 Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size) {
+                    // Bras levé, on brandit la chose à l'endroit.
+                    (true, fit) if f.stance == Stance::Cheer => {
+                        right * Transform::from_translation(HAND).with_rotation(turned(j.arms[0] - 1.2)) * fit
+                    }
                     (true, fit) => right * Transform::from_translation(HAND) * fit,
                     (false, fit) => trunk * fit,
                 },

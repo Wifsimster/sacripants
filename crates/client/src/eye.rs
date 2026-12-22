@@ -15,6 +15,8 @@ use crate::look::{Sun, sky};
 pub struct Eye {
     pub yaw: f32,
     pub pitch: f32,
+    /// Prend de la hauteur quand un mur la serre de trop près.
+    pub lift: f32,
     pub far: f32,
     pub target: Vec3,
     /// Distance réelle, raccourcie par les murs.
@@ -36,6 +38,7 @@ impl Default for Eye {
         Self {
             yaw: std::f32::consts::PI,
             pitch: 0.28,
+            lift: 0.0,
             far: 6.2,
             target: Vec3::Y * 5.0,
             now: 6.2,
@@ -59,7 +62,15 @@ impl Eye {
     }
     /// De la cible vers l'œil.
     pub fn back(&self) -> Vec3 {
-        vec3(self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), self.yaw.cos() * self.pitch.cos())
+        self.tilted(self.pitch + self.lift)
+    }
+    /// Pareil, à une autre hauteur.
+    pub fn tilted(&self, pitch: f32) -> Vec3 {
+        vec3(self.yaw.sin() * pitch.cos(), pitch.sin(), self.yaw.cos() * pitch.cos())
+    }
+    /// Là où l'on vise.
+    pub fn look(&self) -> Vec3 {
+        -self.tilted(self.pitch)
     }
 }
 

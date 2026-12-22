@@ -81,6 +81,10 @@ impl Motion {
     pub fn new(order: usize, from: Vec2, tilt: f32) -> Self {
         Self { delay: order as f32 * 0.055, age: 0.0, from, tilt: tilt.to_radians(), lit: 0.0, slide: 0.0 }
     }
+    /// Déjà en place : rien n'entre en scène.
+    pub fn settled(tilt: f32) -> Self {
+        Self { age: 9.0, ..Self::new(0, Vec2::ZERO, tilt) }
+    }
     pub fn slide(mut self, by: f32) -> Self {
         self.slide = by;
         self

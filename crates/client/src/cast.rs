@@ -1,0 +1,355 @@
+//! Tous les autres : copains, villageois, bêtes et objets, à la place que l'hôte leur donne.
+
+use std::collections::{HashMap, HashSet};
+use std::f32::consts::PI;
+
+use bevy::camera::visibility::VisibilityRange;
+use bevy::prelude::*;
+use game::{BodyId, Fx, Hat, Item, PlayerId, PlayerInfo, Seat, Stage, State};
+use world::Island;
+use world::phys::RUN;
+use world::rapier::prelude::{ColliderHandle, Pose as Place};
+
+use crate::effects::Dazed;
+use crate::eye::Eye;
+use crate::labels::Bubbles;
+use crate::look::library::{Library, WHITE, piece};
+use crate::look::specks::{Sort, Speck, Specks};
+use crate::look::{Land, Paints};
+use crate::party::{Party, folk};
+use crate::rig::{Figure, Stance, Wears, hat_fit};
+use crate::stroll::{Hero, Solid, Toys, swing_angle};
+
+/// Un corps de l'instantané, et son double dans la scène.
+#[derive(Component)]
+pub struct Body {
+    pub id: BodyId,
+    /// Ce qu'est cet objet, et ce qu'il a sur la tête : quand cela change, on le refait.
+    form: Option<(Item, Option<Hat>)>,
+}
+
+/// Ce qui accompagne un joueur : sa luge, ou le bonhomme de neige qu'il est devenu.
+#[derive(Component)]
+struct Extra(PlayerId, &'static str);
+
+#[derive(Resource, Default)]
+struct Crowd {
+    turn: u32,
+    all: HashMap<BodyId, Entity>,
+    extras: HashMap<(PlayerId, &'static str), Entity>,
+    /// Les gros objets arrêtent celui qu'on dirige, et se laissent escalader.
+    walls: HashMap<BodyId, (ColliderHandle, Vec3)>,
+}
+
+/// Où est affiché chaque corps, une fois tout calculé. Pour les étiquettes et les bulles.
+#[derive(Resource, Default)]
+pub struct Shown(pub HashMap<BodyId, Vec3>);
+
+pub struct CastPlugin;
+
+impl Plugin for CastPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Crowd>()
+            .init_resource::<Shown>()
+            .add_systems(PostUpdate, (muster, show, walls).chain().before(TransformSystems::Propagate));
+    }
+}
+
+fn see(d: f32) -> VisibilityRange {
+    VisibilityRange::abrupt(0.0, d)
+}
+
+/// Fait entrer et sortir du monde.
+fn muster(
+    mut commands: Commands,
+    (party, library, paints): (Res<Party>, Res<Library>, Res<Paints>),
+    (mut crowd, mut shown, mut solid, hero): (ResMut<Crowd>, ResMut<Shown>, ResMut<Solid>, Res<Hero>),
+    mut bodies: Query<(&mut Body, Option<&mut Wears>)>,
+) {
+    let crowd = &mut *crowd;
+    let Some(state) = party.state.as_ref() else {
+        if !crowd.all.is_empty() || !crowd.extras.is_empty() {
+            for e in crowd.all.drain().map(|b| b.1).chain(crowd.extras.drain().map(|b| b.1)) {
+                commands.entity(e).despawn();
+            }
+            for (h, _) in crowd.walls.drain().map(|w| w.1) {
+                solid.0.world.remove_collider(h);
+            }
+            shown.0.clear();
+        }
+        crowd.turn = 0;
+        return;
+    };
+    if crowd.turn == party.turn {
+        return;
+    }
+    crowd.turn = party.turn;
+    let held: HashSet<BodyId> = state.players.iter().filter_map(|p| p.hold).collect();
+    crowd.all.retain(|id, e| {
+        let same = state.prop(*id).is_none_or(|p| bodies.get(*e).is_ok_and(|b| b.0.form == Some((p.item, p.hat))));
+        if !same {
+            commands.entity(*e).despawn();
+        }
+        same
+    });
+    let mut here: HashSet<BodyId> = HashSet::new();
+    let hidden = (Transform::from_xyz(0.0, -500.0, 0.0), Visibility::Hidden);
+    let mut enter = |id: BodyId, form: Option<(Item, Option<Hat>)>, commands: &mut Commands| {
+        here.insert(id);
+        crowd.all.entry(id).or_insert_with(|| {
+            let mut e = commands.spawn((Body { id, form }, hidden));
+            match form {
+                Some((item, hat)) => {
+                    let (model, scale) = item.look();
+                    e.insert((piece(&library, &paints, model, tint(item), WHITE), hidden.0.with_scale(Vec3::splat(scale)), see(190.0)));
+                    if let Some(hat) = hat {
+                        e.with_children(|c| {
+                            c.spawn((piece(&library, &paints, hat.model(), WHITE, WHITE), crest(item, hat, scale)));
+                        });
+                    }
+                }
+                None => {
+                    e.insert(Figure::new(true, (id as f32 * 0.37).fract()));
+                }
+            }
+            e.id()
+        });
+    };
+    for p in state.players.iter().filter(|p| p.online && p.id != party.me) {
+        enter(p.id as BodyId, None, &mut commands);
+    }
+    for f in &state.folk {
+        enter(f.who.body(), None, &mut commands);
+    }
+    for p in state.props.iter().filter(|p| !held.contains(&p.id)) {
+        enter(p.id, Some((p.item, p.hat)), &mut commands);
+    }
+    crowd.all.retain(|id, e| {
+        let stays = here.contains(id);
+        if !stays {
+            commands.entity(*e).despawn();
+            shown.0.remove(id);
+        }
+        stays
+    });
+    // Les tenues.
+    for p in &state.players {
+        let e = if p.id == party.me { Some(hero.body) } else { crowd.all.get(&(p.id as BodyId)).copied() };
+        if let Some(e) = e {
+            wear(&mut commands, &mut bodies, e, p.looks);
+        }
+    }
+    for f in &state.folk {
+        if let Some(e) = crowd.all.get(&f.who.body()) {
+            wear(&mut commands, &mut bodies, *e, f.who.sheet().looks);
+        }
+    }
+    // Luges et bonshommes de neige.
+    let want: HashSet<(PlayerId, &'static str)> = state
+        .players
+        .iter()
+        .filter(|p| p.online)
+        .flat_map(|p| [(p.seat == Some(Seat::Sled)).then_some((p.id, "sled")), (p.fx == Some(Fx::Snowman)).then_some((p.id, "snowman"))])
+        .flatten()
+        .collect();
+    crowd.extras.retain(|k, e| {
+        let stays = want.contains(k);
+        if !stays {
+            commands.entity(*e).despawn();
+        }
+        stays
+    });
+    for k in want {
+        crowd.extras.entry(k).or_insert_with(|| {
+            commands.spawn((Extra(k.0, k.1), piece(&library, &paints, k.1, WHITE, WHITE), Transform::from_xyz(0.0, -500.0, 0.0))).id()
+        });
+    }
+}
+
+fn wear(commands: &mut Commands, bodies: &mut Query<(&mut Body, Option<&mut Wears>)>, e: Entity, looks: game::Looks) {
+    match bodies.get_mut(e) {
+        Ok((_, Some(mut w))) => {
+            w.set_if_neq(Wears(looks));
+        }
+        _ => {
+            commands.entity(e).insert(Wears(looks));
+        }
+    }
+}
+
+/// Les modèles à teinter ; les autres ignorent la teinte.
+fn tint(item: Item) -> u32 {
+    if item == Item::Ball { 0xfff4dc } else { WHITE }
+}
+
+/// Où se pose le chapeau d'un mouton ou d'un nain, dans le repère du modèle.
+fn crest(item: Item, hat: Hat, scale: f32) -> Transform {
+    let (skull, size) = if item == Item::Sheep { (vec3(0.0, 0.17, 0.15), 1.05) } else { (vec3(0.0, 0.62, 0.0), 0.95) };
+    Transform::from_translation(skull).with_scale(Vec3::splat(size / scale)) * hat_fit(hat.model())
+}
+
+/// Chapeau, objet, taille : ce que tout le monde voit d'un joueur.
+fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Vec3, toys: &Toys, dt: f32) {
+    f.hat = p.hat.map(Hat::model);
+    let held = p.hold.and_then(|h| state.prop(h)).map(|p| p.item.look().0);
+    let best = matches!(&state.stage, Stage::Ceremony(c) if c.ranking.first().is_some_and(|r| r.0 == p.id));
+    f.hold = held.or((f.stance == Stance::Fish).then_some("tool:rod")).or(best.then_some("trophy"));
+    f.cape = p.fx == Some(Fx::Fast);
+    f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
+    let size = if p.fx == Some(Fx::Giant) { 3.2 } else { 1.25 };
+    f.size += (size - f.size) * (1.0 - (-5.0 * dt).exp());
+    f.big_head = if toys.big_heads { 1.9 } else { 1.0 };
+}
+
+fn show(
+    time: Res<Time>,
+    (party, land, hero, eye): (Res<Party>, Res<Land>, Res<Hero>, Res<Eye>),
+    (toys, bubbles, dazed): (Res<Toys>, Res<Bubbles>, Res<Dazed>),
+    (mut shown, mut specks): (ResMut<Shown>, ResMut<Specks>),
+    mut bodies: Query<(&Body, &mut Transform, &mut Visibility, Option<&mut Figure>), Without<Extra>>,
+    mut mine: Query<(&Transform, &mut Figure, &mut Visibility), (Without<Body>, Without<Extra>)>,
+    mut extras: Query<(&Extra, &mut Transform), Without<Body>>,
+) {
+    let Some(state) = party.state.as_ref() else { return };
+    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
+    let island = &*land.0;
+    let me = party.me as BodyId;
+    // Celui qu'on dirige est ici et maintenant ; les autres, un dixième de seconde plus tôt.
+    let place = |id: BodyId| {
+        if id == me { Some((hero.walker.at, hero.walker.yaw)) } else { party.at(id).map(|p| (p.at, p.yaw())) }
+    };
+    for (b, mut at, mut seen, figure) in &mut bodies {
+        let Some(p) = party.at(b.id) else { continue };
+        let mut show = true;
+        if let Some(mut f) = figure {
+            (at.translation, at.rotation) = (p.at, Quat::from_rotation_y(p.yaw()));
+            f.stance = p.stance;
+            f.talking = bubbles.talks(b.id);
+            if let Some(info) = state.player(b.id as PlayerId).filter(|_| b.id < game::FOLK) {
+                if let Some((q, yaw)) = info.by.and_then(|c| place(c as BodyId)) {
+                    (at.translation, at.rotation) = (q + Vec3::Y * 1.45, Quat::from_rotation_y(yaw + PI / 2.0));
+                }
+                if let Some(Seat::Swing(k)) = info.seat {
+                    at.rotation *= Quat::from_rotation_x(-swing_angle(island, k, p.at));
+                }
+                if info.ride.is_some() {
+                    at.translation.y += 0.62;
+                }
+                attire(&mut f, info, state, island, p.at, &toys, dt);
+                show = info.fx != Some(Fx::Snowman);
+                if p.stance == Stance::Charge {
+                    glow(&mut specks, at.translation, p.yaw(), t);
+                }
+            } else if let Some(k) = folk(b.id) {
+                let sheet = k.sheet();
+                f.size = if sheet.looks.child { 1.25 } else { 1.7 };
+                let info = state.folk.iter().find(|f| f.who == k);
+                f.hat = info.and_then(|i| i.hat).map(Hat::model);
+                f.hold = (p.stance == Stance::Fish).then_some("tool:rod");
+                f.sad = info.is_some_and(|i| i.angry);
+                f.scarf = sheet.looks.child && island.snow_at(p.at.x, p.at.z) > 0.35;
+                f.big_head = if toys.big_heads { 1.7 } else { 1.0 };
+                // Les grands marchent de trois quarts : ils regardent un peu autour d'eux.
+                f.gaze.x = if p.pace > 0.1 { 0.0 } else { f.gaze.x };
+            }
+            f.walk(p.pace * RUN, dt);
+        } else if let Some(prop) = state.prop(b.id) {
+            let (item, scale) = (prop.item, at.scale.x);
+            let mut to = p.at;
+            let rider = state.players.iter().find(|q| q.ride == Some(b.id));
+            let mut turn = p.turn;
+            if let Some((q, yaw)) = rider.and_then(|q| place(q.id as BodyId)) {
+                (to, turn) = (q + Vec3::Y * item.foot(), Quat::from_rotation_y(yaw));
+            }
+            if item.alive() {
+                // De petits bonds, d'autant plus vifs que la bête se presse.
+                let k = t * (7.0 + 5.0 * p.pace) + b.id as f32;
+                to.y += k.sin().abs() * (0.09 * p.pace).min(0.14);
+                turn *= Quat::from_rotation_z(k.sin() * 0.09 * p.pace.min(1.2));
+            }
+            at.translation = to - turn * Vec3::Y * item.sink();
+            at.rotation = turn;
+            at.scale = Vec3::splat(scale);
+        }
+        shown.0.insert(b.id, at.translation);
+        seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    if let Ok((at, mut f, mut seen)) = mine.get_mut(hero.body)
+        && let Some(info) = party.me()
+    {
+        attire(&mut f, info, state, island, hero.walker.at, &toys, dt);
+        shown.0.insert(me, at.translation);
+        // De trop près, on ne verrait que sa propre nuque.
+        let gone = info.fx == Some(Fx::Snowman) || (eye.fixed.is_none() && eye.now < 1.25);
+        seen.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Inherited });
+    }
+    for (e, mut at) in &mut extras {
+        let id = e.0 as BodyId;
+        let Some((p, yaw)) = place(id) else { continue };
+        *at = Transform::from_translation(p).with_rotation(Quat::from_rotation_y(yaw));
+        if e.1 == "sled" {
+            let n = island.normal(p.x, p.z);
+            at.rotation = Quat::from_rotation_arc(Vec3::Y, n) * at.rotation;
+            at.translation.y -= 0.3;
+        } else {
+            at.scale = Vec3::splat(0.85) * (1.0 + 0.03 * (t * 17.0).sin());
+        }
+    }
+    // Trente-six chandelles.
+    for (id, until) in &dazed.0 {
+        if t < *until
+            && let Some(at) = shown.0.get(id)
+        {
+            for k in 0..4 {
+                let a = t * 5.0 + k as f32 * PI / 2.0;
+                let mut s = Speck::new(Sort::Star, *at + vec3(a.sin() * 0.45, 0.75, a.cos() * 0.45), 0.13, 1.0, 0xffd84a);
+                s.angle = a;
+                specks.hold(s, k as f32 * 0.2);
+            }
+        }
+    }
+}
+
+fn glow(specks: &mut Specks, at: Vec3, yaw: f32, t: f32) {
+    let palms = at + Quat::from_rotation_y(yaw) * vec3(-0.35, 0.75, 0.2);
+    let mut halo = Speck::new(Sort::Halo, palms, 0.6 + (t * 40.0).sin() * 0.04, 1.0, 0x6fd0ff);
+    halo.alpha = 0.7;
+    specks.hold(halo, 0.0);
+}
+
+/// Les gros objets sont solides aussi pour celui qu'on dirige.
+fn walls(party: Res<Party>, mut crowd: ResMut<Crowd>, mut solid: ResMut<Solid>) {
+    let Some(state) = party.state.as_ref() else { return };
+    let crowd = &mut *crowd;
+    let world = &mut solid.0.world;
+    let mut moved = false;
+    let big = |i: Item| matches!(i, Item::Crate | Item::Keg | Item::HeartCube | Item::Treasure | Item::Cow | Item::Cheese);
+    crowd.walls.retain(|id, (h, _)| {
+        let stays = crowd.all.contains_key(id);
+        if !stays {
+            world.remove_collider(*h);
+            moved = true;
+        }
+        stays
+    });
+    for p in state.props.iter().filter(|p| big(p.item) && crowd.all.contains_key(&p.id)) {
+        let Some(to) = party.at(p.id) else { continue };
+        let pose = Place::from_parts(to.at, to.turn);
+        match crowd.walls.get_mut(&p.id) {
+            Some((_, was)) if was.distance_squared(to.at) < 1e-4 => {}
+            Some((h, was)) => {
+                world.colliders[*h].set_position(pose);
+                (*was, moved) = (to.at, true);
+            }
+            None => {
+                let h = world.insert_collider(p.item.collider().position(pose), None);
+                crowd.walls.insert(p.id, (h, to.at));
+                moved = true;
+            }
+        }
+    }
+    if moved {
+        // Range les nouvelles places dans l'arbre de recherche.
+        world.step();
+    }
+}

@@ -1,97 +1,485 @@
-//! Se promener : le clavier et la souris mènent l'enfant, la caméra le suit.
+//! Le personnage que l'on dirige : le clavier et la souris le mènent, la caméra le suit, et l'hôte est tenu au courant.
+
+use std::f32::consts::{PI, TAU};
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
+use game::{Act, BodyId, Event, FOLK, Fx, Item, Motion, Ring, STEP, Seat, Shot, Stage, secret, secrets};
 use world::island::DEEP;
+use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
-use world::{Did, Intent, Scene, Walker};
+use world::{Did, Intent, Island, Scene, Walker};
 
 use crate::eye::Eye;
-use crate::look::Land;
-use crate::look::specks::Specks;
+use crate::look::specks::{Sort, Speck, Specks};
+use crate::look::{Hour, Land, sky};
 use crate::menu::playing;
-use crate::rig::{Figure, Looks, Stance};
+use crate::party::{Heard, Party};
+use crate::rig::{Figure, Looks, Stance, Wears};
 use crate::settings::Settings;
 
 /// Le monde solide.
 #[derive(Resource)]
 pub struct Solid(pub Scene);
 
+/// Une page est ouverte : le clavier n'est plus au personnage. `pointer` : la souris non plus.
+#[derive(Resource, Default, PartialEq)]
+pub struct Focus {
+    pub busy: bool,
+    pub pointer: bool,
+    /// Une question attend sa réponse : les chiffres lui reviennent.
+    pub asked: bool,
+}
+
+/// Où l'on en est sur une balançoire, un toboggan, une luge ou un tourniquet.
+#[derive(Clone, Copy, Default)]
+struct Rail {
+    /// Mètres parcourus, ou angle.
+    s: f32,
+    v: f32,
+    /// Écart à la piste de luge, puis hauteur et élan d'un petit saut.
+    side: f32,
+    hop: f32,
+    hop_v: f32,
+}
+
 /// Celui ou celle qu'on dirige.
 #[derive(Resource)]
 pub struct Hero {
     pub walker: Walker,
     pub body: Entity,
+    /// Cloué au sol pour encore tant de secondes.
+    pub stun: f32,
+    /// Un geste, jusqu'à cet instant ou jusqu'au prochain pas.
+    does: Option<(Stance, f32)>,
+    pub seat: Option<Seat>,
+    rail: Rail,
+    /// On s'est levé, l'hôte ne le sait pas encore.
+    leaving: bool,
+    /// La ligne est à l'eau ; vrai quand ça mord.
+    pub fishing: Option<bool>,
+    /// Élan du lancer, de 0 à 1, tant que le bouton est tenu.
+    pub power: Option<f32>,
+    /// Charge de la boule d'énergie, de 0 à 1.
+    pub glow: f32,
+    /// Prochain coup de poing ou prochaine boule possible.
+    ready: f32,
+    ninja: bool,
+    /// Dernier appui sur la touche avant.
+    tap: f32,
+    /// Vient de passer l'anneau : il faut s'en écarter avant d'y retourner.
+    crossed: bool,
+    sent: f32,
+    /// On était déjà là avant l'ouverture de la partie : la première place donnée par l'hôte ne compte pas.
+    pub settled: bool,
+    /// Les touches d'un vieux code secret déjà tapées.
+    konami: usize,
+    /// Temps passé à fixer la lune.
+    moon: f32,
+}
+
+impl Hero {
+    pub fn does(&mut self, stance: Stance, until: f32) {
+        self.does = Some((stance, until));
+    }
+    /// Comme neuf, pour une nouvelle partie.
+    pub fn reset(&mut self) {
+        (self.stun, self.does, self.seat, self.leaving, self.fishing) = (0.0, None, None, false, None);
+        (self.power, self.glow, self.ninja, self.crossed) = (None, 0.0, false, false);
+    }
+}
+
+/// Le tourniquet, et les têtes que grossit un vieux code secret.
+#[derive(Resource, Default)]
+pub struct Toys {
+    pub spin: f32,
+    pub angle: f32,
+    pub big_heads: bool,
 }
 
 pub struct StrollPlugin;
 
 impl Plugin for StrollPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, arrive).add_systems(Update, steer.run_if(playing));
+        app.init_resource::<Focus>()
+            .init_resource::<Toys>()
+            .add_systems(Startup, arrive)
+            .add_systems(Update, (listen, look_around, steer, hands).chain().run_if(playing));
     }
 }
 
 fn arrive(mut commands: Commands, land: Res<Land>) {
     let island = &land.0;
     let at = vec3(3.0, island.ground(3.0, 9.0), 9.0);
-    let body = commands.spawn((Looks::default(), Figure::new(true, 0.3), Transform::from_translation(at), Visibility::default())).id();
+    let body =
+        commands.spawn((Wears(Looks::default()), Figure::new(true, 0.3), Transform::from_translation(at), Visibility::default())).id();
     commands.insert_resource(Solid(Scene::new(island)));
-    commands.insert_resource(Hero { walker: Walker::new(at, 0.0), body });
+    commands.insert_resource(Hero {
+        walker: Walker::new(at, 0.0),
+        body,
+        stun: 0.0,
+        does: None,
+        seat: None,
+        rail: Rail::default(),
+        leaving: false,
+        fishing: None,
+        power: None,
+        glow: 0.0,
+        ready: 0.0,
+        ninja: false,
+        tap: -1.0,
+        crossed: false,
+        sent: 0.0,
+        settled: false,
+        konami: 0,
+        moon: 0.0,
+    });
 }
 
-fn steer(
-    time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
+// ------------------------------------------------------------ l'aire de jeux
+
+/// Longueur des chaînes de la balançoire.
+const ROPE: f32 = 2.52;
+
+/// D'où pend la balançoire numéro tant, et vers où elle va.
+pub fn hook(island: &Island, k: u8) -> (Vec3, f32) {
+    let s = island.spot("balancoire");
+    (s.local(if k == 0 { -1.1 } else { 1.1 }, 3.2, 0.0), s.yaw)
+}
+
+/// L'angle que fait la balançoire quand son passager est là.
+pub fn swing_angle(island: &Island, k: u8, at: Vec3) -> f32 {
+    let (hook, yaw) = hook(island, k);
+    let l = Quat::from_rotation_y(-yaw) * (at - hook);
+    l.z.atan2(-l.y)
+}
+
+/// À `s` mètres du départ : où, et vers où. `None` au bout.
+fn along(rail: &[Vec3], mut s: f32) -> Option<(Vec3, Vec3)> {
+    for w in rail.windows(2) {
+        let d = w[0].distance(w[1]);
+        if s < d {
+            return Some((w[0].lerp(w[1], s / d), (w[1] - w[0]) / d));
+        }
+        s -= d;
+    }
+    None
+}
+
+impl Hero {
+    /// Un pas d'installation. Rend l'élan quand on la quitte.
+    fn sit(&mut self, seat: Seat, island: &Island, toys: &Toys, keys: Vec2, jump: bool, dt: f32) -> Option<Vec3> {
+        let r = &mut self.rail;
+        let flat = |yaw: f32| vec3(yaw.sin(), 0.0, yaw.cos());
+        let (at, yaw, vel, out) = match seat {
+            Seat::Swing(k) => {
+                // Un pendule, que l'on pousse en rythme.
+                r.v += (-12.0 / ROPE * r.s.sin() + keys.y * 0.72 - r.v * 0.05) * dt;
+                r.s += r.v * dt;
+                if r.s.abs() > 1.45 {
+                    (r.s, r.v) = (r.s.clamp(-1.45, 1.45), 0.0);
+                }
+                let (hook, yaw) = hook(island, k);
+                let at = hook + Quat::from_rotation_y(yaw) * vec3(0.0, -r.s.cos() * ROPE, r.s.sin() * ROPE);
+                let speed = r.v * ROPE;
+                let out = flat(yaw) * speed * 1.6 + Vec3::Y * (5.0 + speed.abs() * 0.6);
+                (at, yaw, flat(yaw) * speed, jump.then_some(out))
+            }
+            Seat::Slide => {
+                r.s += r.v * dt;
+                match along(&island.chute, r.s) {
+                    Some((at, dir)) => {
+                        r.v = (r.v + (-dir.y * 13.0 - r.v * 0.12) * dt).max(2.4);
+                        (at, dir.x.atan2(dir.z), dir * r.v, None)
+                    }
+                    None => {
+                        let dir = flat(self.walker.yaw);
+                        (self.walker.at, self.walker.yaw, self.walker.vel, Some(dir * r.v + Vec3::Y * 4.0))
+                    }
+                }
+            }
+            Seat::Sled => {
+                r.s += r.v * dt;
+                match along(&island.run, r.s) {
+                    Some((at, dir)) => {
+                        r.v = (r.v + (-dir.y * 24.0 - r.v * 0.1) * dt).clamp(6.0, 22.0);
+                        r.side = (r.side + keys.x * 5.0 * dt).clamp(-1.7, 1.7);
+                        r.hop_v -= 20.0 * dt;
+                        r.hop = (r.hop + r.hop_v * dt).max(0.0);
+                        if r.hop <= 0.0 {
+                            r.hop_v = if jump { 5.5 } else { 0.0 };
+                        }
+                        let at = at + vec3(-dir.z, 0.0, dir.x).normalize() * r.side;
+                        let at = at.with_y(island.ground(at.x, at.z).max(-0.3) + 0.3 + r.hop);
+                        (at, dir.x.atan2(dir.z) - keys.x * 0.35, dir * r.v, None)
+                    }
+                    None => {
+                        let dir = flat(self.walker.yaw);
+                        (self.walker.at, self.walker.yaw, self.walker.vel, Some(dir * r.v + Vec3::Y * 5.0))
+                    }
+                }
+            }
+            Seat::Roundabout => {
+                let a = toys.angle + r.s;
+                let speed = toys.spin * 1.35;
+                let run = vec3(a.cos(), 0.0, -a.sin());
+                let at = island.spot("tourniquet").at + vec3(a.sin() * 1.3, 0.4, a.cos() * 1.3);
+                (at, a + PI, run * speed, jump.then_some(run * speed * 1.7 + flat(a) * 2.0 + Vec3::Y * 7.0))
+            }
+        };
+        let w = &mut self.walker;
+        (w.at, w.yaw, w.vel, w.grounded, w.swimming, w.air) = (at, yaw, vel, true, false, 0.0);
+        out
+    }
+}
+
+// ------------------------------------------------------------ ce que l'hôte nous fait
+
+fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, mut hero: ResMut<Hero>, mut eye: ResMut<Eye>) {
+    let now = time.elapsed_secs();
+    let me = party.me;
+    for Heard(e) in heard.read() {
+        match e {
+            Event::Teleport { player, at, yaw } if *player == me => {
+                if std::mem::take(&mut hero.settled) {
+                    continue;
+                }
+                hero.walker = Walker::new(Vec3::from(*at), *yaw);
+                (hero.seat, hero.crossed, hero.does) = (None, true, None);
+                if eye.target.distance(hero.walker.at) > 12.0 {
+                    eye.yaw = yaw + PI;
+                }
+            }
+            Event::Launch { player, vel, loose } if *player == me => {
+                hero.walker.launch(Vec3::from(*vel), *loose);
+                (hero.seat, hero.does) = (None, None);
+                eye.shake = eye.shake.max((Vec3::from(*vel).length() / 24.0).min(1.0));
+            }
+            Event::Stun { player, seconds } if *player == me => hero.stun = *seconds,
+            Event::Fishing(on) => hero.fishing = on.then_some(false),
+            Event::Bite if hero.fishing.is_some() => hero.fishing = Some(true),
+            Event::Emote { player, emote } if *player == me => {
+                let long = matches!(emote.stance(), Stance::Sit | Stance::Dance);
+                hero.does(emote.stance(), if long { f32::INFINITY } else { now + 2.1 });
+            }
+            _ => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------ le regard
+
+fn look_around(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
-    land: Res<Land>,
-    solid: Res<Solid>,
+    focus: Res<Focus>,
     set: Res<Settings>,
-    mut hero: ResMut<Hero>,
     mut eye: ResMut<Eye>,
-    mut specks: ResMut<Specks>,
+) {
+    if focus.pointer || cursor.single().is_ok_and(|c| c.visible) {
+        return;
+    }
+    let quick = set.mouse as f32 / 5.0;
+    eye.yaw -= motion.delta.x * 0.0032 * quick;
+    eye.pitch = (eye.pitch + motion.delta.y * 0.0028 * quick * if set.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.35);
+    eye.far = (eye.far - scroll.delta.y * 0.6).clamp(2.6, 12.0);
+}
+
+const KONAMI: [KeyCode; 10] = [
+    KeyCode::ArrowUp,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::KeyB,
+    // La touche A d'un clavier français est à la place du Q américain.
+    KeyCode::KeyQ,
+];
+
+// ------------------------------------------------------------ les pieds
+
+fn steer(
+    (time, keys): (Res<Time>, Res<ButtonInput<KeyCode>>),
+    (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
+    (mut hero, mut eye, mut specks, mut toys): (ResMut<Hero>, ResMut<Eye>, ResMut<Specks>, ResMut<Toys>),
+    mut hour: ResMut<Hour>,
     mut bodies: Query<(&mut Transform, &mut Figure)>,
 ) {
-    let dt = time.delta_secs().min(0.1);
-    if cursor.single().is_ok_and(|c| !c.visible) {
-        let quick = set.mouse as f32 / 5.0;
-        eye.yaw -= motion.delta.x * 0.0032 * quick;
-        eye.pitch = (eye.pitch + motion.delta.y * 0.0028 * quick * if set.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.35);
-        eye.far = (eye.far - scroll.delta.y * 0.6).clamp(2.6, 12.0);
-    }
+    let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
+    let hero = &mut *hero;
+    let me = party.me().cloned();
+    let ceremony = matches!(party.stage(), Some(Stage::Ceremony(_)));
+
     // Les touches par leur place : ZQSD sur un clavier français, WASD ailleurs.
     let axis = |a: [KeyCode; 2], b: [KeyCode; 2]| keys.any_pressed(a) as i32 as f32 - keys.any_pressed(b) as i32 as f32;
-    let go = axis([KeyCode::KeyW, KeyCode::ArrowUp], [KeyCode::KeyS, KeyCode::ArrowDown]);
-    let side = axis([KeyCode::KeyD, KeyCode::ArrowRight], [KeyCode::KeyA, KeyCode::ArrowLeft]);
-    let ahead = eye.ahead();
-    let dir = (ahead * go + vec2(-ahead.y, ahead.x) * side).normalize_or_zero();
-    let intent = Intent {
-        dir,
-        run: !keys.pressed(KeyCode::ShiftLeft),
-        jump: keys.just_pressed(KeyCode::Space),
-        held: keys.pressed(KeyCode::Space),
-        glide: false,
-        speed: 1.0,
-    };
+    let mut held = vec2(
+        axis([KeyCode::KeyD, KeyCode::ArrowRight], [KeyCode::KeyA, KeyCode::ArrowLeft]),
+        axis([KeyCode::KeyW, KeyCode::ArrowUp], [KeyCode::KeyS, KeyCode::ArrowDown]),
+    );
+    let mut jump = keys.just_pressed(KeyCode::Space);
+    if focus.busy || ceremony {
+        (held, jump) = (Vec2::ZERO, false);
+    }
+    if let Some(k) = keys.get_just_pressed().next() {
+        hero.konami = if *k == KONAMI[hero.konami] { hero.konami + 1 } else { (*k == KONAMI[0]) as usize };
+        if hero.konami == KONAMI.len() {
+            (hero.konami, toys.big_heads) = (0, !toys.big_heads);
+            party.act(Act::Found(secret::KONAMI as u8));
+        }
+    }
+    // Deux coups brefs vers l'avant : les bras en arrière, et on file.
+    if keys.any_just_pressed([KeyCode::KeyW, KeyCode::ArrowUp]) {
+        hero.ninja = now - hero.tap < 0.28;
+        hero.tap = now;
+    }
+    hero.ninja &= held.y > 0.0;
+    hero.stun = (hero.stun - dt).max(0.0);
+
+    let item = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.hold?)).map(|p| p.item);
+    let carrying = me.as_ref().is_some_and(|m| m.carry.is_some());
+    let riding = me.as_ref().is_some_and(|m| m.ride.is_some());
+    let fx = me.as_ref().and_then(|m| m.fx);
+    let by = me.as_ref().and_then(|m| m.by);
+    let hen = matches!(item, Some(Item::Hen | Item::GoldHen));
+    let frozen = fx == Some(Fx::Snowman);
+
+    // S'installer et se relever : l'hôte décide du début, on décide de la fin.
+    match (me.as_ref().and_then(|m| m.seat), hero.seat) {
+        (Some(s), None) if !hero.leaving => {
+            hero.seat = Some(s);
+            hero.rail = Rail { v: if matches!(s, Seat::Swing(_)) { 0.7 } else { 3.0 }, ..default() };
+            if s == Seat::Roundabout {
+                let from = hero.walker.at - land.0.spot("tourniquet").at;
+                hero.rail.s = from.x.atan2(from.z) - toys.angle;
+            }
+            hero.does = None;
+        }
+        (None, _) => {
+            hero.leaving = false;
+            if hero.seat.take().is_some() {
+                hero.walker.launch(vec3(hero.walker.yaw.sin(), 3.0, hero.walker.yaw.cos()), 0.0);
+            }
+        }
+        _ => {}
+    }
+    let turning = party.state.as_ref().is_some_and(|s| s.players.iter().any(|p| p.seat == Some(Seat::Roundabout)));
+    toys.spin += (if turning { 3.4 } else { 0.0 } - toys.spin) * (1.0 - (-0.7 * dt).exp());
+    toys.angle = (toys.angle + toys.spin * dt) % TAU;
+
     let mut did = vec![];
-    hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
+    let mut stance = Stance::Walk;
+    if let Some(Stage::Ceremony(c)) = party.stage() {
+        // Chacun à sa place, jusqu'au bout. Les trois premiers ne cachent pas leur joie.
+        hero.walker.vel = Vec3::ZERO;
+        stance = if c.ranking.iter().take(3).any(|r| r.0 == party.me) { Stance::Cheer } else { Stance::Stand };
+    } else if let Some(by) = by {
+        if let Some(q) = party.at(by as BodyId) {
+            (hero.walker.at, hero.walker.yaw) = (q.at + Vec3::Y * 1.45, q.yaw() + PI / 2.0);
+            (hero.walker.vel, hero.walker.grounded, hero.walker.air) = (Vec3::ZERO, true, 0.0);
+        }
+        if jump {
+            party.act(Act::Wiggle);
+        }
+        stance = Stance::Held;
+    } else if let Some(seat) = hero.seat.filter(|_| hero.stun <= 0.0 && !frozen) {
+        stance = Stance::Seat;
+        if let Some(out) = hero.sit(seat, &land.0, &toys, held, jump, dt) {
+            hero.walker.launch(out, 0.25);
+            (hero.seat, hero.leaving) = (None, true);
+            party.act(Act::Sit(None));
+            did.push(Did::Jump);
+        }
+        if seat == Seat::Sled && hero.rail.hop <= 0.0 {
+            spray(&mut specks, hero.walker.at, hero.walker.vel, dt);
+        }
+    } else {
+        if hero.fishing.is_some() && (held != Vec2::ZERO || jump) {
+            hero.fishing = None;
+            party.act(Act::Stop);
+        }
+        let ahead = eye.ahead();
+        let mut dir = (ahead * held.y + vec2(-ahead.y, ahead.x) * held.x).normalize_or_zero();
+        if hero.stun > 0.0 || frozen {
+            (dir, jump) = (Vec2::ZERO, false);
+        }
+        let calm = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        let speed = match () {
+            _ if hero.glow > 0.0 => 0.35,
+            _ if carrying || item.is_some_and(|i| i.heavy()) => 0.72,
+            _ if fx == Some(Fx::Fast) => 1.75,
+            _ if fx == Some(Fx::Giant) => 1.45,
+            _ if hero.ninja && !calm => 1.2,
+            _ if riding => 1.15,
+            _ => 1.0,
+        };
+        let intent = Intent { dir, run: !calm, jump, held: keys.pressed(KeyCode::Space) && !focus.busy, glide: hen, speed };
+        hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
+        let w = &hero.walker;
+        let moving = vec2(w.vel.x, w.vel.z).length() > 0.4;
+        if dir != Vec2::ZERO && hero.does.is_some_and(|d| d.1 > now + 0.35) {
+            hero.does = None;
+        }
+        stance = match () {
+            _ if hero.stun > 0.0 || (w.loose > 0.4 && w.air > 0.1 && w.vel.length() > 14.0) => Stance::Dizzy,
+            _ if hero.fishing.is_some() => Stance::Fish,
+            _ if w.climbing() => Stance::Climb,
+            _ if w.swimming => Stance::Swim,
+            _ if riding => Stance::Ride,
+            _ if !w.grounded && w.air > 0.12 && hen && w.vel.y < 1.0 => Stance::Glide,
+            _ if !w.grounded && w.air > 0.08 && w.vel.y < -9.0 => Stance::Fall,
+            _ if !w.grounded && w.air > 0.08 => Stance::Air,
+            _ if hero.glow > 0.0 => Stance::Charge,
+            _ if hero.ninja && !calm && moving => Stance::Ninja,
+            _ if calm && moving => Stance::Sneak,
+            _ if moving => stance,
+            _ => Stance::Stand,
+        };
+    }
+    // Un geste passe devant la marche, pas devant un vol plané.
+    if let Some((s, until)) = hero.does {
+        if now > until {
+            hero.does = None;
+        } else if ceremony || matches!(stance, Stance::Stand | Stance::Walk | Stance::Ninja | Stance::Sneak | Stance::Air) {
+            stance = s;
+        }
+    }
     let w = &hero.walker;
+    if did.contains(&Did::Bump)
+        && let Some(k) = secrets::BLOCKS.iter().position(|b| vec2(b.0, b.1).distance(vec2(w.at.x, w.at.z)) < 1.2)
+    {
+        party.act(Act::Bump(k as u8));
+    }
+    if let Some(k) = through(&land.0, &party, w.at) {
+        if !std::mem::replace(&mut hero.crossed, true) {
+            party.act(Act::Cross(k));
+        }
+    } else if ["anneauA", "anneauB"].iter().all(|n| land.0.spot(n).at.distance(w.at) > 1.9) {
+        hero.crossed = false;
+    }
+    stare(&eye, &mut hour, &party, &mut hero.moon, now, dt);
 
     let Ok((mut at, mut f)) = bodies.get_mut(hero.body) else { return };
+    let w = &hero.walker;
     at.translation = w.at;
     at.rotation = Quat::from_rotation_y(w.yaw);
+    match hero.seat {
+        Some(Seat::Swing(k)) => at.rotation *= Quat::from_rotation_x(-swing_angle(&land.0, k, w.at)),
+        Some(Seat::Sled | Seat::Slide) if w.vel.length() > 1.0 => {
+            at.rotation *= Quat::from_rotation_x(-(w.vel.y / w.vel.length()).clamp(-0.8, 0.8).asin());
+        }
+        _ => {}
+    }
+    if riding {
+        at.translation.y += 0.62;
+    }
     let speed = vec2(w.vel.x, w.vel.z).length();
     f.walk(if w.grounded || w.swimming { speed } else { 0.0 }, dt);
-    f.stance = match () {
-        _ if w.climbing() => Stance::Climb,
-        _ if w.swimming => Stance::Swim,
-        _ if !w.grounded && w.air > 0.08 && w.vel.y < -9.0 => Stance::Fall,
-        _ if !w.grounded && w.air > 0.08 => Stance::Air,
-        _ => Stance::Walk,
-    };
+    f.stance = stance;
     for d in did {
         match d {
             Did::Jump => {
@@ -115,21 +503,207 @@ fn steer(
         }
     }
 
-    // L'œil suit avec souplesse, sans jamais passer à travers un mur.
-    let goal = w.at + Vec3::Y * 1.35;
+    if now - hero.sent > 0.05 {
+        hero.sent = now;
+        party.motion(Motion {
+            at: w.at.to_array(),
+            yaw: w.yaw,
+            vel: w.vel.to_array(),
+            stance: stance as u8,
+            pace: if w.grounded || w.swimming { speed / RUN } else { 0.0 },
+        });
+    }
+    // En pleine glissade, l'œil se range derrière.
+    let sliding = matches!(hero.seat, Some(Seat::Sled | Seat::Slide)) && speed > 2.0;
+    if sliding {
+        let gap = (w.yaw + PI - eye.yaw + PI).rem_euclid(TAU) - PI;
+        eye.yaw += gap * (1.0 - (-2.6 * dt).exp());
+    }
+    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * if fx == Some(Fx::Giant) { 3.4 } else { 1.35 }, sliding, dt);
+}
+
+/// L'œil suit avec souplesse, sans jamais passer à travers un mur.
+fn follow(eye: &mut Eye, island: &Island, scene: &Scene, goal: Vec3, fast: bool, dt: f32) {
     if eye.target.distance(goal) > 8.0 {
         eye.target = goal;
     }
-    let (f, fy) = (1.0 - (-18.0 * dt).exp(), 1.0 - (-9.0 * dt).exp());
+    let (f, fy) = (1.0 - (-18.0 * dt).exp(), 1.0 - (if fast { -18.0 } else { -9.0 } * dt).exp());
     let gap = goal - eye.target;
     eye.target += gap * vec3(f, fy, f);
     let from = eye.target + eye.back() * eye.far;
-    let low = land.0.ground(from.x, from.z).max(land.0.water(from.x, from.z).unwrap_or(-99.0)) + 0.25;
+    let low = island.ground(from.x, from.z).max(island.water(from.x, from.z).unwrap_or(-99.0)) + 0.25;
     if from.y < low && eye.target.y > DEEP {
         eye.pitch = ((low - eye.target.y) / eye.far).clamp(-0.9, 0.95).asin().max(eye.pitch);
     }
-    let room = solid.0.sweep(eye.target, eye.back(), 0.22, eye.far).max(0.6);
+    // Un mur juste derrière : on passe par-dessus la tête plutôt que de s'y coller.
+    let rooms = |lift: f32| scene.sweep(eye.target, eye.tilted((eye.pitch + lift).min(1.4)), 0.22, eye.far);
+    let want = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().find(|l| rooms(*l) > 2.6).unwrap_or(0.0).min(1.4 - eye.pitch);
+    eye.lift += (want - eye.lift) * (1.0 - (-5.0 * dt).exp());
+    let room = scene.sweep(eye.target, eye.back(), 0.22, eye.far).max(0.6);
     // Se rapproche d'un coup, s'éloigne doucement.
     let k = if room < eye.now { 1.0 } else { 1.0 - (-4.0 * dt).exp() };
     eye.now += (room - eye.now) * k;
+}
+
+/// Dans le voile de quel anneau ouvert se trouve-t-on ?
+fn through(island: &Island, party: &Party, at: Vec3) -> Option<u8> {
+    let fix = &party.state.as_ref()?.fixtures;
+    if !matches!(fix.ring, Ring::Open { .. }) {
+        return None;
+    }
+    let k = ["anneauA", "anneauB"].iter().position(|name| {
+        let ring = island.spot(name);
+        let gap = at - ring.at;
+        gap.length() < 1.7 && gap.dot(ring.ahead()).abs() < 0.4
+    })?;
+    (!fix.iris[k]).then_some(k as u8)
+}
+
+/// À force de fixer la lune, elle cligne de l'œil.
+fn stare(eye: &Eye, hour: &mut Hour, party: &Party, since: &mut f32, now: f32, dt: f32) {
+    let sky = sky::light(hour.phase, false).0;
+    let night = sky::darkness(hour.phase) > 0.5 && eye.target.y > DEEP;
+    *since = if night && (-eye.back()).dot(sky.moon.xyz()) > 0.985 { *since + dt } else { 0.0 };
+    if *since > 1.8 {
+        *since = -4.0;
+        hour.wink = now + 0.9;
+        party.act(Act::Found(secret::MOON as u8));
+    }
+}
+
+/// La neige que soulève la luge.
+fn spray(specks: &mut Specks, at: Vec3, vel: Vec3, dt: f32) {
+    for _ in 0..(dt * 110.0 + specks.dice.next()) as usize {
+        let side = specks.dice.range(-0.35, 0.35);
+        let up = specks.dice.range(0.6, 2.2);
+        let mut s = Speck::new(Sort::Smoke, at + vec3(side, -0.15, side), 0.17, 0.6, 0xffffff);
+        s.vel = -vel * 0.12 + vec3(side * 4.0, up, side * 4.0);
+        (s.fall, s.drag, s.grow, s.alpha, s.angle) = (4.0, 1.4, 0.6, 0.75, side * 20.0);
+        specks.add(s);
+    }
+}
+
+// ------------------------------------------------------------ les mains
+
+/// Quelqu'un à peu près dans cette direction : le lancer se corrige tout seul vers lui.
+fn aim(party: &Party, from: Vec3, look: Vec3, shot: Shot) -> Vec3 {
+    let flat = vec2(look.x, look.z).normalize_or(Vec2::Y);
+    let bodies = (0..8).chain(FOLK..FOLK + 16).filter(|id| *id != party.me as BodyId);
+    let best = bodies
+        .filter_map(|id| {
+            let to = party.at(id)?.at + Vec3::Y * 0.9 - from;
+            let d = vec2(to.x, to.z).length();
+            let line = vec2(to.x, to.z).dot(flat) / d.max(0.01);
+            (d < 24.0 && line > 0.965 && to.y.abs() < 9.0).then_some((line, to, d))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    match best {
+        Some((_, to, d)) => {
+            let t = d / shot.speed();
+            (to + Vec3::Y * shot.fall() * t * t * 0.5).normalize()
+        }
+        None => (look + Vec3::Y * 0.12).normalize(),
+    }
+}
+
+fn hands(
+    time: Res<Time>,
+    (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
+    (party, focus): (Res<Party>, Res<Focus>),
+    eye: Res<Eye>,
+    mut hero: ResMut<Hero>,
+    mut specks: ResMut<Specks>,
+) {
+    let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
+    let Some(me) = party.me() else { return };
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+    if !focus.asked
+        && !focus.busy
+        && hero.stun <= 0.0
+        && let Some(k) = digits.iter().position(|d| keys.just_pressed(*d))
+        && let Some(e) = game::Emote::from_u8(k as u8)
+    {
+        party.act(Act::Emote(e));
+    }
+    let free = !focus.busy
+        && !matches!(party.stage(), Some(Stage::Ceremony(_)))
+        && hero.stun <= 0.0
+        && me.by.is_none()
+        && me.ride.is_none()
+        && hero.seat.is_none()
+        && hero.fishing.is_none()
+        && me.fx != Some(Fx::Snowman);
+    if !free {
+        (hero.power, hero.glow) = (None, 0.0);
+        return;
+    }
+    let look = eye.look();
+    let full = me.hold.is_some() || me.carry.is_some();
+    let ahead = eye.ahead();
+    let face = ahead.x.atan2(ahead.y);
+    if full {
+        // Plus on tient, plus ça part loin.
+        if mouse.just_pressed(MouseButton::Left) {
+            hero.power = Some(0.0);
+        }
+        if let Some(p) = hero.power {
+            hero.walker.yaw = face;
+            let p = (p + dt / 0.8).min(1.0);
+            hero.power = Some(p);
+            if !mouse.pressed(MouseButton::Left) {
+                hero.power = None;
+                let dir = (look + Vec3::Y * 0.3).normalize();
+                party.act(Act::Throw { dir: dir.to_array(), power: p });
+                hero.does(Stance::Punch, now + 0.22);
+            }
+        }
+    } else {
+        hero.power = None;
+        if mouse.just_pressed(MouseButton::Left) && now > hero.ready {
+            hero.ready = now + 0.34;
+            hero.walker.yaw = face;
+            hero.does(Stance::Punch, now + 0.24);
+            party.act(Act::Punch { dir: vec3(ahead.x, 0.0, ahead.y).to_array() });
+        }
+    }
+
+    let from = hero.walker.at + Vec3::Y * 1.1;
+    let right = mouse.just_pressed(MouseButton::Right);
+    if me.snow > 0 && !full {
+        hero.glow = 0.0;
+        if mouse.pressed(MouseButton::Right) && now > hero.ready {
+            hero.ready = now + 0.36;
+            hero.walker.yaw = face;
+            hero.does(Stance::Throw, now + 0.16);
+            party.act(Act::Snowball { dir: aim(&party, from, look, Shot::Snow).to_array() });
+        }
+    } else if full || !mouse.pressed(MouseButton::Right) || (hero.glow == 0.0 && !right) {
+        // Sans neige en poche, garder le bouton enfoncé rassemble une drôle de lumière.
+        if hero.glow >= 1.0 && !full {
+            hero.walker.yaw = face;
+            hero.does(Stance::Punch, now + 0.45);
+            party.act(Act::Energy { dir: aim(&party, from, look, Shot::Energy).to_array() });
+        }
+        hero.glow = 0.0;
+    } else {
+        hero.walker.yaw = face;
+        hero.glow = (hero.glow + dt / 1.5).min(1.0);
+        let k = hero.glow;
+        let turn = Quat::from_rotation_y(hero.walker.yaw);
+        let palms = hero.walker.at + turn * vec3(-0.35, 0.75, 0.2);
+        let mut halo = Speck::new(Sort::Halo, palms, 0.25 + k * 0.55 + (now * 40.0).sin() * 0.03, 1.0, 0x6fd0ff);
+        halo.alpha = 0.35 + k * 0.5;
+        specks.hold(halo, 0.0);
+        if specks.dice.next() < dt * 40.0 {
+            let d = vec3(specks.dice.range(-1.0, 1.0), specks.dice.range(-1.0, 1.0), specks.dice.range(-1.0, 1.0));
+            let mut s = Speck::new(Sort::Spark, palms + d, 0.08 + k * 0.05, 0.3, 0xaee8ff);
+            s.vel = -d * 3.2;
+            specks.add(s);
+        }
+    }
+}
+
+/// Le temps de l'hôte, en secondes : ce qui tourne tout seul est au même point chez tout le monde.
+pub fn host_time(party: &Party) -> f32 {
+    party.now * STEP
 }

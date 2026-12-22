@@ -90,7 +90,7 @@ const slide = (): MeshData => {
 };
 const roundabout = (): MeshData => {
   const b = new Builder(904);
-  for (let k = 0; k < 8; k++) b.turn((k * Math.PI) / 4, () => b.use(['#e4572e', '#f5c63c', '#4f86c6', '#fff3dd'][k % 4], still).move(0, 0.3, 0.86, () => b.box(1.32, 0.1, 1.55, { bevel: 0.02, middle: true })));
+  for (let k = 0; k < 8; k++) b.turn((k * Math.PI) / 4, () => b.use(['#e4572e', '#f5c63c', '#4f86c6', '#fff3dd'][k % 4], still).move(0, 0.3, 0, () => b.pitch(-Math.PI / 2, () => b.slab([[0, 0], [0.679, 1.64], [-0.679, 1.64]], 0.1))));
   b.use('#8b939b', still).move(0, 0, 0, () => b.cylinder(0.2, 0.16, 1.15, 12));
   b.use('#f5c63c', still).move(0, 1.2, 0, () => b.ball(0.2));
   for (let k = 0; k < 4; k++) b.turn((k * Math.PI) / 2, () => b.use('#3fb8af', still).tube([[0, 1.0, 0.12], [0, 1.1, 0.7], [0, 1.0, 1.45], [0, 0.34, 1.5]], 0.045, 7));

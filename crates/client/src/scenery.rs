@@ -25,13 +25,13 @@ pub struct Fixtures {
     pub lids_goal: f32,
     pub fire: bool,
     pub moustache: bool,
-    /// Où pointe le canon.
-    pub cannon: f32,
+    /// Où pointe le canon : lacet et hauteur.
+    pub cannon: (f32, f32),
 }
 
 impl Default for Fixtures {
     fn default() -> Self {
-        Self { bell: 0.0, gate: 0.0, gate_goal: 0.0, lids: 1.0, lids_goal: 1.0, fire: true, moustache: false, cannon: 0.75 }
+        Self { bell: 0.0, gate: 0.0, gate_goal: 0.0, lids: 1.0, lids_goal: 1.0, fire: true, moustache: false, cannon: (0.0, 0.75) }
     }
 }
 
@@ -45,7 +45,7 @@ enum Moving {
     Buoy(Vec3),
     Gull { center: Vec2, radius: f32, height: f32, rate: f32, seed: f32 },
     Wing(f32),
-    Tube(f32),
+    Tube,
     Moustache,
 }
 
@@ -93,7 +93,7 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
     let giant = spot("geant");
     put("giantLids", Transform::from_translation(giant.at).with_rotation(yaw(&giant)).with_scale(Vec3::splat(1.25)), Moving::Lids, 300.0);
     let gun = spot("canon");
-    put("cannonTube", Transform::from_translation(gun.at + Vec3::Y * 0.35).with_scale(Vec3::splat(1.25)), Moving::Tube(gun.yaw), 260.0);
+    put("cannonTube", Transform::from_translation(gun.at + Vec3::Y * 0.35).with_scale(Vec3::splat(1.25)), Moving::Tube, 260.0);
     let statue = spot("statue");
     let turn = yaw(&statue);
     put("moustache", Transform::from_translation(statue.at + turn * vec3(0.0, 0.0, 0.7)).with_rotation(turn), Moving::Moustache, 90.0);
@@ -184,7 +184,7 @@ fn sway(time: Res<Time>, mut fix: ResMut<Fixtures>, mut all: Query<(&mut Transfo
                 let flap = smooth(0.2, 0.6, (t * 0.4 + at.translation.x).sin());
                 at.rotation = Quat::from_rotation_z(side * (0.15 + (t * 9.0).sin() * 0.55 * flap));
             }
-            Moving::Tube(yaw) => at.rotation = Quat::from_rotation_y(*yaw) * Quat::from_rotation_x(-fix.cannon),
+            Moving::Tube => at.rotation = Quat::from_rotation_y(fix.cannon.0) * Quat::from_rotation_x(-fix.cannon.1),
             Moving::Moustache => {
                 seen.set_if_neq(if fix.moustache { Visibility::Inherited } else { Visibility::Hidden });
             }

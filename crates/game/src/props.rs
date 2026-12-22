@@ -581,7 +581,9 @@ impl Game {
             if jolt > 3.0 {
                 let (top, from) = (p.top, p.from);
                 p.top = p.at.y;
-                if jolt > 5.0 && !item.squashy() {
+                // Une bête que l'on monte suit son cavalier : elle ne tombe pas à chaque pas.
+                let ridden = self.players.iter().any(|q| q.info.ride == Some(id));
+                if jolt > 5.0 && !item.squashy() && !ridden {
                     self.tell(To::All, Event::Thud { at: at.to_array(), force: (jolt / 14.0).min(1.0) });
                 }
                 if let Some((by, when)) = last.filter(|l| now - l.1 < 14.0) {

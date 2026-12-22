@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::rig::Looks;
+use game::Looks;
 
 pub const MAX_NAME: usize = 14;
 
@@ -20,13 +20,31 @@ pub struct Settings {
     /// Vitesse de la souris, de 1 à 10.
     pub mouse: u8,
     pub invert: bool,
+    /// Volumes, de 0 à 10.
+    pub music: u8,
+    pub sounds: u8,
     /// Les clins d'œil déjà trouvés, toutes parties confondues.
     pub found: BTreeSet<u8>,
+    /// Ce qui permet de retrouver sa place après une coupure.
+    pub token: [u8; 16],
+    /// Un relais à soi, si celui par défaut ne convient pas.
+    pub relay: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { name: String::new(), looks: Looks::default(), fullscreen: false, mouse: 5, invert: false, found: BTreeSet::new() }
+        Self {
+            name: String::new(),
+            looks: Looks::default(),
+            fullscreen: false,
+            mouse: 5,
+            invert: false,
+            music: 6,
+            sounds: 8,
+            found: BTreeSet::new(),
+            token: [0; 16],
+            relay: String::new(),
+        }
     }
 }
 
@@ -39,7 +57,12 @@ impl Settings {
     pub fn load() -> Self {
         let mut s: Self = fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         s.mouse = s.mouse.clamp(1, 10);
+        (s.music, s.sounds) = (s.music.min(10), s.sounds.min(10));
         s.name = s.name.chars().take(MAX_NAME).collect();
+        if s.token == [0; 16] {
+            s.token = net::token();
+            s.save();
+        }
         s
     }
 

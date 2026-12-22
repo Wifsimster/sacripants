@@ -34,6 +34,11 @@ pub struct Profile {
     pub token: [u8; 16],
 }
 
+/// De quoi reconnaître cette installation, tiré au hasard une fois pour toutes.
+pub fn token() -> [u8; 16] {
+    rand::random()
+}
+
 /// Où se faire trouver.
 #[derive(Clone, Debug, Default)]
 pub enum Reach {
