@@ -1,0 +1,193 @@
+//! Le réseau : héberger une partie, ou en rejoindre une avec un code.
+//!
+//! Le jeu ne voit qu'un `Link` : il y pousse des `Up` et y lit des `Down`, sans jamais attendre. Tout le reste
+//! vit dans un fil d'exécution à part. L'hôte joue par le même chemin que les autres, sans passer par le réseau.
+
+mod code;
+mod guest;
+mod host;
+mod wire;
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::Result;
+use game::{Act, Looks, Motion, ServerMsg, Snap};
+use iroh::{
+    Endpoint, RelayMode, SecretKey,
+    endpoint::{IdleTimeout, QuicTransportConfig, presets},
+};
+use iroh_mdns_address_lookup::MdnsAddressLookup;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+pub use code::{Code, LEN as CODE_LEN};
+pub use iroh::{EndpointAddr, RelayUrl};
+use world::Island;
+
+/// Ne change jamais : c'est le premier message qui compare les versions, pour pouvoir l'expliquer aux joueurs.
+const ALPN: &[u8] = b"sacripants";
+
+#[derive(Clone, Debug)]
+pub struct Profile {
+    pub name: String,
+    pub looks: Looks,
+    /// Identifie cette installation, pour retrouver sa place après une coupure.
+    pub token: [u8; 16],
+}
+
+/// Où se faire trouver.
+#[derive(Clone, Debug, Default)]
+pub enum Reach {
+    /// Internet et réseau local.
+    #[default]
+    World,
+    /// Internet, par un relais choisi.
+    Relay(RelayUrl),
+    /// Cette machine uniquement, pour les tests.
+    Loopback,
+    /// Personne : la partie reste dans ce programme.
+    Nowhere,
+}
+
+impl Reach {
+    /// `None` si l'adresse du relais est illisible.
+    pub fn from_relay(url: &str) -> Option<Reach> {
+        match url.trim() {
+            "" => Some(Reach::World),
+            url => url.parse().ok().map(Reach::Relay),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Status {
+    /// L'hôte prépare l'accès réseau.
+    Opening,
+    /// La partie est joignable avec son code. `world` : depuis Internet, sinon seulement sur le réseau local.
+    Open {
+        world: bool,
+        addr: Box<EndpointAddr>,
+    },
+    /// Pas de réseau : on joue sans amis.
+    Alone,
+    Searching,
+    Joined,
+    Reconnecting,
+    /// Fin de la liaison, avec l'explication à montrer.
+    Lost(String),
+}
+
+/// Du jeu vers la partie.
+#[derive(Debug)]
+pub enum Up {
+    Act(Act),
+    Motion(Motion),
+}
+
+/// De la partie vers le jeu.
+#[derive(Debug)]
+pub enum Down {
+    Status(Status),
+    Msg(ServerMsg),
+    Snap(Snap),
+}
+
+/// Liaison vers une partie. La lâcher quitte la partie.
+pub struct Link {
+    up: UnboundedSender<Up>,
+    down: UnboundedReceiver<Down>,
+}
+
+impl Link {
+    // Si l'autre fil s'est arrêté, il a déjà dit pourquoi par un `Status::Lost`.
+    pub fn act(&self, act: Act) {
+        let _ = self.up.send(Up::Act(act));
+    }
+
+    pub fn motion(&self, m: Motion) {
+        let _ = self.up.send(Up::Motion(m));
+    }
+
+    pub fn poll(&mut self) -> Option<Down> {
+        self.down.try_recv().ok()
+    }
+}
+
+/// Côté réseau de la liaison.
+struct Wire {
+    up: UnboundedReceiver<Up>,
+    down: UnboundedSender<Down>,
+}
+
+impl Wire {
+    fn tell(&self, down: Down) {
+        let _ = self.down.send(down);
+    }
+
+    fn status(&self, status: Status) {
+        self.tell(Down::Status(status));
+    }
+}
+
+fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -> Link {
+    let ((up_tx, up_rx), (down_tx, down_rx)) = (unbounded_channel(), unbounded_channel());
+    let failed = down_tx.clone();
+    let body = move || match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(rt) => {
+            rt.block_on(run(Wire { up: up_rx, down: down_tx }));
+            rt.shutdown_timeout(Duration::from_millis(500));
+        }
+        Err(e) => Wire { up: up_rx, down: down_tx }.status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))),
+    };
+    if let Err(e) = std::thread::Builder::new().name("reseau".into()).spawn(body) {
+        let _ = failed.send(Down::Status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))));
+    }
+    Link { up: up_tx, down: down_rx }
+}
+
+/// Ouvre une partie. Elle est jouable tout de suite ; les amis entrent après `Status::Open`.
+pub fn host(profile: Profile, reach: Reach, island: Arc<Island>) -> Link {
+    spawn(move |wire| host::run(profile, reach, island, wire))
+}
+
+/// Rejoint la partie qui porte ce code.
+pub fn join(profile: Profile, reach: Reach, code: Code) -> Link {
+    spawn(move |wire| async move {
+        let id = tokio::task::spawn_blocking(move || code.endpoint()).await.expect("dérivation du code");
+        guest::run(profile, reach, id.into(), wire).await;
+    })
+}
+
+/// Rejoint une adresse connue, sans annuaire : pour les tests.
+pub fn join_addr(profile: Profile, reach: Reach, addr: EndpointAddr) -> Link {
+    spawn(move |wire| guest::run(profile, reach, addr, wire))
+}
+
+/// Une clé jetable, pour qui n'a pas besoin d'être retrouvé.
+fn throwaway() -> SecretKey {
+    SecretKey::from_bytes(&rand::random())
+}
+
+async fn open(reach: &Reach, secret: SecretKey) -> Result<Endpoint> {
+    let endpoint = open_quiet(reach, secret).await?;
+    if !matches!(reach, Reach::Loopback) {
+        // Sur un même réseau local, on se trouve même sans Internet. Facultatif : certains pare-feu l'interdisent.
+        match MdnsAddressLookup::builder().build(endpoint.id()) {
+            Ok(mdns) => endpoint.address_lookup()?.add(mdns),
+            Err(e) => tracing::warn!("découverte locale indisponible : {e:#}"),
+        }
+    }
+    Ok(endpoint)
+}
+
+/// Comme `open`, sans se signaler sur le réseau local.
+async fn open_quiet(reach: &Reach, secret: SecretKey) -> Result<Endpoint> {
+    let builder = match reach {
+        Reach::World => Endpoint::builder(presets::N0),
+        Reach::Relay(url) => Endpoint::builder(presets::N0).relay_mode(RelayMode::custom([url.clone()])),
+        Reach::Loopback | Reach::Nowhere => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
+    };
+    // Une coupure se remarque en 8 s : assez long pour un trou de Wi-Fi, assez court pour ne pas figer la partie.
+    let idle = IdleTimeout::try_from(Duration::from_secs(8)).expect("durée valide");
+    let transport = QuicTransportConfig::builder().max_idle_timeout(Some(idle)).keep_alive_interval(Duration::from_secs(2)).build();
+    Ok(builder.transport_config(transport).alpns(vec![ALPN.to_vec()]).secret_key(secret).bind().await?)
+}

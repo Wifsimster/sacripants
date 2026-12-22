@@ -268,8 +268,9 @@ impl Game {
             p.info.online = true;
             p.info.name = tidy(name);
             p.info.looks = looks;
-            let id = p.info.id;
+            let (id, at, yaw) = (p.info.id, p.at, p.yaw);
             self.tell(To::All, Event::Joined(id));
+            self.teleport(id, at, yaw);
             return Ok(id);
         }
         // Une place libre, sinon celle de quelqu'un qui est parti depuis longtemps et n'a rien marqué.
