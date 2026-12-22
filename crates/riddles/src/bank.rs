@@ -72,6 +72,12 @@ fn leaks(a: &str, b: &str) -> bool {
     words(a).iter().any(|w| in_b.contains(w))
 }
 
+/// Vrai si `wide` pourrait contenir `good` : qui se jette dans la mer Tyrrhénienne se jette aussi dans la Méditerranée.
+fn around(wide: &str, good: &str) -> bool {
+    let water = ["mer ", "golfe ", "baie ", "détroit ", "Manche", "pertuis "].iter().any(|w| good.starts_with(w));
+    water && (wide.starts_with("océan ") || ["mer Méditerranée", "mer Baltique", "mer Égée", "golfe de Guinée"].contains(&wide))
+}
+
 /// « De quel X est-ce ? » : on montre le sujet, on demande l'attribut.
 fn forward(level: Level, rng: &mut Rng, table: Table, col: usize, ask: &str, why: &str) -> Riddle {
     let facts = window(table, level);
@@ -84,7 +90,7 @@ fn forward(level: Level, rng: &mut Rng, table: Table, col: usize, ask: &str, why
         let mut bad: Vec<String> = Vec::new();
         for _ in 0..200 {
             let w = rng.pick(facts).text(col);
-            if bad.len() < 3 && !w.is_empty() && !w.contains('|') && w != good && !bad.iter().any(|b| b == w) {
+            if bad.len() < 3 && !w.is_empty() && !w.contains('|') && w != good && !around(w, good) && !bad.iter().any(|b| b == w) {
                 bad.push(w.to_string());
             }
         }

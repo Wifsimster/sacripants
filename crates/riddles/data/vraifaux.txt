@@ -80,7 +80,7 @@ F | Une partie de tennis se joue avec une balle blanche à Wimbledon. | Elle est
 V | La tomate est un fruit pour les botanistes. | Elle contient les graines de la plante.
 F | Les frites sont nées à Las Vegas. | La France et la Belgique s'en disputent l'invention.
 V | Le chocolat blanc ne contient pas de poudre de cacao. | Il contient du beurre de cacao.
-F | Le piment est plus piquant si on boit de l'eau après. | L'eau étale la brûlure ; le lait l'apaise.
+F | L'eau éteint le feu du piment. | Elle étale la brûlure ; le lait, lui, l'apaise.
 V | Le safran est tiré d'une fleur. | Ce sont les stigmates d'un crocus.
 F | Le brocoli pousse sous terre. | On mange ses boutons de fleurs.
 V | Un cercle complet compte 360 degrés. | L'usage vient des Babyloniens.

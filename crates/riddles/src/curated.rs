@@ -39,10 +39,24 @@ fn others(rng: &mut Rng, rows: &Rows, col: usize, good: &str) -> Vec<String> {
     out
 }
 
+/// Le mot sans son article : « l'ombre » et « ton ombre » sont une seule et même réponse.
+fn bare(answer: &str) -> String {
+    let answer = answer.trim().to_lowercase();
+    let cut = ["l'", "le ", "la ", "les ", "un ", "une ", "des ", "ton ", "ta ", "tes ", "mon ", "ma ", "mes ", "son ", "sa ", "ses "];
+    cut.iter().find_map(|a| answer.strip_prefix(a)).unwrap_or(&answer).to_string()
+}
+
 pub fn teasers(_level: Level, rng: &mut Rng) -> Riddle {
     let row = rng.pick(teaser_rows());
+    let fits = |w: &str| row[1].split(';').any(|v| bare(v) == bare(w));
     let good = row[1].split(';').next().unwrap_or_default().trim();
-    let bad = others(rng, teaser_rows(), 1, good);
+    let bad = loop {
+        // Aucun leurre ne doit être, lui aussi, une réponse acceptable.
+        let bad = others(rng, teaser_rows(), 1, good);
+        if !bad.iter().any(|w| fits(w)) {
+            break bad;
+        }
+    };
     make::choice(rng, row[0], None, good, bad, format!("Réponse : {good}."))
 }
 
