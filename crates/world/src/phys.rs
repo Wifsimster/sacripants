@@ -9,7 +9,7 @@ use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
 
-use crate::island::{CELLS, HALF, Island, Solid};
+use crate::island::{CELLS, DEEP, HALF, Island, Solid};
 use crate::models::{Model, models};
 
 /// Posé sur un collisionneur : on rebondit dessus.
@@ -124,6 +124,8 @@ pub enum Did {
     Land(f32),
     Splash(f32),
     Climb,
+    /// Se cogne la tête sous quelque chose.
+    Bump,
 }
 
 #[derive(Clone, Copy)]
@@ -197,7 +199,7 @@ impl Walker {
         self.buffer = if intent.jump { 0.13 } else { self.buffer - dt };
 
         // Nager : on flotte, la tête dehors.
-        let water = island.water(self.at.x, self.at.z).filter(|w| self.at.y < w - 0.62);
+        let water = island.water(self.at.x, self.at.z).filter(|w| self.at.y < w - 0.62 && self.at.y > DEEP);
         if water.is_some() && !self.swimming {
             if self.vel.y < -4.0 {
                 did.push(Did::Splash(-self.vel.y));
@@ -210,7 +212,7 @@ impl Walker {
         let top = if self.swimming { 3.6 } else if intent.run { RUN } else { WALK } * intent.speed;
         let want = intent.dir.clamp_length_max(1.0) * top;
         let flat = vec2(self.vel.x, self.vel.z);
-        let grip = if self.loose > 0.0 { 1.5 } else if self.swimming { 9.0 } else if self.grounded { 46.0 } else if intent.dir == Vec2::ZERO { 8.0 } else { 26.0 };
+        let grip = if self.loose > 0.0 { 1.5 } else if self.swimming { 9.0 } else if self.grounded && self.at.y > DEEP && island.icy(self.at.x, self.at.z) { 3.2 } else if self.grounded { 46.0 } else if intent.dir == Vec2::ZERO { 8.0 } else { 26.0 };
         let gap = want - flat;
         let flat = flat + gap.clamp_length_max(grip * dt);
         (self.vel.x, self.vel.z) = (flat.x, flat.y);
@@ -273,11 +275,14 @@ impl Walker {
         self.at += move_.translation;
         // Le sol, quoi qu'il arrive : personne ne passe dessous.
         let ground = island.ground(self.at.x, self.at.z);
-        if self.at.y < ground - 0.25 {
+        if self.at.y < ground - 0.25 && self.at.y > DEEP {
             self.at.y = ground;
         }
         let real = move_.translation / dt;
         if self.vel.y > 0.0 && real.y < self.vel.y * 0.4 {
+            if self.vel.y > 1.5 && !self.swimming {
+                did.push(Did::Bump);
+            }
             self.vel.y = real.y.max(0.0);
         }
         if wall.is_some() {

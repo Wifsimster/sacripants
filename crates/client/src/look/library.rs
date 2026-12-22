@@ -23,22 +23,29 @@ pub struct Shape {
 #[derive(Resource)]
 pub struct Library(HashMap<String, Shape>);
 
-fn mesh_of(m: &Model) -> Mesh {
+/// `snow` : la neige tient dessus. Seulement sur le décor, pas sur ceux qui passent.
+fn mesh_of(m: &Model, snow: f32) -> Mesh {
     let byte = |b: u8| b as f32 / 255.0;
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.pos.clone())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.nrm.iter().map(|n| [n[0] as f32 / 127.0, n[1] as f32 / 127.0, n[2] as f32 / 127.0]).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.mat.iter().map(|v| [byte(v[0]), byte(v[2])]).collect::<Vec<_>>())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, m.mat.iter().map(|v| [byte(v[3]), 0.0]).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, m.mat.iter().map(|v| [byte(v[3]), byte(v[1]) * snow]).collect::<Vec<_>>())
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.col.iter().map(|c| c.map(byte)).collect::<Vec<_>>())
         .with_inserted_indices(Indices::U32(m.idx.clone()))
 }
 
 impl FromWorld for Library {
     fn from_world(world: &mut World) -> Self {
+        let decor: std::collections::HashSet<String> = world.resource::<Land>().0.things.iter().map(|t| t.model.clone()).collect();
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let all = models();
-        Self(all.names().map(|n| (n.to_string(), Shape { mesh: meshes.add(mesh_of(all.get(n))), bounds: Aabb::from_min_max(all.get(n).lo, all.get(n).hi) })).collect())
+        let shape = |n: &str| {
+            let snow = decor.contains(n.trim_end_matches('~')) as u8 as f32;
+            Shape { mesh: meshes.add(mesh_of(all.get(n), snow)), bounds: Aabb::from_min_max(all.get(n).lo, all.get(n).hi) }
+        };
+        let mut shape = shape;
+        Self(all.names().map(|n| (n.to_string(), shape(n))).collect())
     }
 }
 
@@ -70,7 +77,7 @@ pub fn piece(library: &Library, paints: &Paints, name: &str, a: u32, b: u32) -> 
 
 /// Ce que la partie anime elle-même : inutile de le figer dans le décor.
 fn animated(model: &str) -> bool {
-    matches!(model, "buoy")
+    matches!(model, "buoy" | "questionBlock")
 }
 
 /// Pose le sol, la mer, le ciel et tout le décor.

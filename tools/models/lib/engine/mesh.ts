@@ -26,8 +26,8 @@ export interface MeshData {
 
 /** Which part of the picture may be recoloured for each instance. */
 export type Tint = 0 | 1 | 2;
-/** 0: never; 1: a window, lit when someone is home; 2: a flame or an ember, always; 3: a lantern, at night. */
-export type Glow = 0 | 1 | 2 | 3;
+/** 0: never; 1: a window, lit when someone is home; 2: a flame or an ember, always; 3: a lantern, at night; 4: the film of light inside the great ring. */
+export type Glow = 0 | 1 | 2 | 3 | 4;
 
 export interface Stuff {
   color?: string;
@@ -401,7 +401,7 @@ export class Builder {
       col[k * 4 + 3] = 255;
       mat[k * 4] = Math.round(this.m[k * 4] * 255);
       mat[k * 4 + 1] = Math.round(this.m[k * 4 + 1] * 255);
-      mat[k * 4 + 2] = this.m[k * 4 + 2] * 85;
+      mat[k * 4 + 2] = this.m[k * 4 + 2] * 51;
       mat[k * 4 + 3] = this.m[k * 4 + 3] * 127;
       radius = Math.max(radius, Math.hypot(pos[k * 3], pos[k * 3 + 2]));
       top = Math.max(top, pos[k * 3 + 1]);

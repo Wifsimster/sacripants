@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><script src="logo.js"></script>
+<style>
+  body { width: 2400px; height: 3600px; position: relative; background: #1f5fae url('../../captures/teaser-affiche.png') center / cover; }
+  /* Un lever de soleil derrière la montagne, et des bords plus denses pour asseoir le titre. */
+  body::before { content: ''; position: absolute; inset: 0; background:
+    radial-gradient(1500px 640px at 50% 43%, rgba(255, 204, 110, .34), rgba(255, 160, 90, .12) 52%, transparent 74%),
+    linear-gradient(rgba(38, 14, 74, .55), rgba(38, 14, 74, .12) 26%, transparent 42%, transparent 86%, rgba(36, 10, 48, .5)); mix-blend-mode: normal; }
+  #titre { position: absolute; left: 40px; top: 60px; width: 2320px; height: 870px; }
+  #ruban { position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%) rotate(-1.6deg); white-space: nowrap; background: #fff8e2; color: #43154f; font: 600 82px Fredoka; padding: 26px 74px 30px; border-radius: 60px; box-shadow: 0 16px 0 #2a0b36, 0 0 0 14px #43154f, 0 16px 0 14px #2a0b36; }
+  #ruban b { color: #e0323f; font-weight: 700; }
+</style>
+<body><div id="titre"></div><div id="ruban">Une journée. Tout un village. <b>Toutes les bêtises.</b></div>
+<script>logo(document.getElementById('titre'))</script></body>

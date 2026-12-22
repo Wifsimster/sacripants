@@ -1,0 +1,753 @@
+//! La partie : ce que l'hôte décide, et ce que tout le monde en voit.
+//!
+//! `Game` tourne chez l'hôte, y compris quand on joue seul. Les autres ne reçoivent que trois choses :
+//! les positions (`Snap`, vingt fois par seconde), l'état lent (`State`, entier, à chaque changement)
+//! et les événements (`Event`), qui déclenchent bulles, sons et effets.
+
+mod acts;
+mod ceremony;
+pub mod flash;
+pub mod folk;
+pub mod item;
+pub mod offers;
+pub mod play;
+pub mod pranks;
+mod props;
+mod quiz;
+pub mod roads;
+mod wonders;
+
+use serde::{Deserialize, Serialize};
+use world::glam::{Quat, Vec3, vec3};
+
+pub use flash::{Flash, FlashInfo};
+pub use folk::Who;
+pub use item::Item;
+pub use offers::{Offer, offers};
+pub use play::Game;
+pub use pranks::{PRANKS, Prank};
+pub use world::secrets::{self, id as secret};
+
+/// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
+pub const VERSION: u16 = 1;
+pub const MAX_PLAYERS: usize = 8;
+/// Pas de simulation chez l'hôte, en secondes.
+pub const STEP: f32 = 0.025;
+
+/// Dans l'instantané, les joueurs portent les numéros 0 à 7, les villageois à partir de 16, les objets de 64.
+pub type BodyId = u16;
+pub type PlayerId = u8;
+pub const FOLK: BodyId = 16;
+pub const PROPS: BodyId = 64;
+
+/// À quoi quelqu'un ressemble : des numéros dans les palettes du client.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Looks {
+    pub skin: u8,
+    pub hair: u8,
+    pub hair_color: u8,
+    pub cloth: u8,
+    pub torso: u8,
+    pub beard: bool,
+    pub child: bool,
+}
+
+impl Default for Looks {
+    fn default() -> Self {
+        Self { skin: 0, hair: 3, hair_color: 0, cloth: 0, torso: 0, beard: false, child: true }
+    }
+}
+
+macro_rules! numbered {
+    ($(#[$m:meta])* pub enum $name:ident { $($(#[$v:meta])* $var:ident),* $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+        #[repr(u8)]
+        pub enum $name { $($(#[$v])* $var),* }
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$var),*];
+            pub fn from_u8(n: u8) -> Option<Self> {
+                Self::ALL.get(n as usize).copied()
+            }
+        }
+    };
+}
+pub(crate) use numbered;
+
+numbered! {
+    /// L'attitude d'un personnage.
+    #[derive(Default)]
+    pub enum Stance {
+        #[default]
+        Stand,
+        Walk,
+        Sneak,
+        Air,
+        Fall,
+        Climb,
+        Swim,
+        /// Accroché sous une poule.
+        Glide,
+        Sit,
+        Lie,
+        Fish,
+        Wave,
+        Cheer,
+        Dance,
+        Laugh,
+        Point,
+        /// Les quatre fers en l'air.
+        Dizzy,
+        Swing,
+        Ring,
+        Ride,
+        Whistle,
+        /// Le poing en avant.
+        Punch,
+        /// Soulevé par quelqu'un d'autre.
+        Held,
+        /// Les bras en arrière.
+        Ninja,
+        /// Les mains rassemblées, une lueur entre les paumes.
+        Charge,
+        /// Assis sur la balançoire, la luge ou le toboggan.
+        Seat,
+        /// Debout, à souffler dans une corne.
+        Blow,
+    }
+}
+
+numbered! {
+    /// Ce que l'on fait d'un geste, touches 1 à 6.
+    pub enum Emote {
+        Wave,
+        Laugh,
+        Dance,
+        Point,
+        Cheer,
+        Sit,
+    }
+}
+
+impl Emote {
+    pub fn stance(self) -> Stance {
+        match self {
+            Emote::Wave => Stance::Wave,
+            Emote::Laugh => Stance::Laugh,
+            Emote::Dance => Stance::Dance,
+            Emote::Point => Stance::Point,
+            Emote::Cheer => Stance::Cheer,
+            Emote::Sit => Stance::Sit,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Emote::Wave => "Coucou",
+            Emote::Laugh => "Rire",
+            Emote::Dance => "Danser",
+            Emote::Point => "Montrer",
+            Emote::Cheer => "Hourra",
+            Emote::Sit => "S'asseoir",
+        }
+    }
+}
+
+numbered! {
+    /// Les chapeaux que l'on peut porter : ceux du marchand, et ceux qu'on chipe.
+    pub enum Hat {
+        Straw,
+        Cap,
+        Felt,
+        Wreath,
+        Hood,
+        Helmet,
+        Bucket,
+        Pumpkin,
+        Hen,
+        Crown,
+        TopHat,
+        Kepi,
+        Underpants,
+        Pie,
+        /// Une caisse retournée : personne ne se doute de rien.
+        Crate,
+    }
+}
+
+impl Hat {
+    pub fn model(self) -> &'static str {
+        match self {
+            Hat::Straw => "hat:straw",
+            Hat::Cap => "hat:cap",
+            Hat::Felt => "hat:felt",
+            Hat::Wreath => "hat:wreath",
+            Hat::Hood => "hat:hood",
+            Hat::Helmet => "hat:helmet",
+            Hat::Bucket => "bucket",
+            Hat::Pumpkin => "pumpkin",
+            Hat::Hen => "chicken0",
+            Hat::Crown => "crown",
+            Hat::TopHat => "topHat",
+            Hat::Kepi => "kepi",
+            Hat::Underpants => "underpants",
+            Hat::Pie => "pie",
+            Hat::Crate => "crate",
+        }
+    }
+    /// Ce que vend Zéphyrin : nom et prix en boutons dorés.
+    pub const SHOP: [(Hat, &'static str, u8); 9] = [
+        (Hat::Straw, "Chapeau de paille", 2),
+        (Hat::Cap, "Bonnet", 2),
+        (Hat::Felt, "Feutre à plume", 3),
+        (Hat::Wreath, "Couronne de fleurs", 3),
+        (Hat::Hood, "Capuche de lutin", 4),
+        (Hat::Helmet, "Casque de chantier", 4),
+        (Hat::Bucket, "Seau, très chic", 5),
+        (Hat::Pumpkin, "Tête de citrouille", 7),
+        (Hat::Hen, "Poule apprivoisée", 10),
+    ];
+}
+
+/// Une position dans l'instantané, serrée en quinze octets environ.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Pose {
+    pub id: BodyId,
+    at: [i16; 3],
+    turn: [i8; 4],
+    pub stance: u8,
+    pace: u8,
+}
+
+impl Pose {
+    pub fn new(id: BodyId, at: Vec3, turn: Quat, stance: Stance, pace: f32) -> Self {
+        let near = |v: f32| (v * 100.0).round().clamp(-32_000.0, 32_000.0) as i16;
+        let q = turn.to_array().map(|v| (v * 127.0).round() as i8);
+        Self { id, at: at.to_array().map(near), turn: q, stance: stance as u8, pace: (pace * 100.0).clamp(0.0, 255.0) as u8 }
+    }
+    pub fn at(&self) -> Vec3 {
+        Vec3::from(self.at.map(|v| v as f32 / 100.0))
+    }
+    pub fn turn(&self) -> Quat {
+        let q = Quat::from_array(self.turn.map(|v| v as f32 / 127.0));
+        if q.length_squared() > 0.1 { q.normalize() } else { Quat::IDENTITY }
+    }
+    pub fn yaw(&self) -> f32 {
+        let f = self.turn() * Vec3::Z;
+        f.x.atan2(f.z)
+    }
+    pub fn stance(&self) -> Stance {
+        Stance::from_u8(self.stance).unwrap_or_default()
+    }
+    pub fn pace(&self) -> f32 {
+        self.pace as f32 / 100.0
+    }
+}
+
+/// Où sont les choses. Perdu en route, le suivant le remplace.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Snap {
+    pub tick: u32,
+    /// L'heure, de 0 à 1.
+    pub phase: f32,
+    pub poses: Vec<Pose>,
+}
+
+/// Ce qu'un joueur dit de lui-même, vingt fois par seconde.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Motion {
+    pub at: [f32; 3],
+    pub yaw: f32,
+    /// Vitesse.
+    pub vel: [f32; 3],
+    pub stance: u8,
+    pub pace: f32,
+}
+
+impl Motion {
+    /// Rien d'absurde n'entre dans la simulation, même envoyé par un programme trafiqué.
+    pub fn sane(&self) -> bool {
+        let all = self.at.iter().chain(&self.vel).chain([&self.yaw, &self.pace]);
+        all.clone().all(|v| v.is_finite() && v.abs() < 1000.0) && self.at[0].abs() < 320.0 && self.at[2].abs() < 320.0
+    }
+    pub fn at(&self) -> Vec3 {
+        Vec3::from(self.at)
+    }
+    pub fn vel(&self) -> Vec3 {
+        Vec3::from(self.vel)
+    }
+}
+
+/// Là où l'on s'installe : le client mène le mouvement, l'hôte retient qui y est.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Seat {
+    Swing(u8),
+    Slide,
+    Sled,
+    Roundabout,
+}
+
+/// Un état passager.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Fx {
+    /// Changé en bonhomme de neige.
+    Snowman,
+    /// Grand comme une maison.
+    Giant,
+    /// Plus rapide que le vent.
+    Fast,
+}
+
+/// L'anneau : fermé, en train de composer, ou ouvert. Les instants sont des `tick` de l'hôte.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Ring {
+    #[default]
+    Shut,
+    /// `good` : l'adresse mène quelque part.
+    Dialing { since: u32, good: bool },
+    Open { since: u32 },
+}
+
+impl Ring {
+    /// Secondes pour enclencher les sept chevrons, puis pendant lesquelles le passage tient.
+    pub const DIAL: f32 = 8.4;
+    pub const OPEN: f32 = 25.0;
+}
+
+/// Un endroit du décor avec lequel on fait quelque chose.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Place {
+    Bell,
+    Gate,
+    Statue,
+    Scarecrow,
+    Boat,
+    Cannon,
+    Well,
+    Fountain,
+    Door(u8),
+    Fire,
+    Sword,
+    Sphinx,
+    Race,
+    Fishing(u8),
+    Pad(u8),
+    Dig(u8),
+    Bench,
+    Fireworks,
+    Stall(u8),
+    /// Un clin d'œil, par son numéro.
+    Secret(u8),
+    /// Un pupitre de l'anneau : recomposer l'adresse connue, puis manœuvrer l'iris.
+    Desk(u8),
+    Iris(u8),
+    /// Une stèle et son signe.
+    Sign(u8),
+    Star(u8),
+    Pipe(u8),
+    /// La corde de la grotte, et son coffre.
+    Rope,
+    Hoard,
+    Ruins,
+}
+
+/// Ce que demande un joueur.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Act {
+    Grab(BodyId),
+    Drop,
+    /// Direction du regard ; plus `power` est grand, plus ça part loin (0 à 1).
+    Throw {
+        dir: [f32; 3],
+        power: f32,
+    },
+    Eat,
+    /// Met sur sa tête ce que l'on tient, ou enlève son chapeau.
+    Wear,
+    Use(Place),
+    /// Pose ce que l'on tient sur quelqu'un : mouton, statue, nain.
+    Dress(BodyId),
+    Talk(BodyId),
+    Punch {
+        dir: [f32; 3],
+    },
+    Snowball {
+        dir: [f32; 3],
+    },
+    /// La boule d'énergie, une fois chargée.
+    Energy {
+        dir: [f32; 3],
+    },
+    /// Se débat quand quelqu'un le porte.
+    Wiggle,
+    /// S'installe quelque part, ou se relève.
+    Sit(Option<Seat>),
+    /// Compose sept signes sur le pupitre.
+    Dial {
+        desk: u8,
+        signs: [u8; 7],
+    },
+    /// A franchi l'anneau numéro tant.
+    Cross(u8),
+    /// S'est cogné la tête sous ce bloc.
+    Bump(u8),
+    /// Un clin d'œil que seul le client peut constater.
+    Found(u8),
+    /// Chipe le chapeau de quelqu'un.
+    Snatch(BodyId),
+    /// Caresse un animal, ou l'enfourche.
+    Pet(BodyId),
+    Ride(BodyId),
+    Emote(Emote),
+    Answer(u8),
+    /// Lâche la poule, descend du mouton, range la canne à pêche.
+    Stop,
+    Looks(String, Looks),
+    /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
+    Start(u8),
+    /// Réservé à l'hôte : passe à la suite.
+    Skip,
+}
+
+/// Ce qu'un invité envoie.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum ClientMsg {
+    Hello { version: u16, name: String, looks: Looks, token: [u8; 16] },
+    Act(Act),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Refusal {
+    Version,
+    Full,
+    HostLeft,
+}
+
+impl Refusal {
+    pub fn text(self) -> &'static str {
+        match self {
+            Refusal::Version => "Vous n'avez pas la même version du jeu.",
+            Refusal::Full => "La partie est complète : huit sacripants, c'est déjà beaucoup.",
+            Refusal::HostLeft => "L'hôte a quitté la partie.",
+        }
+    }
+}
+
+/// Ce que l'hôte envoie de façon sûre.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum ServerMsg {
+    Welcome { you: PlayerId, code: String },
+    State(Box<State>),
+    Event(Event),
+    Refused(Refusal),
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PlayerInfo {
+    pub id: PlayerId,
+    pub name: String,
+    pub looks: Looks,
+    pub online: bool,
+    pub score: u32,
+    /// Un bit par bêtise du carnet.
+    pub pranks: u64,
+    /// Un bit par clin d'œil découvert.
+    pub secrets: u64,
+    /// Un bit par bouton doré ramassé.
+    pub buttons: u64,
+    /// Boutons encore dans la poche.
+    pub purse: u8,
+    pub hat: Option<Hat>,
+    /// L'objet porté.
+    pub hold: Option<BodyId>,
+    /// L'animal monté.
+    pub ride: Option<BodyId>,
+    /// Le joueur porté, et celui qui nous porte.
+    pub carry: Option<PlayerId>,
+    pub by: Option<PlayerId>,
+    pub seat: Option<Seat>,
+    /// Boules de neige en poche.
+    pub snow: u8,
+    pub fx: Option<Fx>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct FolkInfo {
+    pub who: Who,
+    pub hat: Option<Hat>,
+    pub angry: bool,
+    pub hold: Option<Item>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PropInfo {
+    pub id: BodyId,
+    pub item: Item,
+    pub hat: Option<Hat>,
+}
+
+/// Le décor que l'on dérange.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Fixtures {
+    pub gate: bool,
+    pub fire: bool,
+    pub moustache: bool,
+    pub giant_awake: bool,
+    pub sword: bool,
+    pub statue_hat: Option<Hat>,
+    pub scarecrow_hat: Option<Hat>,
+    /// La barque est attachée.
+    pub moored: bool,
+    /// Trous creusés.
+    pub dug: u8,
+    /// Le disque de pierre qui s'allume.
+    pub pad: Option<u8>,
+    /// Boules à étoiles déjà réunies, un bit chacune.
+    pub stars: u8,
+    /// Blocs déjà cognés.
+    pub blocks: u8,
+    /// Où est la cabine bleue.
+    pub phone: u8,
+    /// Le dragon est là.
+    pub dragon: bool,
+    /// Les six premiers signes de l'adresse, dans l'ordre, et ceux que l'on a relevés.
+    pub address: [u8; 6],
+    pub signs: u8,
+    /// L'adresse a déjà servi : on peut la recomposer d'une touche.
+    pub known: bool,
+    pub ring: Ring,
+    /// L'iris de la plage, puis celui de la grotte. Vrai : fermé.
+    pub iris: [bool; 2],
+}
+
+impl Default for Fixtures {
+    fn default() -> Self {
+        Self { gate: false, fire: true, moustache: false, giant_awake: false, sword: true, statue_hat: None, scarecrow_hat: None, moored: true, dug: 0, pad: None, stars: 0, blocks: 0, phone: 0, dragon: false, address: [1, 2, 3, 4, 5, 6], signs: 0, known: false, ring: Ring::Shut, iris: [false; 2] }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Stage {
+    /// On se retrouve sur l'île en attendant le départ.
+    Lobby,
+    /// La journée ; `minutes` à 0 pour une partie sans fin.
+    Day { minutes: u8 },
+    /// La remise des prix.
+    Ceremony(Ceremony),
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Ceremony {
+    /// Du premier au dernier.
+    pub ranking: Vec<(PlayerId, u32)>,
+    pub awards: Vec<Award>,
+}
+
+/// Un prix farfelu.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Award {
+    pub player: PlayerId,
+    pub title: String,
+    pub why: String,
+}
+
+/// Tout ce qui change lentement. Envoyé en entier : rien ne peut se désaccorder.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct State {
+    pub stage: Stage,
+    pub players: Vec<PlayerInfo>,
+    pub folk: Vec<FolkInfo>,
+    pub props: Vec<PropInfo>,
+    pub fixtures: Fixtures,
+    pub flash: Option<FlashInfo>,
+    /// Meilleur temps de la course du jour.
+    pub race: Option<(PlayerId, f32)>,
+}
+
+impl State {
+    pub fn player(&self, id: PlayerId) -> Option<&PlayerInfo> {
+        self.players.iter().find(|p| p.id == id)
+    }
+    pub fn prop(&self, id: BodyId) -> Option<&PropInfo> {
+        self.props.iter().find(|p| p.id == id)
+    }
+    /// Celui ou celle qui porte cet objet.
+    pub fn holder(&self, prop: BodyId) -> Option<PlayerId> {
+        self.players.iter().find(|p| p.hold == Some(prop)).map(|p| p.id)
+    }
+}
+
+/// Une question à choix, posée à une personne.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Ask {
+    pub title: String,
+    pub text: String,
+    /// Un mot ou un nombre montré en très grand.
+    pub big: Option<String>,
+    pub options: Vec<String>,
+    pub seconds: f32,
+}
+
+/// Ce qui vole tout droit : le client refait la trajectoire de son côté.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Shot {
+    Snow,
+    Energy,
+}
+
+impl Shot {
+    pub fn fall(self) -> f32 {
+        match self {
+            Shot::Snow => 15.0,
+            Shot::Energy => 0.0,
+        }
+    }
+    pub fn speed(self) -> f32 {
+        match self {
+            Shot::Snow => 24.0,
+            Shot::Energy => 21.0,
+        }
+    }
+    /// Durée de vie, en secondes.
+    pub fn life(self) -> f32 {
+        match self {
+            Shot::Snow => 3.0,
+            Shot::Energy => 2.2,
+        }
+    }
+}
+
+/// Ce qui vient de se passer. Sert aux bulles, aux sons et aux effets.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Event {
+    /// Quelqu'un parle.
+    Say { who: BodyId, text: String },
+    /// Une bêtise de plus dans le carnet.
+    Prank { player: PlayerId, prank: Prank, points: u32, first: bool, unseen: bool },
+    /// Des points pour autre chose.
+    Points { player: PlayerId, points: u32, why: String },
+    /// Un mot du jeu, en haut de l'écran.
+    Notice(String),
+    /// Le bruit et l'effet d'un objet qui s'écrase.
+    Splat { at: [f32; 3], item: Item },
+    Thud { at: [f32; 3], force: f32 },
+    Splash { at: [f32; 3], force: f32 },
+    Grab { player: PlayerId, item: Item },
+    Throw { player: PlayerId },
+    Eat { player: PlayerId, item: Item },
+    Bell { by: PlayerId },
+    Bleat { id: BodyId },
+    Honk { at: [f32; 3], item: Item },
+    Punch { by: PlayerId, at: [f32; 3], hit: bool },
+    /// Hors de combat, des étoiles autour de la tête.
+    Ko { id: BodyId },
+    Shot { id: u16, by: BodyId, shot: Shot, from: [f32; 3], vel: [f32; 3] },
+    Burst { id: u16, shot: Shot, at: [f32; 3] },
+    /// Un clin d'œil de plus.
+    Secret { player: PlayerId, k: u8, points: u32 },
+    /// Un texte à lire, pour soi seul.
+    Read { title: String, text: String },
+    Star { player: PlayerId, k: u8 },
+    Block { k: u8 },
+    /// Un signe relevé pour tout le monde.
+    Sign { player: PlayerId, k: u8 },
+    /// BONG sur l'iris fermé.
+    Bong { ring: u8 },
+    /// Le vortex qui jaillit.
+    Vortex,
+    Cross { at: [f32; 3] },
+    Ufo { at: [f32; 3] },
+    Dragon { on: bool },
+    /// L'aileron tourne autour de ce joueur.
+    Fin { player: PlayerId },
+    Wish { player: PlayerId, k: u8 },
+    /// Projette un joueur.
+    Launch { player: PlayerId, vel: [f32; 3], loose: f32 },
+    /// Cloue un joueur sur place.
+    Stun { player: PlayerId, seconds: f32 },
+    Teleport { player: PlayerId, at: [f32; 3], yaw: f32 },
+    /// Quelqu'un poursuit ce joueur, ou l'a perdu de vue.
+    Chased { player: PlayerId, by: Who, on: bool },
+    Caught { player: PlayerId, by: Who },
+    Cannon,
+    Sneeze { at: [f32; 3] },
+    Knock { door: u8, open: bool },
+    Rocket { at: [f32; 3], color: u8 },
+    Emote { player: PlayerId, emote: Emote },
+    Bite,
+    Fishing(bool),
+    Button { player: PlayerId, k: u8 },
+    Checkpoint { player: PlayerId, k: u8 },
+    Pad { k: u8, good: bool },
+    Ask(Ask),
+    /// La réponse : la bonne, et pourquoi.
+    Told { right: bool, answer: String, why: String },
+    Unask,
+    FlashOver { ranking: Vec<(PlayerId, u32)>, text: String },
+    Pet { at: [f32; 3] },
+    Dig { at: [f32; 3] },
+    Joined(PlayerId),
+    Left(PlayerId),
+}
+
+/// À qui s'adresse un message.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum To {
+    All,
+    One(PlayerId),
+}
+
+pub fn encode<T: Serialize>(v: &T) -> Vec<u8> {
+    postcard::to_stdvec(v).expect("ces types se sérialisent toujours")
+}
+
+pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
+    postcard::from_bytes(bytes).ok()
+}
+
+/// Un nom présentable : court, sans caractères de contrôle.
+pub fn tidy(name: &str) -> String {
+    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " '-_.!?".contains(*c)).take(14).collect();
+    let clean = clean.trim();
+    if clean.is_empty() { "Sacripant".into() } else { clean.into() }
+}
+
+/// Les boutons dorés cachés sur l'île, aux mêmes endroits chez tout le monde.
+pub fn buttons(island: &world::Island) -> Vec<Vec3> {
+    let on = |x: f32, z: f32, up: f32| vec3(x, island.ground(x, z).max(0.0) + up, z);
+    let s = |n: &str| island.spot(n).at;
+    let mut all = vec![
+        // Bien en vue, pour comprendre le principe.
+        on(4.0, 24.0, 0.8),
+        on(-8.0, 5.5, 0.8),
+        s("ponton") + vec3(0.0, 0.8, -1.0),
+        s("belvedere") + Vec3::Y * 0.8,
+        s("phare") + vec3(2.6, 0.8, 0.0),
+        s("plongeoir") + vec3(3.0, 0.8, 1.6),
+        s("moulin") + vec3(0.0, 4.9, 0.0),
+        s("cloche") + vec3(1.3, -5.0, 1.3),
+        s("statue") + vec3(0.0, 1.9, 0.0),
+        s("fontaine") + vec3(0.0, 4.4, 0.0),
+        s("ilotSphinx") + vec3(-4.0, 0.8, 3.0),
+        s("souvenir") + vec3(3.0, 0.8, 1.0),
+        s("tresor") + vec3(-4.0, 0.8, 2.0),
+        s("geant") + vec3(0.0, 10.4, 0.0),
+        s("epee") + vec3(3.0, 0.8, 1.0),
+        s("ruines") + vec3(0.0, 5.9, 0.0),
+        s("canon") + vec3(-7.0, 0.8, 3.0),
+        s("lac") + vec3(1.0, 0.7, 2.0),
+        s("clairiere") + vec3(0.0, 9.0, -5.2),
+        s("butA") + vec3(-1.0, 3.6, 0.0),
+        s("campement") + vec3(5.0, 5.8, -4.0),
+        s("epouvantail") + vec3(0.0, 1.2, 0.0),
+        s("rive") + vec3(0.0, 0.8, 0.0),
+        s("puits") + vec3(0.0, 4.4, 0.0),
+    ];
+    // Des toits : chaque maison sur trois en cache un.
+    let roofs = island.things.iter().filter(|t| t.model.starts_with("house") || t.model.starts_with("cottage")).step_by(3);
+    all.extend(roofs.map(|t| t.at + Vec3::Y * (if t.model.starts_with("house2") { 8.9 } else { 6.4 })));
+    for (x, z) in [(20.0, 52.0), (-28.0, 62.0), (86.0, -24.0), (-60.0, 30.0), (30.0, -60.0), (-20.0, -62.0), (-84.0, -30.0), (64.0, 40.0)] {
+        all.push(on(x, z, 0.8));
+    }
+    all.truncate(40);
+    all
+}

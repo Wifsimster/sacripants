@@ -4,6 +4,8 @@ pub mod island;
 pub mod models;
 pub mod noise;
 pub mod phys;
+pub mod secrets;
+pub mod signs;
 
 pub use glam;
 pub use island::{Island, Solid, Spot, Thing, facing};

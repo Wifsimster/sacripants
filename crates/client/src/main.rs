@@ -2,10 +2,14 @@
 
 mod eye;
 mod look;
+mod menu;
 mod rig;
 mod scenery;
+mod settings;
 mod shots;
 mod stroll;
+mod tableaux;
+mod ui;
 
 use std::sync::Arc;
 
@@ -16,14 +20,21 @@ use world::Island;
 
 fn main() {
     let shots = shots::asked();
+    let pages = std::env::args().any(|a| a == "--pages");
+    let teaser = tableaux::asked();
+    // Une photo de présentation se prend en 4K, plus grand que l'écran s'il le faut.
+    let big = teaser.as_ref().map(tableaux::size).or(pages.then_some((1920, 1080)));
+    let photo = teaser.is_some() || shots.is_some();
     let mut app = App::new();
     app.add_plugins((
         EmbeddedAssetPlugin { mode: PluginMode::ReplaceDefault },
         DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Sacripants !".into(),
-                resolution: WindowResolution::new(1600, 900),
-                present_mode: if shots.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                resolution: big.map_or(WindowResolution::new(1600, 900), |(w, h)| WindowResolution::new(w, h).with_scale_factor_override(1.0)),
+                decorations: big.is_none(),
+                resizable: big.is_none(),
+                present_mode: if shots.is_some() || big.is_some() { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
                 ..default()
             }),
             ..default()
@@ -31,9 +42,18 @@ fn main() {
     ));
     app.insert_resource(ClearColor(Color::BLACK));
     app.insert_resource(look::Land(Arc::new(Island::new())));
-    app.add_plugins((look::LookPlugin, rig::RigPlugin, eye::EyePlugin, scenery::SceneryPlugin, stroll::StrollPlugin));
+    app.add_plugins((look::LookPlugin, rig::RigPlugin, eye::EyePlugin, scenery::SceneryPlugin, stroll::StrollPlugin, tableaux::ScenePlugin, ui::UiPlugin, menu::MenuPlugin));
+    if photo {
+        app.insert_resource(menu::Menu::photo());
+    }
+    if pages {
+        app.add_plugins(shots::PagesPlugin);
+    }
     if let Some(list) = shots {
         app.add_plugins(shots::ShotsPlugin(list));
+    }
+    if let Some(only) = teaser {
+        app.add_plugins(tableaux::TeaserPlugin(only));
     }
     app.run();
 }

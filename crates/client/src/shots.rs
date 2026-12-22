@@ -3,9 +3,11 @@
 
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use world::island::CAVE;
 
 use crate::eye::Eye;
 use crate::look::{Hour, Land};
+use crate::menu::{Menu, Page};
 use crate::stroll::Hero;
 
 #[derive(Clone, Debug)]
@@ -66,7 +68,10 @@ fn take(
     };
     if todo.wait < 0.0 {
         // On pose l'enfant là, et l'œil derrière.
-        let y = land.0.ground(shot.at.x, shot.at.y).max(land.0.water(shot.at.x, shot.at.y).map_or(-99.0, |w| w - 0.8));
+        let mut y = land.0.ground(shot.at.x, shot.at.y).max(land.0.water(shot.at.x, shot.at.y).map_or(-99.0, |w| w - 0.8));
+        if shot.name.starts_with("grotte") {
+            y = CAVE.y + 0.5;
+        }
         hero.walker.at = vec3(shot.at.x, y + 0.1, shot.at.y);
         hero.walker.yaw = shot.yaw + std::f32::consts::PI;
         (eye.yaw, eye.pitch, eye.far, eye.now) = (shot.yaw, shot.pitch, shot.far, shot.far);
@@ -87,5 +92,35 @@ fn take(
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{}.png", shot.name)));
         todo.k += 1;
         todo.wait = if todo.k < todo.list.len() { -1.0 } else { 0.0 };
+    }
+}
+
+/// `--pages` : photographie chaque page du menu, puis l'arrivée dans le jeu.
+pub struct PagesPlugin;
+
+impl Plugin for PagesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, leaf);
+    }
+}
+
+fn leaf(mut commands: Commands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut at: Local<(usize, f32, bool)>, mut exit: MessageWriter<AppExit>) {
+    let all = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Title, Page::Play, Page::Pause];
+    let (k, spent, shot) = &mut *at;
+    *spent += time.delta_secs();
+    let ready = if *k == 0 { 6.0 } else { 2.4 };
+    if *spent > ready && !*shot {
+        *shot = true;
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/page{k}-{:?}.png", menu.page)));
+    }
+    // La page ne tourne qu'une fois la photo prise.
+    if *spent > ready + 0.4 {
+        (*k, *spent, *shot) = (*k + 1, 0.0, false);
+        match all.get(*k) {
+            Some(p) => menu.page = *p,
+            None => {
+                exit.write(AppExit::Success);
+            }
+        }
     }
 }

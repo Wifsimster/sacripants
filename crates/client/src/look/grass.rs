@@ -105,6 +105,7 @@ fn sow(island: &Island, c: IVec2, reach: f32) -> Option<(Mesh, Aabb)> {
         thick *= 1.0 - smooth(0.12, 0.42, ways[0]);
         thick *= 1.0 - smooth(0.2, 0.7, ways[1]);
         thick *= 1.0 - smooth(0.2, 0.5, ways[2]);
+        thick *= 1.0 - smooth(0.12, 0.4, island.snow[k]);
         thick *= 0.35 + 0.65 * smooth(0.25, 0.6, patchy);
         if roll > thick {
             continue;

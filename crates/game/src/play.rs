@@ -1,0 +1,686 @@
+//! La partie elle-même : qui est là, l'heure qu'il est, et ce que chaque pas de temps déclenche.
+
+use std::collections::HashSet;
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+use world::glam::{Quat, Vec2, Vec3, vec2, vec3};
+use world::island::DEEP;
+use world::noise::Dice;
+use world::phys::TALL;
+use world::rapier::prelude::*;
+use world::{Island, Scene};
+
+use crate::flash::Flash;
+use crate::folk::Folk;
+use crate::props::Prop;
+use crate::quiz::Question;
+use crate::roads::Roads;
+use crate::secrets::SECRETS;
+use crate::*;
+
+/// L'heure du matin au début de la journée, celle du soir à la fin.
+const MORNING: f32 = 0.06;
+const EVENING: f32 = 0.70;
+/// Durée de la remise des prix.
+pub const CEREMONY: f32 = 48.0;
+
+/// Ce qu'une personne a fait de sa journée, pour les prix farfelus.
+#[derive(Clone, Default, Debug)]
+pub struct Tally {
+    pub walked: f32,
+    pub swum: f32,
+    pub flown: f32,
+    pub chased: u32,
+    pub caught: u32,
+    pub punches: u32,
+    pub punched: u32,
+    pub snow: u32,
+    pub throws: u32,
+    pub eaten: u32,
+    pub petted: u32,
+    pub talks: u32,
+    pub flashes: u32,
+    pub riddles: u32,
+    pub hats: u32,
+    pub hidden: f32,
+}
+
+pub struct Player {
+    pub info: PlayerInfo,
+    pub token: [u8; 16],
+    pub at: Vec3,
+    pub vel: Vec3,
+    pub yaw: f32,
+    pub stance: Stance,
+    pub pace: f32,
+    pub(crate) body: RigidBodyHandle,
+    /// Les positions reçues avant cet instant datent d'avant une téléportation.
+    pub(crate) mute: f32,
+    pub(crate) stun: f32,
+    pub(crate) fx_until: f32,
+    /// Coups de poing et boules de neige reçus récemment.
+    pub(crate) bashes: Vec<f32>,
+    pub(crate) chilled: Vec<f32>,
+    pub(crate) wiggle: u8,
+    pub(crate) carried_since: f32,
+    /// Qui vient de nous envoyer valser.
+    pub(crate) flung: Option<(PlayerId, f32, bool)>,
+    /// Le plus haut atteint depuis la dernière fois au sol, et le temps passé sous une poule.
+    pub(crate) top: f32,
+    pub(crate) glide: f32,
+    pub(crate) ride_since: f32,
+    pub(crate) jumped_from: Option<Vec3>,
+    pub(crate) hidden: bool,
+    pub(crate) tomatoes: u8,
+    pub(crate) knocks: Vec<u8>,
+    pub(crate) stalls: u8,
+    pub(crate) hens: u8,
+    pub(crate) busy: f32,
+    pub(crate) fishing: Option<(f32, f32)>,
+    pub(crate) race: Option<(f32, u8)>,
+    pub(crate) simon: Vec<u8>,
+    pub(crate) sphinx: u8,
+    pub(crate) question: Option<Question>,
+    pub(crate) ninja: f32,
+    pub(crate) tally: Tally,
+    /// Points gagnés par épreuve éclair, remis à zéro à chacune.
+    pub(crate) flash: u32,
+}
+
+impl Player {
+    pub fn airborne(&self) -> bool {
+        matches!(self.stance, Stance::Air | Stance::Fall | Stance::Glide)
+    }
+    pub fn free(&self, now: f32) -> bool {
+        self.info.online && now >= self.stun && self.info.by.is_none() && self.info.fx != Some(Fx::Snowman)
+    }
+    /// Le milieu du corps.
+    pub fn chest(&self) -> Vec3 {
+        self.at + Vec3::Y * 0.7
+    }
+}
+
+pub struct Game {
+    pub island: Arc<Island>,
+    pub(crate) scene: Scene,
+    pub(crate) roads: Roads,
+    pub(crate) dice: Dice,
+    pub tick: u32,
+    pub(crate) now: f32,
+    pub phase: f32,
+    pub stage: Stage,
+    pub players: Vec<Player>,
+    pub(crate) folk: Vec<Folk>,
+    pub(crate) props: Vec<Prop>,
+    pub(crate) shots: Vec<Flying>,
+    pub(crate) next_shot: u16,
+    pub(crate) next_prop: BodyId,
+    pub fix: Fixtures,
+    pub(crate) flash: Option<Flash>,
+    pub(crate) next_flash: f32,
+    /// Force le prochain défi, pour les essais.
+    pub(crate) last_flash: Option<FlashKind>,
+    pub(crate) race_best: Option<(PlayerId, f32)>,
+    /// Premier à avoir fait chaque bêtise et trouvé chaque clin d'œil.
+    pub(crate) firsts: u64,
+    pub(crate) first_secrets: u64,
+    pub(crate) seen: HashSet<u64>,
+    /// Ce qui doit arriver plus tard.
+    pub(crate) later: Vec<(f32, Later)>,
+    pub(crate) buttons: Vec<Vec3>,
+    pub(crate) stage_since: f32,
+    pub(crate) ufo_done: bool,
+    pub(crate) fin_next: f32,
+    pub(crate) simon: Vec<u8>,
+    out: Vec<(To, Event)>,
+    sent: Option<State>,
+}
+
+pub(crate) struct Flying {
+    pub id: u16,
+    pub shot: Shot,
+    pub by: BodyId,
+    pub at: Vec3,
+    pub vel: Vec3,
+    pub until: f32,
+}
+
+/// Des suites qui prennent un peu de temps.
+#[derive(Clone, Debug)]
+pub(crate) enum Later {
+    DoorOpens { door: u8, by: PlayerId },
+    WellSpits { item: Item, by: PlayerId },
+    Rocket { at: Vec3, color: u8 },
+    GiantSleeps,
+    FireAgain,
+    BoatBack,
+    DragonLeaves,
+    BlockAgain(u8),
+    DigAgain(u8),
+    Boulder { by: PlayerId },
+    UfoLift { id: BodyId, from: Vec3, until: f32 },
+    TomatoRain { until: f32 },
+    SwordBack,
+    Say { who: BodyId, text: String },
+    Tell { player: PlayerId, title: String, text: String },
+}
+
+pub(crate) fn flat(v: Vec3) -> Vec2 {
+    vec2(v.x, v.z)
+}
+
+pub(crate) fn body_groups(member: Group, with: Group) -> InteractionGroups {
+    InteractionGroups::new(member, with, InteractionTestMode::And)
+}
+
+impl Game {
+    pub fn new(island: Arc<Island>, seed: u32) -> Self {
+        let scene = Scene::new(&island);
+        let roads = Roads::new(&scene, &island);
+        let buttons = buttons(&island);
+        let mut game = Self {
+            island,
+            scene,
+            roads,
+            dice: Dice::new(seed),
+            tick: 0,
+            now: 0.0,
+            phase: 0.25,
+            stage: Stage::Lobby,
+            players: vec![],
+            folk: vec![],
+            props: vec![],
+            shots: vec![],
+            next_shot: 0,
+            next_prop: PROPS,
+            fix: Fixtures::default(),
+            flash: None,
+            next_flash: 60.0,
+            last_flash: None,
+            race_best: None,
+            firsts: 0,
+            first_secrets: 0,
+            seen: HashSet::new(),
+            later: vec![],
+            buttons,
+            stage_since: 0.0,
+            ufo_done: false,
+            fin_next: 0.0,
+            simon: vec![],
+            out: vec![],
+            sent: None,
+        };
+        game.settle_folk();
+        game.scatter();
+        game.draw_address();
+        game
+    }
+
+    // ------------------------------------------------------------- joueurs
+
+    /// Entre dans la partie, ou y revient avec le même jeton.
+    pub fn join(&mut self, name: &str, looks: Looks, token: [u8; 16]) -> Result<PlayerId, Refusal> {
+        if let Some(p) = self.players.iter_mut().find(|p| p.token == token) {
+            p.info.online = true;
+            p.info.name = tidy(name);
+            p.info.looks = looks;
+            let id = p.info.id;
+            self.tell(To::All, Event::Joined(id));
+            return Ok(id);
+        }
+        // Une place libre, sinon celle de quelqu'un qui est parti depuis longtemps et n'a rien marqué.
+        let id = (0..MAX_PLAYERS as u8).find(|id| self.players.iter().all(|p| p.info.id != *id)).or_else(|| {
+            let gone = self.players.iter().filter(|p| !p.info.online).min_by_key(|p| p.info.score)?.info.id;
+            self.forget(gone);
+            Some(gone)
+        });
+        let Some(id) = id else { return Err(Refusal::Full) };
+        let a = id as f32 / 8.0 * TAU + 0.6;
+        let at = self.on_ground(a.sin() * 7.5, a.cos() * 7.5);
+        let (body, _) = self.scene.world.insert(
+            RigidBodyBuilder::kinematic_position_based().translation(at + Vec3::Y * TALL / 2.0),
+            ColliderBuilder::capsule_y(TALL / 2.0 - 0.3, 0.3).friction(0.2).collision_groups(body_groups(Group::GROUP_2, Group::GROUP_3)),
+        );
+        self.players.push(Player {
+            info: PlayerInfo {
+                id,
+                name: tidy(name),
+                looks,
+                online: true,
+                score: 0,
+                pranks: 0,
+                secrets: 0,
+                buttons: 0,
+                purse: 0,
+                hat: None,
+                hold: None,
+                ride: None,
+                carry: None,
+                by: None,
+                seat: None,
+                snow: 0,
+                fx: None,
+            },
+            token,
+            at,
+            vel: Vec3::ZERO,
+            yaw: a + PI,
+            stance: Stance::Stand,
+            pace: 0.0,
+            body,
+            mute: 0.0,
+            stun: 0.0,
+            fx_until: 0.0,
+            bashes: vec![],
+            chilled: vec![],
+            wiggle: 0,
+            carried_since: 0.0,
+            flung: None,
+            top: at.y,
+            glide: 0.0,
+            ride_since: 0.0,
+            jumped_from: None,
+            hidden: false,
+            tomatoes: 0,
+            knocks: vec![],
+            stalls: 0,
+            hens: 0,
+            busy: 0.0,
+            fishing: None,
+            race: None,
+            simon: vec![],
+            sphinx: 0,
+            question: None,
+            ninja: 0.0,
+            tally: Tally::default(),
+            flash: 0,
+        });
+        self.players.sort_by_key(|p| p.info.id);
+        self.tell(To::All, Event::Joined(id));
+        self.teleport(id, at, a + PI);
+        Ok(id)
+    }
+
+    pub fn leave(&mut self, id: PlayerId) {
+        self.let_go(id);
+        let Some(p) = self.player_mut(id) else { return };
+        if !p.info.online {
+            return;
+        }
+        p.info.online = false;
+        p.info.seat = None;
+        p.question = None;
+        self.tell(To::All, Event::Left(id));
+        // En attendant le départ, une place abandonnée se libère tout de suite.
+        if self.stage == Stage::Lobby {
+            self.forget(id);
+        }
+    }
+
+    fn forget(&mut self, id: PlayerId) {
+        self.let_go(id);
+        if let Some(k) = self.players.iter().position(|p| p.info.id == id) {
+            let p = self.players.remove(k);
+            self.scene.world.remove_body(p.body);
+        }
+    }
+
+    pub fn motion(&mut self, id: PlayerId, m: Motion) {
+        let now = self.now;
+        let Some(p) = self.player_mut(id) else { return };
+        if !m.sane() || now < p.mute {
+            return;
+        }
+        let was = p.at;
+        p.at = m.at();
+        p.vel = m.vel();
+        p.yaw = m.yaw;
+        p.stance = Stance::from_u8(m.stance).unwrap_or_default();
+        p.pace = m.pace;
+        let step = p.at.distance(was).min(3.0);
+        match p.stance {
+            Stance::Swim => p.tally.swum += step,
+            Stance::Air | Stance::Fall | Stance::Glide => p.tally.flown += step,
+            _ => p.tally.walked += step,
+        }
+    }
+
+    pub(crate) fn teleport(&mut self, id: PlayerId, at: Vec3, yaw: f32) {
+        let mute = self.now + 0.35;
+        if let Some(p) = self.player_mut(id) {
+            (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
+            p.info.seat = None;
+        }
+        self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
+    }
+
+    /// Lâche tout : objet, copain, monture.
+    pub(crate) fn let_go(&mut self, id: PlayerId) {
+        self.drop_held(id, Vec3::ZERO);
+        let Some(p) = self.player_mut(id) else { return };
+        let (carry, by) = (p.info.carry.take(), p.info.by.take());
+        p.info.ride = None;
+        p.info.seat = None;
+        p.fishing = None;
+        if let Some(q) = carry.and_then(|c| self.player_mut(c)) {
+            q.info.by = None;
+        }
+        if let Some(q) = by.and_then(|c| self.player_mut(c)) {
+            q.info.carry = None;
+        }
+    }
+
+    pub fn player(&self, id: PlayerId) -> Option<&Player> {
+        self.players.iter().find(|p| p.info.id == id)
+    }
+    pub(crate) fn player_mut(&mut self, id: PlayerId) -> Option<&mut Player> {
+        self.players.iter_mut().find(|p| p.info.id == id)
+    }
+    pub(crate) fn online(&self) -> Vec<PlayerId> {
+        self.players.iter().filter(|p| p.info.online).map(|p| p.info.id).collect()
+    }
+    /// Où est ce corps, quel qu'il soit.
+    pub fn whereabouts(&self, id: BodyId) -> Option<Vec3> {
+        match id {
+            ..FOLK => self.player(id as u8).map(|p| p.at),
+            FOLK..PROPS => self.folk.get((id - FOLK) as usize).map(|f| f.walker.at),
+            _ => self.prop(id).map(|p| p.at),
+        }
+    }
+    /// Un point posé sur le sol.
+    pub(crate) fn on_ground(&self, x: f32, z: f32) -> Vec3 {
+        let y = self.island.ground(x, z);
+        vec3(x, self.scene.floor(vec3(x, y + 0.5, z)).unwrap_or(y).max(y), z)
+    }
+
+    // -------------------------------------------------------------- score
+
+    pub(crate) fn tell(&mut self, to: To, event: Event) {
+        self.out.push((to, event));
+    }
+    pub(crate) fn say(&mut self, who: BodyId, text: impl Into<String>) {
+        self.tell(To::All, Event::Say { who, text: text.into() });
+    }
+    pub(crate) fn scoring(&self) -> bool {
+        matches!(self.stage, Stage::Day { .. })
+    }
+    pub(crate) fn has(&self, id: PlayerId, prank: Prank) -> bool {
+        self.player(id).is_some_and(|p| p.info.pranks & prank.bit() != 0)
+    }
+
+    /// Une bêtise accomplie. Compte une fois par personne ; la première vaut plus, et sans témoin aussi.
+    pub(crate) fn crime(&mut self, id: PlayerId, prank: Prank, at: Vec3) {
+        if !self.scoring() || self.has(id, prank) || self.player(id).is_none() {
+            return;
+        }
+        let unseen = !self.anyone_watching(id, at);
+        let first = self.firsts & prank.bit() == 0;
+        self.firsts |= prank.bit();
+        let mut points = prank.entry().points as f32;
+        points *= if unseen { 1.5 } else { 1.0 } + if first && self.online().len() > 1 { 0.5 } else { 0.0 };
+        let points = (points / 10.0).round() as u32 * 10;
+        let Some(p) = self.player_mut(id) else { return };
+        p.info.pranks |= prank.bit();
+        p.info.score += points;
+        self.tell(To::All, Event::Prank { player: id, prank, points, first, unseen });
+    }
+
+    /// Un clin d'œil découvert.
+    pub(crate) fn wink(&mut self, id: PlayerId, k: usize) {
+        let Some(p) = self.player(id) else { return };
+        if k >= SECRETS.len() || p.info.secrets & (1 << k) != 0 {
+            return;
+        }
+        let points = if self.scoring() { if self.first_secrets & (1 << k) == 0 { 60 } else { 40 } } else { 0 };
+        self.first_secrets |= 1 << k;
+        let Some(p) = self.player_mut(id) else { return };
+        p.info.secrets |= 1 << k;
+        p.info.score += points;
+        self.tell(To::All, Event::Secret { player: id, k: k as u8, points });
+    }
+
+    pub(crate) fn reward(&mut self, id: PlayerId, points: u32, why: &str) {
+        if !self.scoring() || points == 0 {
+            return;
+        }
+        if let Some(p) = self.player_mut(id) {
+            p.info.score += points;
+            self.tell(To::All, Event::Points { player: id, points, why: why.into() });
+        }
+    }
+
+    // -------------------------------------------------------------- temps
+
+    pub fn start(&mut self, minutes: u8) {
+        self.stage = Stage::Day { minutes };
+        self.stage_since = self.now;
+        self.phase = MORNING;
+        self.next_flash = self.now + 75.0;
+        self.flash = None;
+        (self.firsts, self.first_secrets, self.ufo_done, self.race_best) = (0, 0, false, None);
+        self.later.clear();
+        self.fix = Fixtures::default();
+        self.shots.clear();
+        for p in std::mem::take(&mut self.props) {
+            self.scene.world.remove_body(p.body);
+        }
+        self.next_prop = PROPS;
+        self.scatter();
+        self.settle_folk();
+        self.draw_address();
+        let ids: Vec<_> = self.players.iter().map(|p| p.info.id).collect();
+        for id in ids {
+            if !self.player(id).is_some_and(|p| p.info.online) {
+                self.forget(id);
+                continue;
+            }
+            let Some(p) = self.player_mut(id) else { continue };
+            p.info = PlayerInfo { score: 0, pranks: 0, secrets: 0, buttons: 0, purse: 0, hold: None, ride: None, carry: None, by: None, seat: None, snow: 0, fx: None, hat: None, ..p.info.clone() };
+            (p.question, p.fishing, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
+            (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
+            p.knocks.clear();
+            p.tally = Tally::default();
+            let a = id as f32 / 8.0 * TAU + 0.6;
+            let at = self.on_ground(a.sin() * 7.5, a.cos() * 7.5);
+            self.teleport(id, at, a + PI);
+        }
+        self.tell(To::All, Event::Notice("Une journée. Un carnet. Pas de témoins.".into()));
+    }
+
+    pub(crate) fn skip(&mut self) {
+        match self.stage {
+            Stage::Lobby => self.start(15),
+            Stage::Day { .. } => self.crown(),
+            Stage::Ceremony(_) => self.back_to_lobby(),
+        }
+    }
+
+    fn back_to_lobby(&mut self) {
+        self.stage = Stage::Lobby;
+        self.phase = 0.25;
+        self.stage_since = self.now;
+        let gone: Vec<_> = self.players.iter().filter(|p| !p.info.online).map(|p| p.info.id).collect();
+        for id in gone {
+            self.forget(id);
+        }
+    }
+
+    pub fn step(&mut self) {
+        self.tick += 1;
+        self.now += STEP;
+        match self.stage {
+            Stage::Lobby => {}
+            Stage::Day { minutes: 0 } => self.phase = (self.phase + STEP / (24.0 * 60.0)).rem_euclid(1.0),
+            Stage::Day { minutes } => {
+                self.phase += STEP * (EVENING - MORNING) / (minutes as f32 * 60.0);
+                if self.phase >= EVENING {
+                    self.crown();
+                }
+            }
+            Stage::Ceremony(_) => {
+                self.phase = (self.phase + STEP * 0.004).min(0.8);
+                if self.now - self.stage_since > CEREMONY {
+                    self.back_to_lobby();
+                }
+            }
+        }
+        self.live();
+        self.mind_folk();
+        self.mind_props();
+        self.scene.world.integration_parameters.dt = STEP;
+        self.scene.world.step();
+        self.after_physics();
+        self.fly();
+        self.wonder();
+        self.run_flash();
+        self.run_later();
+    }
+
+    /// Ce que chaque joueur subit ou accomplit sans rien demander.
+    fn live(&mut self) {
+        let now = self.now;
+        let ids = self.online();
+        for id in ids {
+            // Porté : on suit les mains de celui qui porte.
+            let by = self.player(id).and_then(|p| p.info.by);
+            if let Some(q) = by.and_then(|b| self.player(b)) {
+                let at = q.at + Vec3::Y * 1.45;
+                let since = self.player(id).map_or(now, |p| p.carried_since);
+                if now - since > 9.0 || q.info.carry != Some(id) || !q.info.online {
+                    self.release(id);
+                } else if let Some(p) = self.player_mut(id) {
+                    p.at = at;
+                }
+            }
+            let (water, snow, ground) = {
+                let Some(p) = self.player(id) else { continue };
+                let deep = p.at.y < DEEP;
+                (if deep { None } else { self.island.water(p.at.x, p.at.z).filter(|w| p.at.y < w - 0.5) }, !deep && self.island.snow_at(p.at.x, p.at.z) > 0.35, self.island.ground(p.at.x, p.at.z))
+            };
+            let Some(p) = self.player_mut(id) else { continue };
+            let body = p.body;
+            let mut done = vec![];
+            if snow && p.info.snow < 5 && p.pace > 0.05 && !p.airborne() {
+                p.info.snow = 5;
+            }
+            if p.info.fx.is_some() && now > p.fx_until {
+                p.info.fx = None;
+            }
+            // Les chutes, les vols et les plongeons.
+            if p.stance == Stance::Glide {
+                p.glide += STEP;
+                if p.glide > 3.0 {
+                    done.push(Prank::HenGlide);
+                }
+            }
+            if p.airborne() {
+                p.top = p.top.max(p.at.y);
+            } else {
+                if water.is_some() && p.top - p.at.y > 13.0 {
+                    done.push(Prank::LighthouseDive);
+                }
+                if let Some(from) = p.jumped_from.take()
+                    && flat(from).distance(flat(p.at)) > 6.0
+                {
+                    done.push(Prank::SwingJump);
+                }
+                p.top = p.at.y;
+                p.glide = 0.0;
+            }
+            if p.info.ride.is_some() && now - p.ride_since > 5.0 {
+                done.push(Prank::RideSheep);
+            }
+            let mut credit = None;
+            if let Some((who, when, thrown)) = p.flung {
+                if water.is_some() {
+                    credit = Some((who, thrown));
+                }
+                if water.is_some() || now - when > 5.0 {
+                    p.flung = None;
+                }
+            }
+            p.ninja = if p.stance == Stance::Ninja { p.ninja + STEP } else { 0.0 };
+            let ninja = p.ninja > 1.5;
+            let sunk = p.at.y < ground - 4.0 && p.at.y > DEEP + 5.0;
+            let at = p.at;
+            for prank in done {
+                self.crime(id, prank, at);
+            }
+            if ninja {
+                self.wink(id, secret::ARMS_BACK);
+            }
+            if let Some((who, _)) = credit {
+                self.crime(who, Prank::PushFriend, at);
+            }
+            if sunk {
+                let up = self.on_ground(at.x, at.z);
+                self.teleport(id, up, 0.0);
+            }
+            if let Some(b) = self.scene.world.bodies.get_mut(body) {
+                b.set_next_kinematic_translation(at + Vec3::Y * TALL / 2.0);
+            }
+        }
+    }
+
+    pub(crate) fn soon(&mut self, seconds: f32, what: Later) {
+        self.later.push((self.now + seconds, what));
+    }
+
+    fn run_later(&mut self) {
+        let now = self.now;
+        let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.later).into_iter().partition(|l| l.0 <= now);
+        self.later = wait;
+        for (_, what) in due {
+            self.happen(what);
+        }
+    }
+
+    // ---------------------------------------------------- ce que l'on envoie
+
+    pub fn drain(&mut self) -> Vec<(To, Event)> {
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn state(&self) -> State {
+        State {
+            stage: self.stage.clone(),
+            players: self.players.iter().map(|p| p.info.clone()).collect(),
+            folk: self.folk.iter().map(|f| f.info()).collect(),
+            props: self.props.iter().filter(|p| p.there()).map(|p| PropInfo { id: p.id, item: p.item, hat: p.hat }).collect(),
+            fixtures: self.fix.clone(),
+            flash: self.flash.as_ref().map(|f| self.flash_info(f)),
+            race: self.race_best,
+        }
+    }
+
+    /// L'état, seulement s'il a changé depuis la dernière fois.
+    pub fn news(&mut self) -> Option<State> {
+        let now = self.state();
+        if self.sent.as_ref() == Some(&now) {
+            return None;
+        }
+        self.sent = Some(now.clone());
+        Some(now)
+    }
+
+    /// Les positions, en paquets qui tiennent chacun dans un datagramme.
+    pub fn snaps(&self) -> Vec<Snap> {
+        let mut poses: Vec<Pose> = vec![];
+        for p in self.players.iter().filter(|p| p.info.online) {
+            poses.push(Pose::new(p.info.id as BodyId, p.at, Quat::from_rotation_y(p.yaw), p.stance, p.pace));
+        }
+        for (k, f) in self.folk.iter().enumerate() {
+            poses.push(Pose::new(FOLK + k as BodyId, f.walker.at, Quat::from_rotation_y(f.walker.yaw), f.stance(self.now), f.pace()));
+        }
+        // Les objets qui bougent, puis quelques-uns des autres, à tour de rôle.
+        let turn = self.tick as usize / 2;
+        let count = self.props.len().max(1);
+        for (k, p) in self.props.iter().enumerate().filter(|(_, p)| p.there() && p.holder.is_none()) {
+            if p.awake || (k + count - turn % count) % count < 6 {
+                poses.push(Pose::new(p.id, p.at, p.turn, Stance::Stand, p.pace));
+            }
+        }
+        poses.chunks(56).map(|c| Snap { tick: self.tick, phase: self.phase, poses: c.to_vec() }).collect()
+    }
+}

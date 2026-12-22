@@ -1,0 +1,208 @@
+//! Les briques de l'interface : les couleurs du logo, des planches penchées, du papier épais.
+//! Tout est dessiné pour 1920 × 1080, puis mis à l'échelle de la fenêtre.
+
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::text::FontWeight;
+use bevy::ui::Pressed;
+use bevy::ui_widgets::{Activate, Button};
+use bevy::window::PrimaryWindow;
+
+pub const PLUM: u32 = 0x43154f;
+pub const DEEP: u32 = 0x2a0b36;
+pub const PAPER: u32 = 0xfff8e2;
+pub const SHADE: u32 = 0xf0dfbd;
+pub const GOLD: u32 = 0xffc22e;
+pub const RED: u32 = 0xf2413f;
+
+pub fn hex(c: u32) -> Color {
+    let [_, r, g, b] = c.to_be_bytes();
+    Color::srgb_u8(r, g, b)
+}
+
+#[derive(Resource)]
+pub struct Fonts {
+    title: Handle<Font>,
+    body: Handle<Font>,
+    pub logo: Handle<Image>,
+}
+
+impl FromWorld for Fonts {
+    fn from_world(world: &mut World) -> Self {
+        let assets = world.resource::<AssetServer>();
+        Self { title: assets.load("fonts/LilitaOne.ttf"), body: assets.load("fonts/Fredoka.ttf"), logo: assets.load("ui/logo.png") }
+    }
+}
+
+impl Fonts {
+    fn bold(&self, text: &str, size: f32, color: u32, side: Justify) -> impl Bundle + use<> {
+        (
+            Text::new(text),
+            TextFont { font: self.title.clone().into(), font_size: FontSize::Px(size), ..default() },
+            TextColor(hex(color)),
+            TextLayout::new(side, LineBreak::WordBoundary),
+            Pickable::IGNORE,
+        )
+    }
+    /// Titres, boutons et chiffres.
+    pub fn big(&self, text: &str, size: f32, color: u32) -> impl Bundle + use<> {
+        self.bold(text, size, color, Justify::Center)
+    }
+    /// Un intitulé, calé à gauche.
+    pub fn label(&self, text: &str, size: f32, color: u32) -> impl Bundle + use<> {
+        self.bold(text, size, color, Justify::Left)
+    }
+    /// Texte courant.
+    pub fn text(&self, text: &str, size: f32, color: u32) -> impl Bundle + use<> {
+        (
+            Text::new(text),
+            TextFont { font: self.body.clone().into(), font_size: FontSize::Px(size), weight: FontWeight(550), ..default() },
+            TextColor(hex(color)),
+            TextLayout::new(Justify::Left, LineBreak::WordBoundary),
+            Pickable::IGNORE,
+        )
+    }
+}
+
+/// Comment une pièce entre en scène, penche, et réagit quand on la vise.
+#[derive(Component, Clone, Copy)]
+pub struct Motion {
+    delay: f32,
+    age: f32,
+    from: Vec2,
+    tilt: f32,
+    /// De 0 à 1 : visée ou non.
+    lit: f32,
+    /// Glisse vers la droite quand on la vise.
+    slide: f32,
+}
+
+impl Motion {
+    pub fn new(order: usize, from: Vec2, tilt: f32) -> Self {
+        Self { delay: order as f32 * 0.055, age: 0.0, from, tilt: tilt.to_radians(), lit: 0.0, slide: 0.0 }
+    }
+    pub fn slide(mut self, by: f32) -> Self {
+        self.slide = by;
+        self
+    }
+}
+
+/// Un bouton que le clavier peut atteindre, dans cet ordre.
+#[derive(Component, Clone, Copy)]
+pub struct Order(pub usize);
+
+/// Le bouton visé, à la souris ou au clavier.
+#[derive(Resource, Default)]
+pub struct Pick(pub usize);
+
+/// La couleur d'un bouton au repos, et quand il est visé.
+#[derive(Component, Clone, Copy)]
+pub struct Face(pub u32, pub u32);
+
+/// Bord épais et tranche visible, comme les lettres du logo.
+pub fn plank(node: Node, color: u32, round: f32) -> impl Bundle {
+    (
+        Node { border: px(6).all(), border_radius: BorderRadius::all(px(round)), ..node },
+        BackgroundColor(hex(color)),
+        BorderColor::all(hex(PLUM)),
+        BoxShadow::new(hex(DEEP), px(0), px(9), px(0), px(0)),
+    )
+}
+
+/// Un bouton. `act` dit à la page ce qu'il fait.
+pub fn button<A: Component>(node: Node, face: Face, round: f32, order: usize, motion: Motion, act: A) -> impl Bundle {
+    (
+        Button,
+        Hovered::default(),
+        act,
+        Order(order),
+        face,
+        motion,
+        plank(Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..node }, face.0, round),
+        UiTransform::IDENTITY,
+    )
+}
+
+pub fn column(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() }
+}
+
+pub fn row(gap: f32) -> Node {
+    Node { align_items: AlignItems::Center, column_gap: px(gap), ..default() }
+}
+
+/// Une touche de clavier dessinée.
+pub fn key(p: &mut ChildSpawnerCommands, f: &Fonts, text: &str) {
+    p.spawn((
+        Node { padding: UiRect::axes(px(12), px(2)), min_width: px(40), justify_content: JustifyContent::Center, border: UiRect { left: px(3), right: px(3), top: px(3), bottom: px(6) }, border_radius: BorderRadius::all(px(10)), ..default() },
+        BackgroundColor(hex(PAPER)),
+        BorderColor::all(hex(PLUM)),
+        Pickable::IGNORE,
+    ))
+    .with_children(|p| {
+        p.spawn(f.big(text, 22.0, PLUM));
+    });
+}
+
+pub struct UiPlugin;
+
+impl Plugin for UiPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Fonts>().init_resource::<Pick>().add_systems(Update, (scale, aim, keys, shake).chain());
+    }
+}
+
+fn scale(window: Query<&Window, With<PrimaryWindow>>, mut ui: ResMut<UiScale>) {
+    let Ok(w) = window.single() else { return };
+    let k = (w.height() / 1080.0).min(w.width() / 1720.0).max(0.3);
+    if (ui.0 - k).abs() > 0.001 {
+        ui.0 = k;
+    }
+}
+
+/// La souris vise ce qu'elle survole.
+fn aim(all: Query<(&Hovered, &Order), Changed<Hovered>>, mut pick: ResMut<Pick>) {
+    for (h, o) in &all {
+        if h.get() {
+            pick.0 = o.0;
+        }
+    }
+}
+
+/// Les flèches passent d'un bouton à l'autre, Entrée appuie dessus.
+fn keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, all: Query<(Entity, &Order)>, mut pick: ResMut<Pick>) {
+    let Some(last) = all.iter().map(|b| b.1.0).max() else { return };
+    let step = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::ArrowRight]) as usize;
+    let back = keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::ArrowLeft]) as usize;
+    if step + back > 0 {
+        pick.0 = (pick.0.min(last) + step + (last + 1) * back - back) % (last + 1);
+    }
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+        && let Some((e, _)) = all.iter().find(|b| b.1.0 == pick.0)
+    {
+        commands.trigger(Activate { entity: e });
+    }
+}
+
+fn shake(time: Res<Time<Real>>, pick: Res<Pick>, mut all: Query<(&mut Motion, &mut UiTransform, Option<&Order>, Option<&Face>, Option<&mut BackgroundColor>, Has<Pressed>)>) {
+    let dt = time.delta_secs().min(0.05);
+    for (mut m, mut t, order, face, paint, pressed) in &mut all {
+        m.age += dt;
+        let aimed = order.is_some_and(|o| o.0 == pick.0) as u8 as f32;
+        m.lit += (aimed - m.lit) * (1.0 - (-16.0 * dt).exp());
+        // Dépasse un peu sa place avant de s'y poser.
+        let f = ((m.age - m.delay) / 0.42).clamp(0.0, 1.0) - 1.0;
+        let there = 1.0 + 2.2 * f * f * f + 1.2 * f * f;
+        let gone = m.from * (1.0 - there);
+        let sink = if pressed { 5.0 } else { 0.0 };
+        t.translation = Val2::px(gone.x + m.slide * m.lit, gone.y + sink);
+        t.rotation = Rot2::radians(m.tilt * (1.0 - m.lit));
+        t.scale = Vec2::splat(1.0 + 0.03 * m.lit);
+        if let (Some(face), Some(mut paint)) = (face, paint) {
+            let c = hex(face.0).mix(&hex(face.1), m.lit);
+            if paint.0 != c {
+                paint.0 = c;
+            }
+        }
+    }
+}

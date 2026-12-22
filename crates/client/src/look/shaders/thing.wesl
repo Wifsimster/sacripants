@@ -5,6 +5,8 @@ struct Out {
     @location(2) col: vec4<f32>,
     @location(3) own: vec3<f32>,
     @location(4) sway_glow: vec2<f32>,
+    @location(5) snow: f32,
+    @location(6) local: vec3<f32>,
 }
 
 @vertex
@@ -29,6 +31,7 @@ fn vertex(v: Vertex) -> Out {
     out.nrm = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, v.instance_index));
     out.pos = P;
     out.own = v.position * size * TILE + seed * 7.3;
+    out.local = v.position;
     var tint = vec3(1.0);
     let which = v.uv_b.x;
     let raw = select(tag & 0xffffu, tag >> 16u, which > 0.75);
@@ -37,8 +40,24 @@ fn vertex(v: Vertex) -> Out {
     }
     out.col = vec4(lin(v.color.rgb) * lin(tint), v.color.a);
     out.sway_glow = v.uv;
+    // La neige ne tient que sur ce qui est posé là, pas sur ceux qui passent.
+    out.snow = v.uv_b.y * textureSampleLevel(glow_map, clamped, map_at(m[3].xz), 0.0).a;
     out.clip = position_world_to_clip(P);
     return out;
+}
+
+// Le voile de l'anneau : une eau debout, faite de lumière, qui ondule depuis son milieu.
+fn veil(p: vec2<f32>) -> vec3<f32> {
+    let t = globals.time;
+    let r = length(p);
+    let a = noise0(p * 0.11 + vec2(t * 0.021, -t * 0.017)).r;
+    let b = noise0(p * 0.19 - vec2(t * 0.03, t * 0.011) + a * 0.25).g;
+    let wave = sin(r * 5.2 - t * 2.6 + (a - 0.5) * 17.0) * 0.5 + 0.5;
+    let crest = pow(wave, 5.0) * smoothstep(0.25, 0.75, b);
+    var c = mix(vec3(0.008, 0.07, 0.34), vec3(0.03, 0.3, 0.85), smoothstep(0.2, 0.85, b * 0.6 + wave * 0.4));
+    c += vec3(0.4, 0.78, 1.0) * crest * 1.15;
+    c += vec3(0.1, 0.42, 0.9) * pow(clamp(1.0 - r * 0.45, 0.0, 1.0), 2.0) * 0.6;
+    return c * 1.35 + vec3(0.2, 0.6, 1.0) * smoothstep(1.6, 2.0, r) * 1.2;
 }
 
 @fragment
@@ -54,8 +73,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Un feuillage collé à l'œil s'efface : il ne cache jamais ce qu'on fait.
     if (leaf > 0.0 && dots(in.clip.xy) > smoothstep(2.6, 7.0, distance(view.world_position.xyz, in.pos))) { discard; }
     albedo *= mix(0.78 + 0.36 * n + 0.08 * fine, 1.0, leaf * 0.7);
+    if (in.snow > 0.0) {
+        albedo = mix(albedo, vec3(0.88, 0.93, 1.0), smoothstep(0.28, 0.62, N.y + (n - 0.5) * 0.35) * in.snow);
+    }
     var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
-    let glow = i32(in.sway_glow.y * 3.0 + 0.5);
+    let glow = i32(in.sway_glow.y * 5.0 + 0.5);
     let night = sky.sun.w;
     if (glow == 1) {
         let V = normalize(view.world_position.xyz - in.pos);
@@ -65,6 +87,8 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         c = in.col.rgb * 3.4;
     } else if (glow == 3) {
         c = mix(c, vec3(1.0, 0.56, 0.2) * 4.5, smoothstep(0.15, 0.6, night));
+    } else if (glow == 4) {
+        c = veil(in.local.xy);
     }
     return vec4(hazed(c, in.pos), 1.0);
 }

@@ -15,6 +15,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use world::Island;
+use world::island::{CAVE, CRYSTALS};
 
 pub use sky::Hour;
 
@@ -36,6 +37,7 @@ pub struct Sky {
     pub shallow: Vec4,
     pub deep: Vec4,
     pub moon: Vec4,
+    pub ring: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -155,7 +157,15 @@ pub struct LookPlugin;
 impl Plugin for LookPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((MaterialPlugin::<Paint>::default(), FullscreenMaterialPlugin::<Grade>::default()));
-        let common = include_str!("shaders/common.wesl");
+        // Les cristaux de la grotte éclairent : leurs places viennent de l'île elle-même.
+        let list = |f: &dyn Fn(&(f32, f32, f32, u32)) -> String| CRYSTALS.iter().map(f).collect::<Vec<_>>().join(", ");
+        let places = list(&|(x, z, s, _)| format!("vec4<f32>({:?}, {:?}, {:?}, {s:?})", CAVE.x + x, CAVE.y, CAVE.z + z));
+        let glows = list(&|(.., color)| {
+            let c = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, *color as u8).to_linear();
+            format!("vec3<f32>({:?}, {:?}, {:?})", c.red, c.green, c.blue)
+        });
+        let n = CRYSTALS.len();
+        let common = format!("{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\n", include_str!("shaders/common.wesl"));
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         for kind in KINDS {
             let (name, own) = match kind {
@@ -169,7 +179,7 @@ impl Plugin for LookPlugin {
             let shader = Shader::from_wesl(format!("{common}{own}"), format!("embedded://sacripants/{name}.wesl"));
             let _ = shaders.insert(&shader_of(kind), shader);
         }
-        app.insert_resource(Hour { phase: 0.22, wink: 0.0 })
+        app.insert_resource(Hour { phase: 0.22, wink: 0.0, ring: Vec4::ZERO })
             .init_resource::<library::Library>()
             .init_resource::<grass::Lawn>()
             .add_systems(PreStartup, mix_paints)
@@ -202,19 +212,20 @@ fn paint_sky(
     mut materials: ResMut<Assets<Paint>>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
     mut cameras: Query<&mut Grade>,
-    mut last: Local<Option<(f32, f32, bool)>>,
+    mut last: Local<Option<(f32, f32, bool, Vec4)>>,
 ) {
     let now = time.elapsed_secs();
     let wink = hour.wink > now;
     for mut g in &mut cameras {
         g.lens.w = now;
     }
-    let due = last.is_none_or(|(t, phase, w)| w != wink || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase));
+    let due = last.is_none_or(|(t, phase, w, ring)| w != wink || ring != hour.ring || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase));
     if !due {
         return;
     }
-    *last = Some((now, hour.phase, wink));
-    let (sky, grade) = sky::light(hour.phase, wink);
+    *last = Some((now, hour.phase, wink, hour.ring));
+    let (mut sky, grade) = sky::light(hour.phase, wink);
+    sky.ring = hour.ring;
     for handle in paints.all() {
         if let Some(mut m) = materials.get_mut(handle) {
             m.sky = sky;

@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { EXTRA } from './extra.ts';
+import { SECRETS } from './secrets.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 
@@ -22,9 +23,9 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eyes|mouth|redNose|gullWing|flutter|pennant|disc|orb|block|basin)/;
+const SKIP = /^(far|scaffold|materials|trade|eyes|mouth|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy)/;
 let models = 0;
-for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA)]) {
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;
   put(name, make());
   models++;

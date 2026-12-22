@@ -1,0 +1,44 @@
+# premier indice | second indice | réponse
+Mon premier est un félin domestique. | Mon second est un récipient. | chapeau
+Mon premier est un félin domestique. | Mon second est le contraire de tard. | château
+Mon premier est un métal précieux. | Mon second a des ailes et une auréole. | orange
+Mon premier sert à couper du bois. | Mon second est la partie de l'arbre sous les branches. | citron
+Mon premier est une note de musique. | Mon second est le contraire du jour. | minuit
+Mon premier est un petit légume vert et rond. | Mon second est ce qu'entend l'oreille. | poisson
+Mon premier est un cube à six faces. | Mon second est un morceau de gâteau. | départ
+Mon premier est un champ où broutent les vaches. | Mon second désigne la famille. | prénom
+Mon premier est une ancienne petite pièce. | Mon second est une céréale blanche. | souris
+Mon premier est un instrument de chasse. | Mon second est le contraire de laid. | corbeau
+Mon premier est un insecte qui gratte la tête. | Mon second se boit au petit-déjeuner et il est blanc. | poulet
+Mon premier rampe dans la terre du jardin. | Mon second tient la fleur debout. | vertige
+Mon premier est le féminin de « son ». | Mon second sort du four du boulanger. | sapin
+Mon premier est un oiseau qui fait la roue. | Mon second est à l'arrière du pied. | pantalon
+Mon premier est une grande étendue d'eau salée. | Mon second est le jour d'avant. | merveille
+Mon premier sert à dormir. | Mon second pousse sur le nez du rhinocéros. | licorne
+Mon premier transporte un groupe de voyageurs. | Mon second est le panier que le Père Noël porte sur le dos. | carotte
+Mon premier est un rongeur à longue queue. | Mon second est à l'opposé du ventre. | radeau
+Mon premier est le contraire de haut. | Mon second est le contraire de tard. | bateau
+Mon premier est un petit étang à canards. | Mon second est un insecte qui troue les pulls. | marmite
+Mon premier est un amas en désordre. | Mon second donne le lait de la vache. | tapis
+Mon premier relie la tête au corps. | Mon second est le contraire de tard. | couteau
+Mon premier est un oiseau noir et blanc réputé voleur. | Mon second est la femelle du rat. | pirate
+Mon premier est le contraire de dur. | Mon second change selon qu'on parle ou qu'on crie. | mouton
+Mon premier est le contraire de mauvais. | Mon second est identique à mon premier. | bonbon
+Mon premier sépare deux pièces. | Mon second est un fruit noir des ronces. | murmure
+Mon premier est un insecte qui gratte la tête. | Mon second est le contraire de laide. | poubelle
+Mon premier est un légume rond et feuillu. | Mon second est la partie dure du pain. | choucroute
+Mon premier porte de grands bois. | Mon second est le petit de la vache. | cerveau
+Mon premier porte de grands bois. | Mon second est un oiseau qui fait la roue. | serpent
+Mon premier vaut dix fois dix. | Mon second se boit chaud, surtout chez les Anglais. | santé
+Mon premier se boit. | Mon second est une maladie transmise par la morsure d'un animal. | orage
+Mon premier est le mois qui suit avril. | Mon second est ce qu'entend l'oreille. | maison
+Mon premier est un terrain où pousse le blé. | Mon second est une petite graine que l'on trouve dans le pesto. | champignon
+Mon premier sert à s'asseoir dans un parc. | Mon second est l'endroit où l'on attend le train. | banquet
+Mon premier est le métier du cambrioleur. | Mon second se monte avec des tentes. | volcan
+Mon premier est à l'opposé du ventre. | Mon second s'affiche au bout du film. | dauphin
+Mon premier est vendu par le boulanger. | Mon second se remplit de sable à la plage. | pinceau
+Mon premier est le contraire de dur. | Mon second est une plante dont on fait des tissus d'été. | moulin
+Mon premier est un rongeur à longue queue. | Mon second est la mission d'un chevalier. | raquette
+Mon premier se fait avec le pied pour avancer. | Mon second se dit d'un enfant obéissant. | passage
+Mon premier est le contraire de haut. | Mon second pousse sur le dos des moutons. | baleine
+Mon premier se met sur les frites. | Mon second est une céréale blanche. | céleri

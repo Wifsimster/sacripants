@@ -59,6 +59,20 @@ pub enum Stance {
     Ring,
     Ride,
     Whistle,
+    /// Le poing en avant.
+    Punch,
+    /// Le bras armé derrière la tête.
+    Throw,
+    /// Soulevé par quelqu'un d'autre.
+    Held,
+    /// Les bras en arrière.
+    Ninja,
+    /// Les mains rassemblées, une lueur entre les paumes.
+    Charge,
+    /// Assis sur la balançoire, la luge ou le toboggan.
+    Seat,
+    /// Debout, à souffler dans une corne.
+    Blow,
 }
 
 /// Quelqu'un, tel qu'il faut le montrer à cet instant.
@@ -204,6 +218,8 @@ fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
     let at = |x: f32, y: f32, z: f32, s: f32| Transform::from_xyz(x, y, z).with_scale(Vec3::splat(s / size));
     match name {
         "horn" | "cowbell" | "lantern" | "trophy" | "shovel" | "sword" | "rocket" | "carrot" => (true, at(0.0, 0.0, 0.0, 0.75).with_rotation(Quat::from_rotation_x(1.2))),
+        "hammer" => (true, at(0.0, 0.1, 0.35, 0.62).with_rotation(Quat::from_rotation_x(1.35))),
+        "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
         n if n.starts_with("tool:") => (true, Transform::from_rotation(Quat::from_rotation_x(PI / 2.0 - 0.5))),
         "sheep" => (false, at(0.0, 0.02, 0.33, 2.7).with_rotation(Quat::from_rotation_y(PI / 2.0))),
         "chicken0" | "chicken1" | "chicken2" => (false, at(0.0, 0.0, 0.26, 2.6)),
@@ -286,6 +302,11 @@ fn accessorize(mut commands: Commands, library: Res<Library>, paints: Res<Paints
         });
         *worn = now;
     }
+}
+
+/// Les yeux se ferment un instant, de temps en temps.
+pub fn blinks(t: f32, seed: f32) -> bool {
+    (t * 0.27 + seed).fract() > 0.968
 }
 
 /// La pose voulue à cet instant.
@@ -447,8 +468,62 @@ fn aim(f: &Figure, t: f32) -> Joints {
             j.lean = -0.06;
             j.nod -= 0.1;
         }
+        Stance::Punch => {
+            j.arms = [1.6, -0.5];
+            j.outs = [-0.12, 0.35];
+            j.twist = 0.55;
+            j.lean = 0.24;
+            j.legs = [-0.65, 0.6];
+            j.hip = 0.225;
+        }
+        Stance::Throw => {
+            j.arms = [3.35, 1.35];
+            j.outs = [0.85, 0.3];
+            j.twist = -0.5;
+            j.lean = -0.2;
+            j.legs = [-0.45, 0.6];
+            j.hip = 0.235;
+        }
+        Stance::Held => {
+            j.pitch = PI / 2.0;
+            j.hip = 0.1;
+            j.arms = [2.3 + wave(12.0) * 0.6, 2.3 - wave(14.0) * 0.6];
+            j.outs = [0.6; 2];
+            j.legs = [wave(13.0) * 0.6, -wave(13.0) * 0.6];
+            j.nod = -0.75;
+        }
+        Stance::Ninja => {
+            j.lean = 0.72;
+            j.hip = HIP - 0.02 + bob * 0.03;
+            j.legs = [swing * 1.35, -swing * 1.35];
+            j.arms = [-1.25; 2];
+            j.outs = [0.12; 2];
+            j.twist = 0.0;
+            j.nod -= 0.25;
+        }
+        Stance::Charge => {
+            j.hip = 0.2;
+            j.legs = [0.55, -0.5];
+            j.twist = -0.75;
+            j.arms = [0.75 + breath * 0.05, 1.0];
+            j.outs = [0.1, -0.75];
+            j.lean = 0.1;
+            j.look += 0.7;
+        }
+        Stance::Seat => {
+            j.hip = 0.02;
+            j.legs = [1.3, 1.2];
+            j.arms = [2.0; 2];
+            j.outs = [0.42; 2];
+        }
+        Stance::Blow => {
+            j.arms = [1.9, 1.75];
+            j.outs = [-0.42; 2];
+            j.lean = -0.12;
+            j.nod -= 0.22;
+        }
     }
-    if both_arms(f.hold) && matches!(f.stance, Stance::Stand | Stance::Walk | Stance::Air | Stance::Fall | Stance::Sneak) {
+    if both_arms(f.hold) && matches!(f.stance, Stance::Stand | Stance::Walk | Stance::Air | Stance::Fall | Stance::Sneak | Stance::Ninja) {
         j.arms = [1.3 + swing * 0.08, 1.3 - swing * 0.08];
         j.outs = [-0.02; 2];
     } else if f.hold.is_some() && matches!(f.stance, Stance::Stand | Stance::Walk) && !f.talking {
@@ -482,8 +557,8 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Looks)>, mu
         let big = if looks.child { 1.16 } else { 1.0 } * f.big_head;
         let head = trunk * Transform::from_xyz(0.0, NECK, 0.006).with_rotation(Quat::from_rotation_y(j.look) * turned(j.nod - j.lean * 0.6)).with_scale(Vec3::splat(big));
 
-        let shut = matches!(f.stance, Stance::Lie | Stance::Laugh) || (t * 0.27 + f.seed).fract() > 0.968;
-        let speaking = (f.talking && (t * 15.0 + f.seed * 9.0).sin() > -0.2) || matches!(f.stance, Stance::Laugh | Stance::Fall | Stance::Cheer | Stance::Dizzy);
+        let shut = matches!(f.stance, Stance::Lie | Stance::Laugh) || blinks(t, f.seed);
+        let speaking = (f.talking && (t * 15.0 + f.seed * 9.0).sin() > -0.2) || matches!(f.stance, Stance::Laugh | Stance::Fall | Stance::Cheer | Stance::Dizzy | Stance::Held | Stance::Throw);
         for c in children {
             let Ok((part, mut at, mut seen)) = parts.get_mut(*c) else { continue };
             let show = match part {

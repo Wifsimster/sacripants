@@ -1,0 +1,254 @@
+//! Les objets et les bêtes : ce qu'on ramasse, qu'on lance, qu'on mange ou qu'on met sur sa tête.
+
+use world::rapier::prelude::ColliderBuilder;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Hat, numbered};
+
+numbered! {
+    pub enum Item {
+        Pie,
+        Cheese,
+        Pumpkin,
+        Tomato,
+        Apple,
+        Carrot,
+        Fish,
+        GoldFish,
+        Boot,
+        Bucket,
+        Crate,
+        Keg,
+        Underpants,
+        TopHat,
+        Kepi,
+        Cowbell,
+        Horn,
+        Rocket,
+        Shovel,
+        Ball,
+        Gnome,
+        Sheep,
+        Hen,
+        GoldHen,
+        Goose,
+        Cat,
+        Cow,
+        Duck,
+        Treasure,
+        HeartCube,
+        Idol,
+        Boulder,
+    }
+}
+
+/// La forme solide d'un objet, en mètres.
+enum Form {
+    Ball(f32),
+    Box(f32, f32, f32),
+    Drum(f32, f32),
+}
+
+impl Item {
+    pub fn name(self) -> &'static str {
+        match self {
+            Item::Pie => "la tarte aux groseilles",
+            Item::Cheese => "la meule de fromage",
+            Item::Pumpkin => "la citrouille",
+            Item::Tomato => "la tomate",
+            Item::Apple => "la pomme",
+            Item::Carrot => "la carotte",
+            Item::Fish => "le poisson",
+            Item::GoldFish => "le poisson doré",
+            Item::Boot => "la vieille botte",
+            Item::Bucket => "le seau",
+            Item::Crate => "la caisse",
+            Item::Keg => "le tonnelet",
+            Item::Underpants => "la culotte",
+            Item::TopHat => "le chapeau du maire",
+            Item::Kepi => "le képi",
+            Item::Cowbell => "la cloche à vache",
+            Item::Horn => "la corne de brume",
+            Item::Rocket => "la fusée",
+            Item::Shovel => "la pelle",
+            Item::Ball => "le ballon",
+            Item::Gnome => "le nain de jardin",
+            Item::Sheep => "le mouton",
+            Item::Hen => "la poule",
+            Item::GoldHen => "la poule dorée",
+            Item::Goose => "l'oie",
+            Item::Cat => "le chat",
+            Item::Cow => "la vache",
+            Item::Duck => "le canard",
+            Item::Treasure => "le trésor",
+            Item::HeartCube => "le cube de compagnie",
+            Item::Idol => "l'idole dorée",
+            Item::Boulder => "le rocher",
+        }
+    }
+    /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
+    pub fn look(self) -> (&'static str, f32) {
+        match self {
+            Item::Pie => ("pie", 1.0),
+            Item::Cheese => ("cheese", 0.85),
+            Item::Pumpkin => ("pumpkin", 1.0),
+            Item::Tomato => ("tomato", 1.15),
+            Item::Apple => ("apple", 1.1),
+            Item::Carrot => ("carrot", 1.1),
+            Item::Fish | Item::GoldFish => ("fish", 1.0),
+            Item::Boot => ("oldBoot", 1.2),
+            Item::Bucket => ("bucket", 1.0),
+            Item::Crate => ("crate", 0.9),
+            Item::Keg => ("keg", 0.95),
+            Item::Underpants => ("underpants", 1.1),
+            Item::TopHat => ("topHat", 0.95),
+            Item::Kepi => ("kepi", 1.25),
+            Item::Cowbell => ("cowbell", 1.3),
+            Item::Horn => ("horn", 1.2),
+            Item::Rocket => ("rocket", 1.0),
+            Item::Shovel => ("shovel", 1.0),
+            Item::Ball => ("orb", 0.42),
+            Item::Gnome => ("gnome", 1.0),
+            Item::Sheep => ("sheep", 3.3),
+            Item::Hen => ("chicken0", 2.7),
+            Item::GoldHen => ("chicken1", 3.0),
+            Item::Goose => ("goose", 1.0),
+            Item::Cat => ("cat", 0.8),
+            Item::Cow => ("cow", 1.0),
+            Item::Duck => ("duck", 1.0),
+            Item::Treasure => ("chestBase", 0.8),
+            Item::HeartCube => ("heartCrate", 0.75),
+            Item::Idol => ("idol", 1.3),
+            Item::Boulder => ("boulder", 1.5),
+        }
+    }
+    /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
+    pub fn sink(self) -> f32 {
+        if matches!(self, Item::Ball | Item::HeartCube | Item::Boulder) { 0.0 } else { self.foot() }
+    }
+    fn form(self) -> Form {
+        match self {
+            Item::Pie => Form::Drum(0.32, 0.075),
+            Item::Cheese => Form::Drum(0.58, 0.19),
+            Item::Pumpkin => Form::Ball(0.38),
+            Item::Tomato | Item::Apple | Item::Carrot => Form::Ball(0.15),
+            Item::Fish | Item::GoldFish => Form::Box(0.12, 0.12, 0.38),
+            Item::Boot => Form::Box(0.15, 0.24, 0.22),
+            Item::Bucket => Form::Drum(0.25, 0.2),
+            Item::Crate => Form::Box(0.47, 0.47, 0.47),
+            Item::Keg => Form::Drum(0.4, 0.47),
+            Item::Underpants => Form::Box(0.3, 0.12, 0.1),
+            Item::TopHat => Form::Drum(0.36, 0.18),
+            Item::Kepi => Form::Drum(0.3, 0.17),
+            Item::Cowbell | Item::Horn => Form::Ball(0.24),
+            Item::Rocket => Form::Drum(0.13, 0.7),
+            Item::Shovel => Form::Box(0.13, 0.62, 0.08),
+            Item::Ball => Form::Ball(0.42),
+            Item::Gnome => Form::Drum(0.24, 0.5),
+            Item::Sheep => Form::Ball(0.46),
+            Item::Hen => Form::Ball(0.24),
+            Item::GoldHen => Form::Ball(0.28),
+            Item::Goose => Form::Ball(0.36),
+            Item::Cat => Form::Ball(0.24),
+            Item::Cow => Form::Ball(0.85),
+            Item::Duck => Form::Ball(0.2),
+            Item::Treasure => Form::Box(0.48, 0.3, 0.34),
+            Item::HeartCube => Form::Box(0.35, 0.35, 0.35),
+            Item::Idol => Form::Drum(0.2, 0.32),
+            Item::Boulder => Form::Ball(1.5),
+        }
+    }
+    /// Du centre de la forme jusqu'en bas.
+    pub fn foot(self) -> f32 {
+        match self.form() {
+            Form::Ball(r) => r,
+            Form::Box(_, y, _) => y,
+            Form::Drum(_, h) => h,
+        }
+    }
+    pub fn reach(self) -> f32 {
+        match self.form() {
+            Form::Ball(r) => r,
+            Form::Box(x, y, z) => x.max(y).max(z),
+            Form::Drum(r, h) => r.max(h),
+        }
+    }
+    pub fn collider(self) -> ColliderBuilder {
+        let c = match self.form() {
+            Form::Ball(r) => ColliderBuilder::ball(r),
+            Form::Box(x, y, z) => ColliderBuilder::cuboid(x, y, z),
+            Form::Drum(r, h) => ColliderBuilder::cylinder(h, r),
+        };
+        let bounce = match self {
+            Item::Ball => 0.72,
+            Item::Pumpkin | Item::Sheep => 0.4,
+            _ => 0.15,
+        };
+        c.mass(self.mass()).restitution(bounce).friction(if self.alive() { 0.2 } else { 0.7 })
+    }
+    pub fn mass(self) -> f32 {
+        match self {
+            Item::Cow => 80.0,
+            Item::Boulder => 200.0,
+            Item::Sheep => 9.0,
+            Item::Crate | Item::Keg | Item::Cheese | Item::Treasure => 8.0,
+            Item::Pumpkin | Item::Gnome => 4.0,
+            Item::Ball => 0.7,
+            _ => 1.0,
+        }
+    }
+    /// Une bête : elle se promène toute seule.
+    pub fn alive(self) -> bool {
+        matches!(self, Item::Sheep | Item::Hen | Item::GoldHen | Item::Goose | Item::Cat | Item::Cow | Item::Duck)
+    }
+    pub fn portable(self) -> bool {
+        !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
+    }
+    /// On marche moins vite avec.
+    pub fn heavy(self) -> bool {
+        matches!(self, Item::Sheep | Item::Crate | Item::Keg | Item::Cheese | Item::Pumpkin | Item::Treasure)
+    }
+    pub fn edible(self) -> bool {
+        matches!(self, Item::Pie | Item::Tomato | Item::Apple | Item::Carrot | Item::Fish)
+    }
+    /// S'écrase sur ce qu'il touche.
+    pub fn squashy(self) -> bool {
+        matches!(self, Item::Tomato | Item::Pie | Item::Apple)
+    }
+    pub fn floats(self) -> bool {
+        !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder)
+    }
+    /// Fait du bruit quand on s'en sert.
+    pub fn noisy(self) -> bool {
+        matches!(self, Item::Cowbell | Item::Horn)
+    }
+    pub fn as_hat(self) -> Option<Hat> {
+        Some(match self {
+            Item::TopHat => Hat::TopHat,
+            Item::Kepi => Hat::Kepi,
+            Item::Underpants => Hat::Underpants,
+            Item::Bucket => Hat::Bucket,
+            Item::Pie => Hat::Pie,
+            Item::Pumpkin => Hat::Pumpkin,
+            Item::Crate => Hat::Crate,
+            _ => return None,
+        })
+    }
+}
+
+impl Hat {
+    /// L'objet que redevient ce chapeau quand on l'enlève. Ceux du marchand restent à soi.
+    pub fn as_item(self) -> Option<Item> {
+        Some(match self {
+            Hat::TopHat => Item::TopHat,
+            Hat::Kepi => Item::Kepi,
+            Hat::Underpants => Item::Underpants,
+            Hat::Bucket => Item::Bucket,
+            Hat::Pumpkin => Item::Pumpkin,
+            Hat::Pie => Item::Pie,
+            Hat::Crate => Item::Crate,
+            _ => return None,
+        })
+    }
+}

@@ -6,6 +6,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use world::noise::smooth;
 
 use crate::look::{Sun, sky};
 
@@ -20,13 +21,19 @@ pub struct Eye {
     pub now: f32,
     /// Secousse, qui s'éteint seule.
     pub shake: f32,
-    /// Position imposée : cérémonie, plan de présentation.
+    /// Position imposée : cérémonie, menu, plan de présentation.
     pub fixed: Option<(Vec3, Vec3)>,
+    /// Ouverture verticale, en degrés.
+    pub fov: f32,
+    /// Glisse vers son nouveau point de vue : secondes écoulées, durée.
+    gliding: Option<(f32, f32)>,
+    /// D'où elle est partie.
+    left: (Transform, f32),
 }
 
 impl Default for Eye {
     fn default() -> Self {
-        Self { yaw: std::f32::consts::PI, pitch: 0.28, far: 6.2, target: Vec3::Y * 5.0, now: 6.2, shake: 0.0, fixed: None }
+        Self { yaw: std::f32::consts::PI, pitch: 0.28, far: 6.2, target: Vec3::Y * 5.0, now: 6.2, shake: 0.0, fixed: None, fov: 52.0, gliding: None, left: (Transform::IDENTITY, 52.0) }
     }
 }
 
@@ -34,6 +41,10 @@ impl Eye {
     /// Vers où l'on regarde, à plat.
     pub fn ahead(&self) -> Vec2 {
         vec2(-self.yaw.sin(), -self.yaw.cos())
+    }
+    /// À appeler avant de changer de point de vue : l'œil s'y rend en douceur au lieu de sauter.
+    pub fn glide(&mut self, seconds: f32) {
+        self.gliding = Some((0.0, seconds));
     }
     /// De la cible vers l'œil.
     pub fn back(&self) -> Vec3 {
@@ -73,15 +84,34 @@ fn open(mut commands: Commands) {
     ));
 }
 
-fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<&mut Transform, With<Camera3d>>) {
-    let Ok(mut at) = cam.single_mut() else { return };
-    eye.shake *= (-5.0 * time.delta_secs()).exp();
-    if let Some((from, to)) = eye.fixed {
-        *at = Transform::from_translation(from).looking_at(to, Vec3::Y);
-        return;
+fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
+    let Ok((mut at, mut lens)) = cam.single_mut() else { return };
+    let dt = time.delta_secs();
+    eye.shake *= (-5.0 * dt).exp();
+    let goal = if let Some((from, to)) = eye.fixed {
+        Transform::from_translation(from).looking_at(to, Vec3::Y)
+    } else {
+        let from = eye.target + eye.back() * eye.now;
+        let t = time.elapsed_secs() * 37.0;
+        let jolt = vec3(t.sin(), (t * 1.3).cos(), (t * 0.7).sin()) * eye.shake * 0.12;
+        Transform::from_translation(from + jolt).looking_at(eye.target + jolt * 0.4, Vec3::Y)
+    };
+    let mut wide = eye.fov;
+    if let Some((spent, whole)) = eye.gliding {
+        let f = smooth(0.0, 1.0, spent / whole);
+        let (from, was) = eye.left;
+        *at = Transform { translation: from.translation.lerp(goal.translation, f), rotation: from.rotation.slerp(goal.rotation, f), scale: Vec3::ONE };
+        wide = was + (eye.fov - was) * f;
+        eye.gliding = (spent < whole).then_some((spent + dt, whole));
+    } else {
+        *at = goal;
     }
-    let from = eye.target + eye.back() * eye.now;
-    let t = time.elapsed_secs() * 37.0;
-    let jolt = vec3(t.sin(), (t * 1.3).cos(), (t * 0.7).sin()) * eye.shake * 0.12;
-    *at = Transform::from_translation(from + jolt).looking_at(eye.target + jolt * 0.4, Vec3::Y);
+    if eye.gliding.is_none() {
+        eye.left = (*at, wide);
+    }
+    if let Projection::Perspective(p) = &mut *lens
+        && (p.fov - wide.to_radians()).abs() > 1e-4
+    {
+        p.fov = wide.to_radians();
+    }
 }

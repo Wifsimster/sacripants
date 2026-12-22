@@ -67,6 +67,18 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         N = normalize(N - vec3(hx, 0.0, hz) * 0.5 * way * paved);
     }
 
+    // La neige couvre tout, sauf les parois et la trace des pas sur les chemins.
+    let amount = textureSample(glow_map, clamped, map_at(P.xz)).a;
+    var glint = 0.0;
+    if (amount > 0.01) {
+        let line = amount * 1.7 - (1.0 - n1) * 0.55 - way * 0.4 - wear * 0.25;
+        let snow = smoothstep(0.2, 0.55, line) * smoothstep(0.5, 0.78, N.y + (n3 - 0.5) * 0.16);
+        let dune = noise(p * vec2(0.6, 1.1) + 0.7).g;
+        c = mix(c, vec3(0.84, 0.9, 0.98) * (0.93 + 0.1 * dune), snow);
+        glint = snow * step(0.985, noise(P.xz * 0.9).b);
+        N = normalize(mix(N, normalize(N + vec3(n3 - 0.5, 0.0, dune - 0.5) * 0.22), snow));
+    }
+
     // Le rivage : sable mouillé, puis le fond de l'eau.
     let wet = smoothstep(0.55, 0.02, coast + (n1 - 0.5) * 0.12);
     c *= mix(vec3(1.0), vec3(0.68, 0.64, 0.6), wet * smoothstep(-0.3, 0.1, coast));
@@ -83,6 +95,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var o = lit(c, N, P, ao, 0.0, in.clip.xy);
     let V = normalize(view.world_position.xyz - P);
     let H = normalize(V + sky.sun.xyz);
+    o += sky.sun_col.rgb * glint * pow(clamp(dot(N, H), 0.0, 1.0), 6.0) * 0.9;
     o += sky.sun_col.rgb * wet * 0.25 * pow(clamp(dot(N, H), 0.0, 1.0), 60.0) * 1.5;
     return vec4(hazed(o, P), 1.0);
 }

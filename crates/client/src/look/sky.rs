@@ -11,6 +11,8 @@ pub struct Hour {
     pub phase: f32,
     /// La lune a cligné de l'œil jusqu'à cet instant.
     pub wink: f32,
+    /// Le milieu de l'anneau ouvert le plus proche, et la force de sa lueur.
+    pub ring: Vec4,
 }
 
 pub const NIGHT: f32 = 0.72;
@@ -129,6 +131,7 @@ pub fn light(phase: f32, wink: bool) -> (Sky, Grade) {
         shallow: soil(0x5bd0c4, 0.8),
         deep: tone(0x1a72a4, 1.0).lerp(tone(0x22405e, 1.0), dark * 0.6).extend(0.0),
         moon: vec3(0.40, 0.52, -0.76).normalize().extend(if wink { 1.0 } else { 0.0 }),
+        ring: Vec4::ZERO,
     };
     let grade = Grade { tint: h.tint.extend(h.exposure), warm: h.warm.extend(1.05 - dark * 0.12), lens: vec4(0.24, 0.0, 0.0, 0.0) };
     (sky, grade)

@@ -24,6 +24,7 @@ struct Sky {
     shallow: vec4<f32>,
     deep: vec4<f32>,
     moon: vec4<f32>,      // vers la lune, clin d'œil
+    ring: vec4<f32>,      // le milieu de l'anneau ouvert, sa force
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -72,7 +73,34 @@ fn lamps_at(P: vec3<f32>, N: vec3<f32>, ground: f32) -> vec3<f32> {
     return textureSampleLevel(glow_map, clamped, map_at(P.xz), 0.0).rgb * 3.3 * sky.sun.w * fall * (0.82 + 0.18 * abs(N.y));
 }
 
+// L'anneau ouvert éclaire autour de lui comme une piscine la nuit.
+fn ring_at(P: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
+    if (sky.ring.w <= 0.0) { return vec3(0.0); }
+    let d = sky.ring.xyz - P;
+    let r = length(d);
+    let t = globals.time;
+    let dance = 0.7 + 0.6 * noise0(P.xz * 0.045 + P.y * 0.03 + vec2(t * 0.02, -t * 0.015)).r;
+    return vec3(0.12, 0.5, 1.0) * sky.ring.w * dance * clamp((dot(N, d / r) + 0.35) / 1.35, 0.0, 1.0) * 5.5 / (1.0 + r * r * 0.13);
+}
+
+// Sous terre, plus de soleil : seulement la lueur des cristaux.
+fn cave_lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32) -> vec3<f32> {
+    var light = mix(vec3(0.05, 0.035, 0.09), vec3(0.11, 0.1, 0.24), N.y * 0.5 + 0.5);
+    for (var k = 0; k < 8; k++) {
+        let c = CRYSTALS[k];
+        let d = c.xyz + vec3(0.0, c.w * 0.9, 0.0) - P;
+        let r = length(d);
+        let pulse = 0.88 + 0.12 * sin(globals.time * 1.3 + f32(k) * 2.1);
+        light += CRYSTAL_GLOW[k] * c.w * pulse * clamp((dot(N, d / r) + 0.35) / 1.35, 0.0, 1.0) * 1.5 / (1.0 + r * r * 0.11);
+    }
+    light += ring_at(P, N);
+    let V = normalize(view.world_position.xyz - P);
+    light += vec3(0.10, 0.09, 0.2) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+    return albedo * light * mix(1.0, ao, 0.7);
+}
+
 fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: vec2<f32>) -> vec3<f32> {
+    if (P.y < -20.0) { return cave_lit(albedo, N, P, ao); }
     let L = sky.sun.xyz;
     let V = normalize(view.world_position.xyz - P);
     let ndl = dot(N, L);
@@ -89,7 +117,7 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
     amb += sky.sun_col.rgb * 0.07 * clamp(-ndl * 0.5 + 0.5, 0.0, 1.0);
     let open = mix(ao * ao, 1.0, 0.12);
     light = light * mix(1.0, ao, 0.45) + amb * open;
-    light += lamps_at(P, N, P.y) * mix(0.55, 1.0, ao);
+    light += (lamps_at(P, N, P.y) + ring_at(P, N)) * mix(0.55, 1.0, ao);
     // Un liseré de ciel détache les formes du sol.
     let rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.5);
     light += (sky.top.rgb * 0.55 + sun * 0.18) * rim * ao;
@@ -98,6 +126,7 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
 
 fn hazed(c: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
     let d = length(view.world_position.xyz - P);
+    if (P.y < -20.0) { return mix(c, vec3(0.05, 0.04, 0.12), 0.5 * (1.0 - exp(-d * 0.018))); }
     let f = 1.0 - exp(-max(0.0, d - 24.0) * sky.haze.w);
     return clamp(mix(c, sky.haze.rgb, clamp(f, 0.0, 0.92)), vec3(0.0), vec3(40.0));
 }

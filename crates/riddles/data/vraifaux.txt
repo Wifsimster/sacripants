@@ -1,0 +1,106 @@
+# V ou F | affirmation | explication
+V | Une pieuvre a trois cœurs. | Deux pour les branchies, un pour le reste du corps.
+F | La Grande Muraille de Chine se voit à l'œil nu depuis la Lune. | Elle est bien trop étroite pour cela.
+V | Le miel peut se conserver des années sans se gâter. | Il contient trop peu d'eau pour les microbes.
+F | Les taureaux voient très bien le rouge. | C'est le mouvement de la cape qui les excite.
+V | La banane est, pour les botanistes, une baie. | La fraise, elle, n'en est pas une.
+F | L'autruche enfouit sa tête dans le sable quand elle a peur. | Elle la baisse près du sol pour se cacher ou retourner ses œufs.
+V | Le cœur d'une crevette se trouve dans la région de sa tête. | Il est logé dans le céphalothorax.
+F | La foudre ne tombe jamais deux fois au même endroit. | La tour Eiffel est touchée plusieurs fois par an.
+V | Vénus tourne sur elle-même dans le sens inverse de la Terre. | Le Soleil s'y lève à l'ouest.
+F | Le Sahara est le plus grand désert du monde. | L'Antarctique, désert froid, est plus vaste.
+V | L'Antarctique est un désert. | Il y tombe très peu de précipitations.
+F | Les chauves-souris sont aveugles. | Elles voient, et s'aident en plus de l'écholocation.
+V | Un jour sur Vénus dure plus longtemps qu'une année sur Vénus. | 243 jours de rotation contre 225 pour une orbite.
+F | Napoléon était très petit pour son époque. | Avec environ 1,69 m, il était dans la moyenne.
+V | Les flamants roses doivent leur couleur à leur nourriture. | Elle est riche en pigments caroténoïdes.
+F | Le verre est un liquide qui coule très lentement. | C'est un solide amorphe.
+V | La Russie est le plus grand pays du monde. | Environ 17 millions de km².
+F | L'eau pure bout à 100 °C au sommet de l'Everest. | La pression y est faible : elle bout vers 70 °C.
+V | Le Vatican est le plus petit État du monde. | Moins d'un demi-kilomètre carré.
+F | Le mont Blanc est le plus haut sommet du monde. | C'est l'Everest, avec 8 849 m.
+V | L'os le plus long du corps humain est le fémur. | Il se trouve dans la cuisse.
+F | Une année-lumière mesure une durée. | C'est une distance : environ 9 460 milliards de km.
+V | Un groupe de corbeaux sait utiliser des outils. | Ceux de Nouvelle-Calédonie taillent des crochets.
+F | Les poissons rouges n'ont que trois secondes de mémoire. | Ils se souviennent pendant des mois.
+V | Le sang des pieuvres est bleu. | Il contient du cuivre au lieu du fer.
+F | On n'utilise que 10 % de son cerveau. | Presque toutes les zones servent au fil de la journée.
+V | La tour Eiffel grandit de quelques centimètres en été. | Le fer se dilate avec la chaleur.
+F | La capitale de l'Australie est Sydney. | C'est Canberra.
+V | La capitale du Canada est Ottawa. | Et non Toronto ou Montréal.
+F | La capitale de la Turquie est Istanbul. | C'est Ankara.
+V | Le Brésil parle surtout portugais. | C'est l'héritage de la colonisation portugaise.
+F | Le Nil se jette dans la mer Rouge. | Il se jette dans la Méditerranée.
+V | Les bébés ont plus d'os que les adultes. | Certains os se soudent en grandissant.
+F | La Lune produit sa propre lumière. | Elle réfléchit celle du Soleil.
+V | La lumière du Soleil met environ huit minutes à nous parvenir. | Elle parcourt 150 millions de kilomètres.
+F | Saturne est la plus grosse planète du Système solaire. | C'est Jupiter.
+V | Saturne flotterait dans une baignoire assez grande. | Elle est moins dense que l'eau.
+F | Mercure est la planète la plus chaude. | C'est Vénus, à cause de son effet de serre.
+V | Neptune met environ 165 ans à faire le tour du Soleil. | C'est la planète la plus lointaine.
+F | Les araignées sont des insectes. | Ce sont des arachnides, avec huit pattes.
+V | Un escargot peut avoir des milliers de dents. | Elles sont minuscules, sur une langue râpeuse.
+F | Les dauphins sont des poissons. | Ce sont des mammifères.
+V | L'ornithorynque pond des œufs. | C'est pourtant un mammifère.
+F | Les ours polaires chassent les manchots. | Ils vivent aux pôles opposés.
+V | Les empreintes digitales des koalas ressemblent à celles des humains. | Même au microscope, on peut les confondre.
+F | Les chats retombent toujours sur leurs pattes sans jamais se blesser. | Une chute peut les blesser gravement.
+V | Un guépard peut dépasser 90 km/h. | C'est l'animal terrestre le plus rapide.
+F | Les chameaux stockent de l'eau dans leurs bosses. | Ce sont des réserves de graisse.
+V | Les abeilles dansent pour indiquer où se trouvent les fleurs. | C'est la danse frétillante.
+F | Un mille-pattes a toujours mille pattes. | La plupart en ont moins de quatre cents.
+V | La girafe a sept vertèbres cervicales, comme nous. | Elles sont simplement très longues.
+F | Les loups hurlent à cause de la pleine lune. | Ils hurlent pour communiquer.
+V | Mozart a écrit de la musique dès l'âge de cinq ans. | Ses premiers menuets datent de l'enfance.
+F | Vincent van Gogh a peint La Joconde. | C'est l'œuvre de Léonard de Vinci.
+V | La Joconde est exposée au Louvre. | Elle est entrée dans les collections royales sous François Ier.
+F | Les Misérables est un roman d'Émile Zola. | Il est de Victor Hugo.
+V | Astérix a été créé par René Goscinny et Albert Uderzo. | Il est apparu en 1959.
+F | Tintin est un personnage français. | Il est né en Belgique, sous le crayon d'Hergé.
+V | Le Petit Prince vient de l'astéroïde B 612. | C'est le roman d'Antoine de Saint-Exupéry.
+F | Sherlock Holmes a été inventé par Agatha Christie. | C'est Arthur Conan Doyle.
+V | Beethoven a composé alors qu'il devenait sourd. | Sa neuvième symphonie date de cette période.
+F | La statue de la Liberté a été offerte par le Royaume-Uni. | C'est un cadeau de la France.
+V | La Révolution française a commencé en 1789. | La Bastille est prise le 14 juillet.
+F | Christophe Colomb a découvert l'Amérique en 1592. | C'était en 1492.
+V | Neil Armstrong a marché sur la Lune en 1969. | C'était la mission Apollo 11.
+F | Les pyramides de Gizeh ont été bâties par les Romains. | Elles ont plus de 4 500 ans et sont égyptiennes.
+V | Cléopâtre a vécu plus près de nous que de la construction de la grande pyramide. | La pyramide avait déjà 2 500 ans.
+F | La guerre de Cent Ans a duré exactement cent ans. | Elle s'étend sur 116 ans.
+V | Marie Curie a reçu deux prix Nobel. | Physique en 1903, chimie en 1911.
+F | Albert Einstein a reçu le Nobel pour la relativité. | C'était pour l'effet photoélectrique.
+V | Le mur de Berlin est tombé en 1989. | Le 9 novembre.
+F | Jeanne d'Arc est morte de vieillesse. | Elle a été brûlée à Rouen en 1431.
+V | Un marathon mesure 42,195 km. | La distance est fixée depuis 1921.
+F | Une équipe de football aligne douze joueurs. | Ils sont onze.
+V | Les anneaux olympiques sont au nombre de cinq. | Ils représentent les cinq continents.
+F | Au rugby, un essai vaut trois points. | Au rugby à XV, il en vaut cinq.
+V | Un échiquier compte 64 cases. | Huit rangées de huit.
+F | Une partie de tennis se joue avec une balle blanche à Wimbledon. | Elle est jaune depuis 1986.
+V | La tomate est un fruit pour les botanistes. | Elle contient les graines de la plante.
+F | Les frites sont nées à Las Vegas. | La France et la Belgique s'en disputent l'invention.
+V | Le chocolat blanc ne contient pas de poudre de cacao. | Il contient du beurre de cacao.
+F | Le piment est plus piquant si on boit de l'eau après. | L'eau étale la brûlure ; le lait l'apaise.
+V | Le safran est tiré d'une fleur. | Ce sont les stigmates d'un crocus.
+F | Le brocoli pousse sous terre. | On mange ses boutons de fleurs.
+V | Un cercle complet compte 360 degrés. | L'usage vient des Babyloniens.
+F | Zéro est un nombre impair. | Il est pair : il se divise par deux sans reste.
+V | Tous les carrés sont des rectangles. | Ils ont quatre angles droits.
+F | 1 est un nombre premier. | Un nombre premier a exactement deux diviseurs.
+V | Un triangle ne peut pas avoir deux angles droits. | La somme de ses angles fait 180 degrés.
+F | Un hexagone a huit côtés. | Il en a six ; l'octogone en a huit.
+V | L'or est plus lourd que le plomb à volume égal. | 19,3 contre 11,3 grammes par cm³.
+F | Le diamant est fait de silicium. | C'est du carbone pur.
+V | Le mercure est un métal liquide à température ambiante. | Il ne gèle qu'à −39 °C.
+F | Le son va plus vite que la lumière. | On voit l'éclair avant d'entendre le tonnerre.
+V | Le son se propage plus vite dans l'eau que dans l'air. | Environ quatre fois plus vite.
+F | L'eau chaude est toujours plus lourde que l'eau froide. | À partir de 4 °C, elle s'allège en chauffant.
+V | Le premier bug informatique connu porte le nom d'un insecte. | Un papillon de nuit coincé dans une machine, en 1947.
+F | Internet et le Web sont exactement la même chose. | Le Web est un service qui fonctionne sur Internet.
+V | L'Everest grandit de quelques millimètres par an. | Les plaques indienne et eurasiatique se poussent.
+F | La Terre est parfaitement ronde. | Elle est légèrement aplatie aux pôles.
+V | L'Islande compte plus de moutons que d'habitants. | La population approche les 400 000 personnes.
+F | Le Groenland est un pays indépendant. | C'est un territoire autonome du Danemark.
+V | L'océan Pacifique est plus vaste que toutes les terres réunies. | Environ 165 millions de km².
+F | La Loire se jette dans la Méditerranée. | Elle rejoint l'Atlantique.
+V | La Loire est le plus long fleuve de France. | Un peu plus de 1 000 km.

@@ -139,7 +139,7 @@ pub fn chart(data: &[[f32; 4]]) -> Image {
     image
 }
 
-/// Les lumières de la nuit, peintes vues d'en haut.
+/// Les lumières de la nuit, peintes vues d'en haut ; la neige dans la quatrième couche.
 pub fn glow(island: &Island) -> Image {
     let mut map = vec![[0.0_f32; 4]; MAP * MAP];
     let scale = MAP as f32 / (2.0 * HALF);
@@ -176,6 +176,9 @@ pub fn glow(island: &Island) -> Image {
             }
             _ => {}
         }
+    }
+    for (m, snow) in map.iter_mut().zip(&island.snow) {
+        m[3] = *snow;
     }
     chart(&map)
 }
