@@ -1,12 +1,15 @@
 //! Les briques de l'interface : les couleurs du logo, des planches penchées, du papier épais.
 //! Tout est dessiné pour 1920 × 1080, puis mis à l'échelle de la fenêtre.
 
+use bevy::ecs::system::NonSendMarker;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontWeight;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::PrimaryWindow;
+use bevy::winit::WINIT_WINDOWS;
+use winit::window::Icon;
 
 pub const PLUM: u32 = 0x43154f;
 pub const DEEP: u32 = 0x2a0b36;
@@ -30,12 +33,18 @@ pub struct Fonts {
     title: Handle<Font>,
     body: Handle<Font>,
     pub logo: Handle<Image>,
+    icon: Handle<Image>,
 }
 
 impl FromWorld for Fonts {
     fn from_world(world: &mut World) -> Self {
         let assets = world.resource::<AssetServer>();
-        Self { title: assets.load("fonts/LilitaOne.ttf"), body: assets.load("fonts/Fredoka.ttf"), logo: assets.load("ui/logo.png") }
+        Self {
+            title: assets.load("fonts/LilitaOne.ttf"),
+            body: assets.load("fonts/Fredoka.ttf"),
+            logo: assets.load("ui/logo.png"),
+            icon: assets.load("ui/icone.png"),
+        }
     }
 }
 
@@ -164,7 +173,7 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Fonts>().init_resource::<Pick>().add_systems(Update, (scale, aim, keys, shake).chain());
+        app.init_resource::<Fonts>().init_resource::<Pick>().add_systems(Update, ((scale, aim, keys, shake).chain(), badge));
     }
 }
 
@@ -174,6 +183,31 @@ fn scale(window: Query<&Window, With<PrimaryWindow>>, mut ui: ResMut<UiScale>) {
     if (ui.0 - k).abs() > 0.001 {
         ui.0 = k;
     }
+}
+
+/// L'icône de la fenêtre et de la barre des tâches, dès que l'image est là. Les fenêtres n'existent que sur le fil
+/// principal, d'où `NonSendMarker`.
+fn badge(
+    fonts: Res<Fonts>,
+    images: Res<Assets<Image>>,
+    window: Query<Entity, With<PrimaryWindow>>,
+    mut done: Local<bool>,
+    _: NonSendMarker,
+) {
+    if *done {
+        return;
+    }
+    let (Some(image), Ok(e)) = (images.get(&fonts.icon), window.single()) else { return };
+    let (w, h) = (image.width(), image.height());
+    let Some(icon) = image.data.clone().and_then(|d| Icon::from_rgba(d, w, h).ok()) else { return };
+    WINIT_WINDOWS.with_borrow(|all| {
+        if let Some(window) = all.get_window(e) {
+            #[cfg(windows)]
+            winit::platform::windows::WindowExtWindows::set_taskbar_icon(&**window, Some(icon.clone()));
+            window.set_window_icon(Some(icon));
+            *done = true;
+        }
+    });
 }
 
 /// La souris vise ce qu'elle survole.

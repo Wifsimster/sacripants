@@ -95,6 +95,12 @@ struct PageRoot;
 
 pub const CODE: usize = 6;
 
+/// Fixée par la chaîne de publication.
+const VERSION: &str = match option_env!("SACRIPANTS_VERSION") {
+    Some(v) => v,
+    None => "version de travail",
+};
+
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -617,6 +623,10 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                         m.line(p, "Quitter", Act::Quit);
                     });
                     hints(p, f, &[("Flèches", "choisir"), ("Entrée", "valider")]);
+                    let corner = Node { position_type: PositionType::Absolute, right: px(28), top: px(20), ..default() };
+                    p.spawn((corner, Pickable::IGNORE)).with_children(|p| {
+                        p.spawn(f.text(VERSION, 22.0, PAPER));
+                    });
                 });
         }
         Page::Join => {

@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+<body style="width:1024px;height:1024px"><svg viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="ciel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a4fd6"/><stop offset="1" stop-color="#2f7fe0"/></linearGradient>
+    <linearGradient id="or" x1="0" y1="0" x2="0" y2="1"><stop offset="0.12" stop-color="#fff27a"/><stop offset="0.5" stop-color="#ffc22e"/><stop offset="0.92" stop-color="#ff7d1c"/></linearGradient>
+    <linearGradient id="rouge" x1="0" y1="0" x2="0" y2="1"><stop offset="0.1" stop-color="#ff8a6b"/><stop offset="0.5" stop-color="#f2413f"/><stop offset="0.95" stop-color="#c4173f"/></linearGradient>
+    <g id="cornes"><path d="M-68 60 C-88 -60 -98 -150 -150 -236 C-10 -170 58 -60 72 48Z" transform="translate(372 250) rotate(-14)"/><path d="M68 60 C88 -60 98 -150 150 -236 C10 -170 -58 -60 -72 48Z" transform="translate(640 238) rotate(8)"/></g>
+    <text id="s" x="512" y="868" text-anchor="middle" font-family="Lilita" font-size="980" transform="rotate(-6 512 560)">S</text>
+  </defs>
+  <rect x="24" y="24" width="976" height="976" rx="220" fill="url(#ciel)" stroke="#43154f" stroke-width="48"/>
+  <g stroke-linejoin="round" transform="translate(56 92) scale(.89)">
+    <g transform="translate(0 26)" fill="#2a0b36" stroke="#2a0b36" stroke-width="112"><use href="#cornes"/><use href="#s"/></g>
+    <g fill="#43154f" stroke="#43154f" stroke-width="112"><use href="#cornes"/><use href="#s"/></g>
+    <use href="#s" fill="#fff8e2" stroke="#fff8e2" stroke-width="44"/>
+    <use href="#cornes" fill="url(#rouge)"/><use href="#s" fill="url(#or)"/>
+  </g></svg>
+<script>document.fonts.load('400px Lilita')</script></body>
