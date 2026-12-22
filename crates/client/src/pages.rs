@@ -19,7 +19,7 @@ use crate::look::Land;
 use crate::menu::Menu;
 use crate::party::Party;
 use crate::stroll::Hero;
-use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button, column, hex, key, row};
+use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button, column, hex, key, plural, row};
 
 /// Le cadran ouvert : à quel pupitre, et les signes déjà choisis.
 #[derive(Clone, PartialEq, Debug)]
@@ -238,9 +238,9 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
         let seen = me.secrets.count_ones();
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(20.0) }).with_children(|p| {
             let (title, sub) = if page < 2 {
-                (format!("Bêtises ({} / 2)", page + 1), format!("{done} faites sur {}", PRANKS.len()))
+                (format!("Bêtises ({} / 2)", page + 1), format!("{done} faite{} sur {}", plural(done), PRANKS.len()))
             } else {
-                ("Clins d'œil".into(), format!("{seen} dénichés sur {}", secrets::SECRETS.len()))
+                ("Clins d'œil".into(), format!("{seen} déniché{} sur {}", plural(seen), secrets::SECRETS.len()))
             };
             p.spawn(f.label(&title, 46.0, RED));
             p.spawn(f.label(&sub, 30.0, PLUM));

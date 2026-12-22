@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use game::robot::{Ground, Robot};
 use game::*;
-use net::{Down, EndpointAddr, Link, Profile, Reach, Status};
+use net::{Code, Down, EndpointAddr, Link, Profile, Reach, Status};
 use world::Island;
 
 fn island() -> Arc<Island> {
@@ -34,13 +34,21 @@ fn expect<T>(link: &mut Link, what: &str, pick: impl Fn(&Down) -> Option<T>) -> 
     panic!("jamais reçu : {what}");
 }
 
-fn open_host() -> (Link, EndpointAddr) {
+fn open_host() -> (Link, (EndpointAddr, Code)) {
     let mut link = net::host(profile(0), Reach::Loopback, island());
+    let code = expect(&mut link, "code", |d| match d {
+        Down::Msg(ServerMsg::Welcome { code, .. }) => Code::parse(code),
+        _ => None,
+    });
     let addr = expect(&mut link, "ouverture", |d| match d {
         Down::Status(Status::Open { addr, .. }) => Some((**addr).clone()),
         _ => None,
     });
-    (link, addr)
+    (link, (addr, code))
+}
+
+fn join(i: u8, (addr, code): &(EndpointAddr, Code)) -> Link {
+    net::join_addr(profile(i), Reach::Loopback, addr.clone(), code.clone())
 }
 
 fn state(d: &Down) -> Option<&State> {
@@ -87,7 +95,7 @@ fn eight_players_share_the_same_day() {
     let guests: Vec<_> = (1..8u8)
         .map(|i| {
             let (addr, ground) = (addr.clone(), ground.clone());
-            thread::spawn(move || play(net::join_addr(profile(i), Reach::Loopback, addr), None, ground, long))
+            thread::spawn(move || play(join(i, &addr), None, ground, long))
         })
         .collect();
     expect(&mut host, "sept invités", |d| state(d).filter(|s| s.players.len() == 8).map(|_| ()));
@@ -108,13 +116,13 @@ fn eight_players_share_the_same_day() {
 #[test]
 fn one_finds_ones_place_again_and_learns_that_the_host_left() {
     let (mut host, addr) = open_host();
-    let mut guest = net::join_addr(profile(1), Reach::Loopback, addr.clone());
+    let mut guest = join(1, &addr);
     let first = expect(&mut guest, "accueil", seat);
     host.act(Act::Start(12));
     expect(&mut guest, "début", |d| state(d).filter(|s| s.stage != Stage::Lobby).map(|_| ()));
     drop(guest);
     expect(&mut host, "départ", |d| state(d).filter(|s| s.players.iter().any(|p| !p.online)).map(|_| ()));
-    let mut guest = net::join_addr(profile(1), Reach::Loopback, addr);
+    let mut guest = join(1, &addr);
     assert_eq!(expect(&mut guest, "retour", seat), first);
     drop(host);
     expect(&mut guest, "fermeture", |d| matches!(d, Down::Msg(ServerMsg::Refused(Refusal::HostLeft))).then_some(()));
@@ -124,14 +132,31 @@ fn one_finds_ones_place_again_and_learns_that_the_host_left() {
 fn the_ninth_is_refused_and_nobody_steals_the_first_seat() {
     let (mut host, addr) = open_host();
     // Quelqu'un présente le jeton de l'hôte : il est reçu, mais à une autre place.
-    let mut thief = net::join_addr(profile(0), Reach::Loopback, addr.clone());
+    let mut thief = join(0, &addr);
     assert_ne!(expect(&mut thief, "accueil", seat), 0);
     // Et n'a pas le droit de donner le départ.
     thief.act(Act::Start(12));
-    let _guests: Vec<Link> = (2..8).map(|i| net::join_addr(profile(i), Reach::Loopback, addr.clone())).collect();
+    let _guests: Vec<Link> = (2..8).map(|i| join(i, &addr)).collect();
     let stage = expect(&mut host, "partie complète", |d| state(d).filter(|s| s.players.len() == 8).map(|s| s.stage.clone()));
     assert_eq!(stage, Stage::Lobby);
-    let mut extra = net::join_addr(profile(8), Reach::Loopback, addr);
+    let mut extra = join(8, &addr);
     let refusal = |d: &Down| if let Down::Msg(ServerMsg::Refused(r)) = d { Some(*r) } else { None };
     assert_eq!(expect(&mut extra, "refus", refusal), Refusal::Full);
+}
+
+#[test]
+fn knowing_the_address_is_not_enough() {
+    let (mut host, (addr, code)) = open_host();
+    let wrong = Code::parse(if code.as_str() == "ABC234" { "ABC235" } else { "ABC234" }).unwrap();
+    let mut spy = net::join_addr(profile(1), Reach::Loopback, addr.clone(), wrong);
+    expect(&mut spy, "refus", |d| match d {
+        Down::Msg(m) => panic!("l'hôte a répondu : {m:?}"),
+        Down::Status(Status::Lost(_)) => Some(()),
+        _ => None,
+    });
+    // Rien n'a bougé dans la partie, et un ami entre toujours.
+    let mut friend = join(2, &(addr, code));
+    expect(&mut friend, "accueil", seat);
+    let names = expect(&mut host, "deux joueurs", |d| state(d).filter(|s| s.players.len() > 1).map(|s| s.players.len()));
+    assert_eq!(names, 2);
 }

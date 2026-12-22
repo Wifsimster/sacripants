@@ -67,6 +67,9 @@ impl Game {
         let awards = prizes(&self.players);
         (self.flash, self.stage_since, self.phase) = (None, self.now, self.phase.clamp(0.70, 0.78));
         self.later.retain(|l| matches!(l.1, Later::FireAgain | Later::GiantSleeps));
+        if self.fix.dragon {
+            self.happen(Later::DragonLeaves);
+        }
         for (k, (id, _)) in ranking.iter().enumerate() {
             self.let_go(*id);
             let (at, yaw) = podium(&self.island, k);

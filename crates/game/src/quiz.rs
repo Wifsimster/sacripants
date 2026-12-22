@@ -41,28 +41,33 @@ impl Game {
         generate(Family::Operators, level, 1)
     }
 
+    /// Une seule question à la fois : la nouvelle remplace l'ancienne. Un vœu qu'on n'a pas eu le temps de faire se
+    /// change en boutons dorés.
+    fn ask(&mut self, id: PlayerId, q: Question, ask: Ask) {
+        let Some(p) = self.player_mut(id).filter(|p| p.info.online) else { return };
+        let was = p.question.replace(q);
+        if was.is_some_and(|q| q.topic == Topic::Wish) {
+            self.wish(id, 0);
+        }
+        self.tell(To::One(id), Event::Ask(ask));
+    }
+
     pub(crate) fn pose(&mut self, id: PlayerId, topic: Topic, title: &str, r: &Riddle, seconds: f32) {
-        let until = self.now + seconds;
-        let Some(p) = self.player_mut(id) else { return };
-        p.question = Some(Question {
+        let q = Question {
             topic,
             count: r.options.len() as u8,
             good: Some(r.good),
             solution: r.solution().into(),
             why: r.why.clone(),
-            until,
-        });
-        self.tell(
-            To::One(id),
-            Event::Ask(Ask { title: title.into(), text: r.prompt.clone(), big: r.big.clone(), options: r.options.clone(), seconds }),
-        );
+            until: self.now + seconds,
+        };
+        self.ask(id, q, Ask { title: title.into(), text: r.prompt.clone(), big: r.big.clone(), options: r.options.clone(), seconds });
     }
 
     fn choose(&mut self, id: PlayerId, topic: Topic, title: &str, text: &str, options: Vec<String>, seconds: f32) {
-        let until = self.now + seconds;
-        let Some(p) = self.player_mut(id) else { return };
-        p.question = Some(Question { topic, count: options.len() as u8, good: None, solution: String::new(), why: String::new(), until });
-        self.tell(To::One(id), Event::Ask(Ask { title: title.into(), text: text.into(), big: None, options, seconds }));
+        let (count, until) = (options.len() as u8, self.now + seconds);
+        let q = Question { topic, count, good: None, solution: String::new(), why: String::new(), until };
+        self.ask(id, q, Ask { title: title.into(), text: text.into(), big: None, options, seconds });
     }
 
     pub(crate) fn riddle_for(&mut self, id: PlayerId, topic: Topic) {
@@ -115,6 +120,8 @@ impl Game {
             if right && let Some(p) = self.player_mut(id) {
                 p.tally.riddles += 1;
             }
+        } else {
+            self.tell(To::One(id), Event::Unask);
         }
         match q.topic {
             Topic::Celestine => {
@@ -163,9 +170,7 @@ impl Game {
         }
         p.sphinx = 0;
         self.reward(id, 250, "Le Sphinx vaincu");
-        if let Some(p) = self.player_mut(id) {
-            p.info.hat = Some(Hat::Crown);
-        }
+        self.don(id, Hat::Crown);
         self.tell(To::All, Event::Notice("Le Sphinx s'incline. Il a même une couronne à offrir.".into()));
     }
 
@@ -186,16 +191,12 @@ impl Game {
             return;
         }
         p.info.purse -= price;
-        p.tally.hats += 1;
-        self.doff(id);
-        if let Some(p) = self.player_mut(id) {
-            p.info.hat = Some(hat);
-        }
+        self.don(id, hat);
         self.say(body, "Mais c'est… SUBLIME ! On ne voit plus que toi. Hélas.");
     }
 
     /// Le vœu exaucé, puis le dragon s'en va.
-    fn wish(&mut self, id: PlayerId, k: u8) {
+    pub(crate) fn wish(&mut self, id: PlayerId, k: u8) {
         self.tell(To::All, Event::Wish { player: id, k });
         let now = self.now;
         match k {

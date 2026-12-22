@@ -317,7 +317,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
         } else if item.as_hat().is_some() {
             add(more, 9.0, "Mettre sur sa tête".into(), Act::Wear, v.at);
         }
-    } else if me.hat.is_some() {
+    } else if me.hat.is_some_and(|h| h.as_item().is_some()) {
         add(more, 9.5, "Enlever son chapeau".into(), Act::Wear, v.at);
     }
     all.sort_by(|a, b| a.rank.total_cmp(&b.rank));

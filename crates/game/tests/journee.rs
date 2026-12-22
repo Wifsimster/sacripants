@@ -151,7 +151,7 @@ fn the_ring_opens_with_six_signs_and_leads_to_the_cave() {
 }
 
 #[test]
-fn a_sheep_and_a_friend_go_through() {
+fn a_thrown_sheep_goes_through() {
     let mut t = Table::new(1);
     t.g.fix.ring = Ring::Open { since: t.g.tick };
     let ring = island().spot("anneauA");
@@ -400,7 +400,9 @@ fn pranks_that_need_a_push() {
     t.go(0, at);
     t.g.act(0, Act::Sit(Some(seat)));
     t.g.act(0, Act::Sit(None));
-    fly(&mut t, Stance::Air, at + vec3(3.0, 3.0, 3.0), 0.3);
+    // L'annonce du saut devance les positions en l'air.
+    fly(&mut t, Stance::Swing, at, 0.1);
+    fly(&mut t, Stance::Air, at + vec3(3.0, 3.0, 3.0), 0.5);
     t.go(0, on(at.x + 5.5, at.z + 5.5));
     assert!(t.did(0, Prank::SwingJump));
     let (seat, at, _) = offers::seats(&i).into_iter().find(|s| s.0 == Seat::Sled).unwrap();
@@ -478,6 +480,8 @@ fn pranks_that_need_a_push() {
         t.g.act(0, Act::Drop);
         t.wait(0.15);
     }
+    // Elles saluent assez longtemps pour qu'on ait le temps d'aller chercher la suivante.
+    t.wait(5.0);
     assert!(t.did(0, Prank::MarketDay));
 }
 
@@ -569,6 +573,8 @@ fn the_shop_the_gate_and_the_seats() {
     assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Ask(a) if a.options.len() == 9)));
     t.g.act(0, Act::Answer(0));
     assert_eq!(t.info(0).hat, None, "sans bouton doré, pas de chapeau");
+    t.hear();
+    assert!(t.heard.iter().any(|e| e.1 == Event::Unask), "la vitrine se referme");
     // Deux boutons dorés, et c'est réglé.
     let gold = buttons(&island());
     for b in &gold[..2] {
@@ -581,6 +587,17 @@ fn the_shop_the_gate_and_the_seats() {
     t.g.act(0, Act::Talk(hats));
     t.g.act(0, Act::Answer(0));
     assert_eq!((t.info(0).hat, t.info(0).purse), (Some(Hat::Straw), 0));
+    // Il reste sur la tête, même sous un chapeau chipé.
+    t.g.act(0, Act::Wear);
+    assert_eq!(t.info(0).hat, Some(Hat::Straw));
+    t.grab(0, Item::Bucket);
+    t.g.act(0, Act::Wear);
+    assert_eq!(t.info(0).hat, Some(Hat::Bucket));
+    t.g.act(0, Act::Wear);
+    assert_eq!(t.info(0).hat, Some(Hat::Straw));
+    let open = t.g.fix.gate;
+    t.place(0, Place::Gate);
+    assert_ne!(t.g.fix.gate, open);
     for (seat, at, _) in offers::seats(&island()) {
         t.go(0, at);
         t.g.act(0, Act::Sit(Some(seat)));
@@ -588,6 +605,83 @@ fn the_shop_the_gate_and_the_seats() {
         t.g.act(0, Act::Sit(None));
         assert_eq!(t.info(0).seat, None);
     }
+}
+
+fn call_the_dragon(players: usize) -> Table {
+    let mut t = Table::new(players);
+    for k in 0..7 {
+        t.place(0, Place::Star(k));
+    }
+    assert!(t.g.fix.dragon);
+    t.wait(5.0);
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Ask(a) if a.title == "Le dragon")));
+    t
+}
+
+#[test]
+fn the_dragon_never_overstays() {
+    // La personne qui devait faire un vœu s'en va.
+    let mut t = call_the_dragon(2);
+    t.g.leave(0);
+    t.wait(4.5);
+    assert!(!t.g.fix.dragon && t.g.fix.stars == 0);
+    // La journée se termine avant le vœu.
+    let mut t = call_the_dragon(1);
+    t.g.act(0, Act::Skip);
+    assert!(matches!(t.g.stage, Stage::Ceremony(_)) && !t.g.fix.dragon);
+    // Et personne ne descend du podium avant la fin.
+    t.wait(0.5);
+    let top = t.g.player(0).unwrap().at;
+    t.at[0] = Vec3::ZERO;
+    t.wait(1.0);
+    assert_eq!(t.g.player(0).unwrap().at, top);
+    // Une autre question prend la place du vœu : il se change en or.
+    let mut t = call_the_dragon(1);
+    let purse = t.info(0).purse;
+    let who = Who::Celestine.body();
+    let at = t.g.whereabouts(who).unwrap();
+    t.go(0, at + vec3(0.9, 0.0, 0.0));
+    t.g.act(0, Act::Talk(who));
+    assert_eq!(t.info(0).purse, purse + 12);
+    t.wait(4.5);
+    assert!(!t.g.fix.dragon);
+}
+
+#[test]
+fn riddles_and_pranks_take_a_rest() {
+    let mut t = Table::new(1);
+    let who = Who::Celestine.body();
+    let asked = |t: &Table| t.heard.iter().filter(|e| matches!(&e.1, Event::Ask(_))).count();
+    let talk = |t: &mut Table| {
+        let at = t.g.whereabouts(who).unwrap();
+        t.go(0, at + vec3(0.9, 0.0, 0.0));
+        t.g.act(0, Act::Talk(who));
+        t.hear();
+    };
+    talk(&mut t);
+    t.g.act(0, Act::Answer(0));
+    talk(&mut t);
+    assert_eq!(asked(&t), 1);
+    t.wait(52.0);
+    talk(&mut t);
+    assert_eq!(asked(&t), 2);
+    // La statue finit toujours par retrouver sa dignité, pour la bêtise suivante.
+    t.place(0, Place::Statue);
+    assert!(t.g.fix.moustache);
+    t.wait(151.0);
+    assert!(!t.g.fix.moustache);
+}
+
+#[test]
+fn a_seat_is_kept_for_a_while() {
+    let mut t = Table::new(8);
+    t.g.leave(3);
+    let come = |g: &mut Game| g.join("Neuf", Looks::default(), [99; 16]);
+    assert_eq!(come(&mut t.g), Err(Refusal::Full));
+    assert_eq!(t.g.join("Test 3", Looks::default(), [3; 16]), Ok(3));
+    t.g.leave(3);
+    t.wait(91.0);
+    assert_eq!(come(&mut t.g), Ok(3));
 }
 
 #[test]

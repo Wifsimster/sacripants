@@ -12,9 +12,10 @@ use world::rapier::prelude::QueryFilter;
 use world::{Did, Intent, Island, Scene, Walker};
 
 use crate::eye::Eye;
+use crate::hud::decide;
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Land, sky};
-use crate::menu::playing;
+use crate::menu::{inside, playing};
 use crate::party::{Heard, Party};
 use crate::rig::{Figure, Looks, Stance, Wears};
 use crate::settings::Settings;
@@ -105,7 +106,10 @@ impl Plugin for StrollPlugin {
         app.init_resource::<Focus>()
             .init_resource::<Toys>()
             .add_systems(Startup, arrive)
-            .add_systems(Update, (listen, look_around, steer, hands).chain().run_if(playing));
+            // L'hôte peut nous déplacer pendant qu'on est en pause. Et l'on répond aux questions après s'être demandé
+            // si ces mêmes touches étaient un geste.
+            .add_systems(Update, listen.run_if(inside).before(look_around))
+            .add_systems(Update, (look_around, steer, hands).chain().run_if(playing).before(decide));
     }
 }
 
@@ -183,7 +187,10 @@ impl Hero {
                 let (hook, yaw) = hook(island, k);
                 let at = hook + Quat::from_rotation_y(yaw) * vec3(0.0, -r.s.cos() * ROPE, r.s.sin() * ROPE);
                 let speed = r.v * ROPE;
-                let out = flat(yaw) * speed * 1.6 + Vec3::Y * (5.0 + speed.abs() * 0.6);
+                // On saute avec tout son élan, même en haut de la course, là où la planche s'arrête un instant.
+                let full = ROPE * (r.v * r.v + 24.0 / ROPE * (1.0 - r.s.cos())).sqrt();
+                let way = if r.v.abs() > 0.5 { r.v } else { r.s }.signum();
+                let out = flat(yaw) * way * full * 1.6 + Vec3::Y * (5.0 + full * 0.6);
                 (at, yaw, flat(yaw) * speed, jump.then_some(out))
             }
             Seat::Slide => {
@@ -246,7 +253,7 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
                     continue;
                 }
                 hero.walker = Walker::new(Vec3::from(*at), *yaw);
-                (hero.seat, hero.crossed, hero.does) = (None, true, None);
+                (hero.seat, hero.crossed, hero.does, hero.fishing) = (None, true, None, None);
                 if eye.target.distance(hero.walker.at) > 12.0 {
                     eye.yaw = yaw + PI;
                 }
@@ -519,29 +526,32 @@ fn steer(
         let gap = (w.yaw + PI - eye.yaw + PI).rem_euclid(TAU) - PI;
         eye.yaw += gap * (1.0 - (-2.6 * dt).exp());
     }
-    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * if fx == Some(Fx::Giant) { 3.4 } else { 1.35 }, sliding, dt);
+    // Un géant se regarde de plus loin.
+    let (up, wide) = if fx == Some(Fx::Giant) { (3.4, 2.0) } else { (1.35, 1.0) };
+    let far = eye.far * wide;
+    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up, far, sliding, dt);
 }
 
 /// L'œil suit avec souplesse, sans jamais passer à travers un mur.
-fn follow(eye: &mut Eye, island: &Island, scene: &Scene, goal: Vec3, fast: bool, dt: f32) {
+fn follow(eye: &mut Eye, island: &Island, scene: &Scene, goal: Vec3, far: f32, fast: bool, dt: f32) {
     if eye.target.distance(goal) > 8.0 {
         eye.target = goal;
     }
     let (f, fy) = (1.0 - (-18.0 * dt).exp(), 1.0 - (if fast { -18.0 } else { -9.0 } * dt).exp());
     let gap = goal - eye.target;
     eye.target += gap * vec3(f, fy, f);
-    let from = eye.target + eye.back() * eye.far;
+    let from = eye.target + eye.back() * far;
     let low = island.ground(from.x, from.z).max(island.water(from.x, from.z).unwrap_or(-99.0)) + 0.25;
     if from.y < low && eye.target.y > DEEP {
-        eye.pitch = ((low - eye.target.y) / eye.far).clamp(-0.9, 0.95).asin().max(eye.pitch);
+        eye.pitch = ((low - eye.target.y) / far).clamp(-0.9, 0.95).asin().max(eye.pitch);
     }
     // Un mur juste derrière : on passe par-dessus la tête plutôt que de s'y coller.
-    let rooms = |lift: f32| scene.sweep(eye.target, eye.tilted((eye.pitch + lift).min(1.4)), 0.22, eye.far);
+    let rooms = |lift: f32| scene.sweep(eye.target, eye.tilted((eye.pitch + lift).min(1.4)), 0.22, far);
     let want = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().find(|l| rooms(*l) > 2.6).unwrap_or(0.0).min(1.4 - eye.pitch);
     eye.lift += (want - eye.lift) * (1.0 - (-5.0 * dt).exp());
-    let room = scene.sweep(eye.target, eye.back(), 0.22, eye.far).max(0.6);
-    // Se rapproche d'un coup, s'éloigne doucement.
-    let k = if room < eye.now { 1.0 } else { 1.0 - (-4.0 * dt).exp() };
+    let room = scene.sweep(eye.target, eye.back(), 0.22, far).max(0.6);
+    // Se rapproche d'un coup devant un mur, s'éloigne doucement.
+    let k = if room < eye.now.min(far) { 1.0 } else { 1.0 - (-4.0 * dt).exp() };
     eye.now += (room - eye.now) * k;
 }
 

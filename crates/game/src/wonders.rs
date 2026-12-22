@@ -413,6 +413,9 @@ impl Game {
                     && let Some(p) = self.player_mut(id)
                 {
                     p.race = None;
+                    // Au-delà de la dernière porte : la course est finie.
+                    self.tell(To::One(id), Event::Checkpoint { player: id, k: u8::MAX });
+                    self.tell(To::One(id), Event::Notice("Quatre minutes de course ! Les juges sont rentrés goûter.".into()));
                 }
             }
             if flat(at).distance(hut) < 2.4 && at.y > world::island::DEEP {
@@ -653,7 +656,16 @@ impl Game {
             Later::GiantSleeps => self.fix.giant_awake = false,
             Later::BlockAgain(k) => self.fix.blocks &= !(1 << k),
             Later::DigAgain(k) => self.fix.dug &= !(1 << k),
-            Later::DragonAsks { player } => self.ask_wish(player),
+            Later::StatueBare => self.fix.statue_hat = None,
+            Later::StatueShaved => self.fix.moustache = false,
+            Later::ScarecrowBare => self.fix.scarecrow_hat = None,
+            Later::DragonAsks { player } => {
+                if self.player(player).is_some_and(|p| p.info.online) {
+                    self.ask_wish(player);
+                } else {
+                    self.happen(Later::DragonLeaves);
+                }
+            }
             Later::DragonLeaves => {
                 (self.fix.dragon, self.fix.stars) = (false, 0);
                 self.tell(To::All, Event::Dragon { on: false });
@@ -702,6 +714,8 @@ impl Game {
                 self.tell(To::All, Event::Splash { at: at.to_array(), force: 0.7 });
                 self.crime(by, Prank::Well, at);
             }
+            // Quelqu'un l'a repris juste avant le coup de canon.
+            Later::Fire { sheep: Some(prop), .. } if self.prop(prop).is_none_or(|p| p.holder.is_some()) => {}
             Later::Fire { by, sheep } => {
                 let canon = self.island.spot("canon");
                 let (yaw, pitch) = cannon(&self.island, now);

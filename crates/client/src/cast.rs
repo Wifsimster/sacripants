@@ -64,7 +64,7 @@ fn muster(
     mut commands: Commands,
     (party, library, paints): (Res<Party>, Res<Library>, Res<Paints>),
     (mut crowd, mut shown, mut solid, hero): (ResMut<Crowd>, ResMut<Shown>, ResMut<Solid>, Res<Hero>),
-    mut bodies: Query<(&mut Body, Option<&mut Wears>)>,
+    (bodies, mut worn): (Query<&Body>, Query<&mut Wears>),
 ) {
     let crowd = &mut *crowd;
     let Some(state) = party.state.as_ref() else {
@@ -86,7 +86,7 @@ fn muster(
     crowd.turn = party.turn;
     let held: HashSet<BodyId> = state.players.iter().filter_map(|p| p.hold).collect();
     crowd.all.retain(|id, e| {
-        let same = state.prop(*id).is_none_or(|p| bodies.get(*e).is_ok_and(|b| b.0.form == Some((p.item, p.hat))));
+        let same = state.prop(*id).is_none_or(|p| bodies.get(*e).is_ok_and(|b| b.form == Some((p.item, p.hat))));
         if !same {
             commands.entity(*e).despawn();
         }
@@ -136,12 +136,12 @@ fn muster(
     for p in &state.players {
         let e = if p.id == party.me { Some(hero.body) } else { crowd.all.get(&(p.id as BodyId)).copied() };
         if let Some(e) = e {
-            wear(&mut commands, &mut bodies, e, p.looks);
+            wear(&mut commands, &mut worn, e, p.looks);
         }
     }
     for f in &state.folk {
         if let Some(e) = crowd.all.get(&f.who.body()) {
-            wear(&mut commands, &mut bodies, *e, f.who.sheet().looks);
+            wear(&mut commands, &mut worn, *e, f.who.sheet().looks);
         }
     }
     // Luges et bonshommes de neige.
@@ -166,9 +166,9 @@ fn muster(
     }
 }
 
-fn wear(commands: &mut Commands, bodies: &mut Query<(&mut Body, Option<&mut Wears>)>, e: Entity, looks: game::Looks) {
-    match bodies.get_mut(e) {
-        Ok((_, Some(mut w))) => {
+fn wear(commands: &mut Commands, worn: &mut Query<&mut Wears>, e: Entity, looks: game::Looks) {
+    match worn.get_mut(e) {
+        Ok(mut w) => {
             w.set_if_neq(Wears(looks));
         }
         _ => {

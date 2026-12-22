@@ -15,7 +15,7 @@ use crate::party::{Heard, Party};
 use crate::rig::CLOTH;
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
-use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, plank, row};
+use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, plank, plural, row};
 
 /// Les régions de l'écran.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -298,8 +298,9 @@ fn hear(
             Event::Sign { player, .. } if *player != me => {
                 toast(&format!("{} a relevé un signe", party.name(*player)), "", 0, PAPER, false);
             }
-            Event::Joined(id) if *id != me => toast(&format!("{} arrive !", party.name(*id)), "", 0, PAPER, false),
-            Event::Left(id) => toast(&format!("{} est parti", party.name(*id)), "", 0, PAPER, false),
+            Event::Joined(id) if *id == me => hud.chased.clear(),
+            Event::Joined(id) => toast(&format!("{} arrive !", party.name(*id)), "", 0, PAPER, false),
+            Event::Left(id) => toast(&format!("{} s'en va", party.name(*id)), "", 0, PAPER, false),
             Event::Notice(text) => hud.notice = Some((text.clone(), now + 2.6 + text.chars().count() as f32 * 0.045)),
             Event::Read { title, text } => hud.read = Some((title.clone(), text.clone(), now + 5.0 + text.chars().count() as f32 * 0.05)),
             Event::Ask(ask) => {
@@ -319,7 +320,7 @@ fn hear(
             }
             Event::Caught { player, by } if *player == me => {
                 hud.chased.clear();
-                toast(&format!("{} t'a attrapé !", by.sheet().name), "", 0, RED, true);
+                toast(&format!("{} vous tient !", by.sheet().name), "", 0, RED, true);
             }
             _ => {}
         }
@@ -360,7 +361,7 @@ fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query
 // ------------------------------------------------------------ ce qu'on décide
 
 /// Touches de l'interface, et ce qu'on peut faire là où l'on est.
-fn decide(
+pub fn decide(
     keys: Res<ButtonInput<KeyCode>>,
     (party, menu, land, hero): (Res<Party>, Res<Menu>, Res<Land>, Res<Hero>),
     (mut hud, mut focus): (ResMut<Hud>, ResMut<Focus>),
@@ -572,7 +573,8 @@ fn corners(
             .spawn((pinned(node), slide(fresh, vec2(0.0, 200.0), 0.0), Pickable::IGNORE))
             .with_children(|p| {
                 let (purse, snow) = pockets.unwrap_or_default();
-                for (n, color, name) in [(purse, GOLD, "boutons"), (snow, 0xffffff, "boules de neige")] {
+                let (gold, balls) = (format!("bouton{}", plural(purse.into())), format!("boule{} de neige", plural(snow.into())));
+                for (n, color, name) in [(purse, GOLD, gold.as_str()), (snow, 0xffffff, balls.as_str())] {
                     if n == 0 {
                         continue;
                     }
@@ -627,11 +629,11 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh
         .with_children(|p| {
             p.spawn(f.label("Avant la bêtise", 46.0, RED));
             let (line, open) = match &party.status {
-                Some(Status::Open { world: true, .. }) | Some(Status::Joined) => ("Donne ce code à tes amis :", true),
+                Some(Status::Open { world: true, .. }) | Some(Status::Joined) => ("Donnez ce code à vos amis :", true),
                 Some(Status::Open { .. }) => ("Pas d'accès à Internet. Sur le même réseau, ce code marche :", true),
-                Some(Status::Alone) => ("Pas de réseau : aujourd'hui, tu fais tes bêtises en solo.", false),
+                Some(Status::Alone) => ("Pas de réseau : aujourd'hui, les bêtises se font en solo.", false),
                 Some(Status::Reconnecting) => ("La ligne a sauté, on rappelle…", false),
-                _ => ("On ouvre la ligne pour tes amis…", false),
+                _ => ("On ouvre la ligne pour vos amis…", false),
             };
             p.spawn(f.text(line, 25.0, PLUM));
             if open {
@@ -666,7 +668,7 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh
             } else {
                 p.spawn(f.label("L'hôte donnera le départ.", 28.0, RED));
             }
-            p.spawn(f.text("En attendant, l'île est à toi : balançoire, toboggan, et tout le reste.", 22.0, 0x7a5c80));
+            p.spawn(f.text("En attendant, l'île est à vous : balançoire, toboggan, et tout le reste.", 22.0, 0x7a5c80));
         })
         .id()
 }
@@ -783,7 +785,7 @@ fn middle(
     let hunted = (clear && !hud.chased.is_empty()).then(|| {
         // Le prénom suffit : quand on court, on ne lit pas les titres.
         let mut names: Vec<_> = hud.chased.iter().map(|w| w.sheet().name.split(',').next().unwrap_or("").to_string()).collect();
-        let verb = if names.len() > 1 { "te poursuivent" } else { "te poursuit" };
+        let verb = if names.len() > 1 { "vous poursuivent" } else { "vous poursuit" };
         if names.len() > 2 {
             let others = names.len() - 1;
             names.truncate(1);
@@ -799,7 +801,7 @@ fn middle(
                 let node = Node { padding: UiRect::axes(px(24), px(9)), align_items: AlignItems::Center, ..column(0.0) };
                 p.spawn((panel(node, RED, 22.0), slide(true, vec2(0.0, -200.0), 0.0))).with_children(|p| {
                     p.spawn(f.big(hunted.as_deref().unwrap_or(""), 27.0, 0xffffff));
-                    p.spawn(f.text("Sème-les, ou cache-toi dans un buisson.", 21.0, 0xffffff));
+                    p.spawn(f.text("Courez, ou cachez-vous dans un buisson.", 21.0, 0xffffff));
                 });
             })
             .id()
@@ -819,7 +821,7 @@ fn middle(
     // Quand on ne peut plus bouger, dire pourquoi.
     let me = party.me().filter(|_| clear);
     let stuck = me.and_then(|m| match () {
-        _ if m.by.is_some() => Some("On te porte ! Martèle Espace pour te débattre."),
+        _ if m.by.is_some() => Some("On vous porte ! Martelez Espace pour vous débattre."),
         _ if m.fx == Some(Fx::Snowman) => Some("Te voilà bonhomme de neige. Patience, ça fond."),
         _ if matches!(m.seat, Some(game::Seat::Swing(_))) => Some("Z et S en rythme pour prendre de l'élan, Espace pour sauter."),
         _ if m.seat == Some(game::Seat::Sled) => Some("Q et D pour tourner, Espace pour bondir."),

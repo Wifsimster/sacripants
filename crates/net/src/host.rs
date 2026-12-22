@@ -27,8 +27,11 @@ const MAX_MESSAGE: usize = 4 * 1024;
 const MAX_RATE: u32 = 150;
 /// Trames en attente avant de juger qu'un joueur ne suit plus.
 const BACKLOG: usize = 512;
-/// Présentations simultanées.
+/// Présentations simultanées, puis connexions ouvertes : sept invités, et de quoi en voir revenir quelques-uns.
 const HANDSHAKES: usize = 16;
+const GUESTS: usize = 14;
+/// Qui ne lit plus rien pendant ce temps est débranché.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 type Frame = Arc<Vec<u8>>;
 
@@ -36,7 +39,7 @@ type Frame = Arc<Vec<u8>>;
 enum Net {
     Opened { world: bool, endpoint: Endpoint },
     Unreachable,
-    Hello { serial: u64, name: String, looks: Looks, token: [u8; 16], conn: Connection, out: mpsc::Sender<Frame> },
+    Hello { serial: u64, name: String, looks: Looks, conn: Connection, out: mpsc::Sender<Frame> },
     Act(u64, Act),
     Motion(u64, Motion),
     Gone(u64),
@@ -52,7 +55,8 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
     link.status(Status::Opening);
     let code = Code::random();
     let mut game = Game::new(island, rand::random());
-    let me = game.join(&profile.name, profile.looks, profile.token).expect("la partie est vide");
+    // Personne ne peut prendre la place de l'hôte : son jeton ne ressemble à celui d'aucune connexion.
+    let me = game.join(&profile.name, profile.looks, rand::random()).expect("la partie est vide");
     link.tell(Down::Msg(ServerMsg::Welcome { you: me, code: code.as_str().into() }));
 
     let (net_tx, mut net) = mpsc::channel::<Net>(1024);
@@ -81,9 +85,9 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
                     endpoint = Some(ep);
                 }
                 Net::Unreachable => link.status(Status::Alone),
-                Net::Hello { serial, name, looks, token, conn, out } => {
-                    // Personne ne prend la place de l'hôte, même avec son jeton.
-                    let token = if token == profile.token { rand::random() } else { token };
+                Net::Hello { serial, name, looks, conn, out } => {
+                    // L'identité est celle de la connexion chiffrée : elle ne se vole pas en écoutant.
+                    let token = *conn.remote_id().as_bytes().first_chunk().expect("32 octets");
                     match game.join(&name, looks, token) {
                         Ok(id) => {
                             // La même installation revient : son ancienne connexion n'a plus lieu d'être.
@@ -178,8 +182,8 @@ fn tell_all(game: &mut Game, me: PlayerId, peers: &mut HashMap<u64, Peer>, link:
 
 /// Ouvre l'accès réseau, vérifie qu'il fonctionne, puis accueille les joueurs.
 async fn listen(reach: Reach, code: Code, net: mpsc::Sender<Net>) {
-    let secret = tokio::task::spawn_blocking(move || code.secret()).await.expect("dérivation du code");
-    let endpoint = match open(&reach, secret).await {
+    let keys = tokio::task::spawn_blocking(move || code.keys()).await.expect("dérivation du code");
+    let endpoint = match open(&reach, keys.secret).await {
         Ok(ep) => ep,
         Err(e) => {
             tracing::warn!("accès réseau impossible : {e:#}");
@@ -187,7 +191,7 @@ async fn listen(reach: Reach, code: Code, net: mpsc::Sender<Net>) {
             return;
         }
     };
-    tokio::spawn(greet(endpoint.clone(), net.clone()));
+    tokio::spawn(greet(endpoint.clone(), keys.pass, net.clone()));
     let world = match reach {
         Reach::Loopback => true,
         _ => timeout(Duration::from_secs(15), endpoint.online()).await.is_ok() && probe(&reach, &endpoint).await,
@@ -218,8 +222,8 @@ async fn probe(reach: &Reach, endpoint: &Endpoint) -> bool {
     false
 }
 
-async fn greet(endpoint: Endpoint, net: mpsc::Sender<Net>) {
-    let slots = Arc::new(Semaphore::new(HANDSHAKES));
+async fn greet(endpoint: Endpoint, pass: [u8; 16], net: mpsc::Sender<Net>) {
+    let (slots, seats) = (Arc::new(Semaphore::new(HANDSHAKES)), Arc::new(Semaphore::new(GUESTS)));
     let mut serial = 0u64;
     while let Some(incoming) = endpoint.accept().await {
         let Ok(slot) = slots.clone().try_acquire_owned() else {
@@ -227,7 +231,7 @@ async fn greet(endpoint: Endpoint, net: mpsc::Sender<Net>) {
             continue;
         };
         serial += 1;
-        let net = net.clone();
+        let (net, seats) = (net.clone(), seats.clone());
         tokio::spawn(async move {
             let hello = async {
                 let conn = incoming.await?;
@@ -235,7 +239,7 @@ async fn greet(endpoint: Endpoint, net: mpsc::Sender<Net>) {
                 anyhow::Ok((conn, out, input))
             };
             let Ok(Ok((conn, out, input))) = timeout(Duration::from_secs(10), hello).await else { return };
-            if let Err(e) = serve(serial, conn, out, input, slot, &net).await {
+            if let Err(e) = serve(serial, conn, (out, input), pass, (slot, seats), &net).await {
                 tracing::debug!("joueur {serial} : {e:#}");
             }
             let _ = net.send(Net::Gone(serial)).await;
@@ -247,17 +251,24 @@ async fn greet(endpoint: Endpoint, net: mpsc::Sender<Net>) {
 async fn serve(
     serial: u64,
     conn: Connection,
-    out: SendStream,
-    mut input: RecvStream,
-    slot: OwnedSemaphorePermit,
+    (out, mut input): (SendStream, RecvStream),
+    pass: [u8; 16],
+    (slot, seats): (OwnedSemaphorePermit, Arc<Semaphore>),
     net: &mpsc::Sender<Net>,
 ) -> Result<()> {
     let first = timeout(Duration::from_secs(5), wire::read(&mut input, MAX_MESSAGE)).await??;
+    // Cette place est tenue jusqu'à la fin de la connexion, acceptée ou non.
+    let _seat = seats.try_acquire_owned()?;
     let (tx, rx) = mpsc::channel::<Frame>(BACKLOG);
     let writer = tokio::spawn(write_all(conn.clone(), out, rx));
     match decode::<ClientMsg>(&first) {
-        Some(ClientMsg::Hello { version, name, looks, token }) if version == VERSION => {
-            net.send(Net::Hello { serial, name, looks, token, conn: conn.clone(), out: tx }).await?;
+        // Quelqu'un a trouvé l'adresse sans connaître le code : on ne lui dit même pas bonjour.
+        Some(ClientMsg::Hello { version: VERSION, pass: given, .. }) if given != pass => {
+            conn.close(VarInt::from_u32(1), b"code");
+            bail!("code inconnu");
+        }
+        Some(ClientMsg::Hello { version: VERSION, name, looks, .. }) => {
+            net.send(Net::Hello { serial, name, looks, conn: conn.clone(), out: tx }).await?;
         }
         // Un premier message illisible vient d'une autre version du jeu.
         _ => {
@@ -303,8 +314,8 @@ async fn listen_to(serial: u64, input: &mut RecvStream, net: &mpsc::Sender<Net>)
 
 async fn write_all(conn: Connection, mut out: SendStream, mut rx: mpsc::Receiver<Frame>) {
     while let Some(frame) = rx.recv().await {
-        if wire::write(&mut out, &frame).await.is_err() {
-            return;
+        if !matches!(timeout(PATIENCE, wire::write(&mut out, &frame)).await, Ok(Ok(()))) {
+            return conn.close(VarInt::from_u32(2), b"trop lent");
         }
     }
     // Plus rien à dire : on attend que le dernier message soit lu avant de raccrocher.

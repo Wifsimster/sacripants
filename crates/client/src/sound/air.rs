@@ -17,7 +17,7 @@ use crate::gala::Gala;
 use crate::hud::Hud;
 use crate::look::sky::darkness;
 use crate::look::{Hour, Land};
-use crate::menu::Menu;
+use crate::menu::{Menu, Page};
 use crate::party::Party;
 use crate::rig::Figure;
 use crate::settings::Settings;
@@ -98,7 +98,10 @@ fn around(
     let ease = 1.0 - (-4.0 * time.delta_secs()).exp();
     let master = gain(set.sounds);
     for (mut l, mut sink) in &mut all {
-        let want = level(l.noise, &land.0, eye.target, &hour, &party, &hero);
+        // En pause, plus rien ne met à jour la vitesse de la luge ni l'énergie qui monte.
+        let mine = matches!(l.noise, Noise::Sled | Noise::Glow);
+        let still = mine && menu.page != Page::Play;
+        let want = if still { 0.0 } else { level(l.noise, &land.0, eye.target, &hour, &party, &hero) };
         l.now += (want - l.now) * ease;
         let loud = l.now * master;
         // Une boucle muette ne coûte rien.

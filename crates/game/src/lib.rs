@@ -16,6 +16,7 @@ mod props;
 mod quiz;
 pub mod roads;
 pub mod robot;
+mod sane;
 mod wonders;
 
 use serde::{Deserialize, Serialize};
@@ -417,7 +418,13 @@ pub enum Act {
 /// Ce qu'un invité envoie.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum ClientMsg {
-    Hello { version: u16, name: String, looks: Looks, token: [u8; 16] },
+    /// `pass` se calcule à partir du code d'invitation.
+    Hello {
+        version: u16,
+        pass: [u8; 16],
+        name: String,
+        looks: Looks,
+    },
     Act(Act),
 }
 

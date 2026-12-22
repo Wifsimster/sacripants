@@ -274,6 +274,8 @@ impl Game {
 
     pub(crate) fn release_at(&mut self, prop: BodyId, at: Vec3, vel: Vec3, yaw: f32, by: Option<PlayerId>) {
         let now = self.now;
+        // Sur l'estrade, une bête prend le temps de saluer son public.
+        let calm = if self.island.spot("estrade").at.distance(at) < 5.0 { 45.0 } else { 1.2 };
         let Some(p) = self.prop_mut(prop) else { return };
         p.holder = None;
         p.pinned = false;
@@ -282,7 +284,7 @@ impl Game {
             p.last = Some((by, now));
             p.flying = (vel != Vec3::ZERO).then_some((by, now));
         }
-        (p.brain.yaw, p.brain.wait) = (yaw, now + 1.2);
+        (p.brain.yaw, p.brain.wait) = (yaw, now + calm);
         let (body, alive) = (p.body, p.item.alive());
         let b = &mut self.scene.world.bodies[body];
         b.set_enabled(true);
@@ -545,7 +547,7 @@ impl Game {
         self.tell(To::All, Event::Honk { at: at.to_array(), item: Item::Goose });
         self.fling(who, vec3(away.x * 5.0, 4.5, away.y * 5.0), 0.4, None);
         self.wink(who, secret::GOOSE);
-        let hat = self.player_mut(who).and_then(|p| p.info.hat.take());
+        let hat = self.player_mut(who).and_then(|p| p.bare());
         if hat.is_some() {
             self.props[k].hat = hat;
             self.tell(To::One(who), Event::Notice("L'oie vous a pris votre chapeau ! Un bon coup de poing la ferait lâcher.".into()));

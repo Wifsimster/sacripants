@@ -35,7 +35,7 @@ impl FlashKind {
     pub fn title(self) -> &'static str {
         match self {
             FlashKind::Quiz => "Question pour un sacripant",
-            FlashKind::Bring => "Le crieur a besoin de toi",
+            FlashKind::Bring => "Le crieur a besoin de vous",
             FlashKind::GoldHen => "La poule dorée",
             FlashKind::Dash => "Premier arrivé",
             FlashKind::Lights => "Un, deux, trois, soleil !",
@@ -91,6 +91,9 @@ pub struct FlashInfo {
     pub red: bool,
     pub scores: Vec<(PlayerId, u32)>,
 }
+
+/// Plus de défi à partir de cette heure : il n'aurait pas le temps de finir avant la remise des prix.
+pub(crate) const LAST_FLASH: f32 = 0.665;
 
 /// Le couloir de « un, deux, trois, soleil » : du port vers la place.
 const LANE: (f32, f32, f32, f32) = (1.4, 33.0, 0.0, 9.5);
@@ -286,7 +289,7 @@ impl Game {
             self.begin_flash(kind);
         }
         let Some(kind) = self.flash.as_ref().map(|f| f.kind) else {
-            if now > self.next_flash && !self.players.is_empty() && self.phase < 0.665 {
+            if now > self.next_flash && !self.players.is_empty() && self.phase < LAST_FLASH {
                 let kind = self.pick_flash();
                 self.begin_flash(kind);
             }

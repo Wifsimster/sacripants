@@ -175,7 +175,9 @@ fn poll(time: Res<Time<Real>>, mut party: ResMut<Party>, mut heard: MessageWrite
     let Some(mut link) = party.link.take() else { return };
     party.now += time.delta_secs() / STEP;
     let mut over = None;
-    while let Some(down) = link.poll() {
+    // Un hôte trop bavard ne fige pas l'image : la suite attendra la prochaine.
+    for _ in 0..600 {
+        let Some(down) = link.poll() else { break };
         match down {
             Down::Status(Status::Lost(why)) => over = Some(why),
             Down::Status(s) => {

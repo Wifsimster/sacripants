@@ -162,7 +162,7 @@ fn listen(
             Event::Bite => Play::new(Noise::Gate).speed(1.3),
             Event::Fishing(true) => Play::new(Noise::Splash).loud(0.3).speed(1.6).after(0.4),
             Event::Button { player, .. } => own(*player, Noise::Coin),
-            Event::Checkpoint { player, k } if *player == me => {
+            Event::Checkpoint { player, k } if *player == me && *k as usize <= GATES.len() => {
                 Play::new(if *k as usize == GATES.len() { Noise::FlashOver } else { Noise::Gate }).speed(1.0 + *k as f32 * 0.03)
             }
             Event::Pad { k, good } => {

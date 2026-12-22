@@ -9,13 +9,13 @@ use world::island::DEEP;
 use world::noise::Dice;
 use world::phys::TALL;
 use world::rapier::prelude::*;
-use world::{Island, Scene};
+use world::{Island, Scene, Walker};
 
 use crate::flash::Flash;
 use crate::folk::Folk;
 use crate::offers::Places;
 use crate::props::Prop;
-use crate::quiz::Question;
+use crate::quiz::{Question, Topic};
 use crate::roads::Roads;
 use crate::secrets::SECRETS;
 use crate::wonders::Simon;
@@ -26,6 +26,8 @@ pub const MORNING: f32 = 0.06;
 pub const EVENING: f32 = 0.70;
 /// Durée de la remise des prix.
 pub const CEREMONY: f32 = 48.0;
+/// Une place vide reste réservée pendant ce temps, même si une neuvième personne la voudrait.
+const AWAY: f32 = 90.0;
 
 /// Ce qu'une personne a fait de sa journée, pour les prix farfelus.
 #[derive(Clone, Default, Debug)]
@@ -72,7 +74,8 @@ pub struct Player {
     pub(crate) top: f32,
     pub(crate) glide: f32,
     pub(crate) ride_since: f32,
-    pub(crate) jumped_from: Option<Vec3>,
+    /// D'où, et quand, on a sauté de la balançoire.
+    pub(crate) jumped_from: Option<(Vec3, f32)>,
     pub(crate) hidden: bool,
     pub(crate) tomatoes: u8,
     pub(crate) knocks: Vec<u8>,
@@ -93,6 +96,12 @@ pub struct Player {
     pub(crate) on_pad: Option<u8>,
     pub(crate) sphinx: u8,
     pub(crate) question: Option<Question>,
+    /// Quand Célestine, puis le vieux sage, auront une nouvelle énigme.
+    pub(crate) riddled: [f32; 2],
+    /// Le chapeau que l'on possède, sous celui que l'on a chipé.
+    pub(crate) own: Option<Hat>,
+    /// Depuis quand la place est vide, si la personne est partie.
+    pub(crate) left: f32,
     pub(crate) ninja: f32,
     pub(crate) tally: Tally,
     /// Points gagnés par épreuve éclair, remis à zéro à chacune.
@@ -105,6 +114,10 @@ impl Player {
     }
     pub fn free(&self, now: f32) -> bool {
         self.info.online && now >= self.stun && self.info.by.is_none() && self.info.fx != Some(Fx::Snowman)
+    }
+    /// Perd le chapeau du dessus, et retrouve le sien s'il était dessous.
+    pub(crate) fn bare(&mut self) -> Option<Hat> {
+        std::mem::replace(&mut self.info.hat, self.own.take())
     }
     /// Le milieu du corps.
     pub fn chest(&self) -> Vec3 {
@@ -187,6 +200,9 @@ pub(crate) enum Later {
     FireAgain,
     BoatBack,
     DragonLeaves,
+    StatueBare,
+    StatueShaved,
+    ScarecrowBare,
     BlockAgain(u8),
     DigAgain(u8),
     Boulder { by: PlayerId },
@@ -275,7 +291,7 @@ impl Game {
         }
         // Une place libre, sinon celle de quelqu'un qui est parti depuis longtemps et n'a rien marqué.
         let id = (0..MAX_PLAYERS as u8).find(|id| self.players.iter().all(|p| p.info.id != *id)).or_else(|| {
-            let gone = self.players.iter().filter(|p| !p.info.online).min_by_key(|p| p.info.score)?.info.id;
+            let gone = self.players.iter().filter(|p| !p.info.online && self.now - p.left > AWAY).min_by_key(|p| p.info.score)?.info.id;
             self.forget(gone);
             Some(gone)
         });
@@ -340,6 +356,9 @@ impl Game {
             on_pad: None,
             sphinx: 0,
             question: None,
+            riddled: [0.0; 2],
+            own: None,
+            left: 0.0,
             ninja: 0.0,
             tally: Tally::default(),
             flash: 0,
@@ -352,13 +371,17 @@ impl Game {
 
     pub fn leave(&mut self, id: PlayerId) {
         self.let_go(id);
+        let now = self.now;
         let Some(p) = self.player_mut(id) else { return };
         if !p.info.online {
             return;
         }
         p.info.online = false;
         p.info.seat = None;
-        p.question = None;
+        p.left = now;
+        if p.question.take().is_some_and(|q| q.topic == Topic::Wish) {
+            self.wish(id, 0);
+        }
         self.tell(To::All, Event::Left(id));
         // En attendant le départ, une place abandonnée se libère tout de suite.
         if self.stage == Stage::Lobby {
@@ -376,13 +399,20 @@ impl Game {
 
     pub fn motion(&mut self, id: PlayerId, m: Motion) {
         let now = self.now;
+        let show = matches!(self.stage, Stage::Ceremony(_));
         let Some(p) = self.player_mut(id) else { return };
         if !m.sane() || now < p.mute {
             return;
         }
+        if show {
+            // Pendant la remise des prix, chacun reste à sa place : seuls les gestes comptent.
+            (p.vel, p.pace, p.stance) = (Vec3::ZERO, 0.0, Stance::from_u8(m.stance).unwrap_or_default());
+            return;
+        }
         let was = p.at;
         p.at = m.at();
-        p.vel = m.vel();
+        // Plus vite que le canon, personne ne va.
+        p.vel = m.vel().clamp_length_max(45.0);
         p.yaw = m.yaw;
         p.stance = Stance::from_u8(m.stance).unwrap_or_default();
         p.pace = m.pace;
@@ -445,6 +475,7 @@ impl Game {
     // -------------------------------------------------------------- score
 
     pub(crate) fn tell(&mut self, to: To, event: Event) {
+        debug_assert!(event.sane(), "{event:?}");
         self.out.push((to, event));
     }
     pub(crate) fn say(&mut self, who: BodyId, text: impl Into<String>) {
@@ -549,6 +580,7 @@ impl Game {
                 hat: None,
                 ..p.info.clone()
             };
+            (p.own, p.riddled) = (None, [0.0; 2]);
             (p.question, p.fishing, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
             (p.grace, p.hoard) = (0.0, false);
@@ -584,7 +616,17 @@ impl Game {
         self.now += STEP;
         match self.stage {
             Stage::Lobby => {}
-            Stage::Day { minutes: 0 } => self.phase = (self.phase + STEP / (24.0 * 60.0)).rem_euclid(1.0),
+            Stage::Day { minutes: 0 } => {
+                self.phase += STEP / (24.0 * 60.0);
+                if self.phase >= 1.0 {
+                    // Un jour de plus, avec sa sieste, son discours et son mouton qui s'envole.
+                    self.phase -= 1.0;
+                    (self.ufo_done, self.speech_broken) = (false, false);
+                    let (at, yaw, _) = self.post(Who::Firmin, 0.0);
+                    let firmin = &mut self.folk[Who::Firmin as usize];
+                    (firmin.walker, firmin.asleep) = (Walker::new(at, yaw), true);
+                }
+            }
             Stage::Day { minutes } => {
                 self.phase += STEP * (EVENING - MORNING) / (minutes as f32 * 60.0);
                 if self.phase >= EVENING {
@@ -663,7 +705,9 @@ impl Game {
                 if water.is_some() && p.top - p.at.y > 13.0 {
                     done.push(Prank::LighthouseDive);
                 }
-                if let Some(from) = p.jumped_from.take()
+                // L'annonce du saut arrive un peu avant la première position en l'air.
+                if p.jumped_from.is_some_and(|(_, when)| now - when > 0.4)
+                    && let Some((from, _)) = p.jumped_from.take()
                     && flat(from).distance(flat(p.at)) > 6.0
                 {
                     done.push(Prank::SwingJump);
@@ -744,6 +788,7 @@ impl Game {
     /// L'état, seulement s'il a changé depuis la dernière fois.
     pub fn news(&mut self) -> Option<State> {
         let now = self.state();
+        debug_assert!(now.sane());
         if self.sent.as_ref() == Some(&now) {
             return None;
         }

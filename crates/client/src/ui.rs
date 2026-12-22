@@ -15,6 +15,11 @@ pub const SHADE: u32 = 0xf0dfbd;
 pub const GOLD: u32 = 0xffc22e;
 pub const RED: u32 = 0xf2413f;
 
+/// La marque du pluriel : « 1 bouton », « 2 boutons ».
+pub fn plural(n: u32) -> &'static str {
+    if n > 1 { "s" } else { "" }
+}
+
 pub fn hex(c: u32) -> Color {
     let [_, r, g, b] = c.to_be_bytes();
     Color::srgb_u8(r, g, b)
@@ -181,7 +186,7 @@ fn aim(all: Query<(&Hovered, &Order), Changed<Hovered>>, mut pick: ResMut<Pick>)
 }
 
 /// Les flèches passent d'un bouton à l'autre, Entrée appuie dessus.
-fn keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, all: Query<(Entity, &Order)>, mut pick: ResMut<Pick>) {
+fn keys(mut commands: Commands, mut keys: ResMut<ButtonInput<KeyCode>>, all: Query<(Entity, &Order)>, mut pick: ResMut<Pick>) {
     let Some(last) = all.iter().map(|b| b.1.0).max() else { return };
     let step = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::ArrowRight]) as usize;
     let back = keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::ArrowLeft]) as usize;
@@ -192,6 +197,9 @@ fn keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, all: Query<(Ent
         && let Some((e, _)) = all.iter().find(|b| b.1.0 == pick.0)
     {
         commands.trigger(Activate { entity: e });
+        // Cet appui a servi : il ne doit pas en plus lancer la journée.
+        keys.clear_just_pressed(KeyCode::Enter);
+        keys.clear_just_pressed(KeyCode::NumpadEnter);
     }
 }
 

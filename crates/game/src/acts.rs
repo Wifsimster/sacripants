@@ -12,6 +12,8 @@ use crate::*;
 
 /// Marge laissée au réseau quand on vérifie une distance.
 const SLACK: f32 = 1.6;
+/// Temps au bout duquel quelqu'un passe derrière et remet la statue et l'épouvantail en ordre.
+const TIDY: f32 = 150.0;
 
 fn aim(dir: [f32; 3]) -> Option<Vec3> {
     let d = Vec3::from(dir);
@@ -113,7 +115,7 @@ impl Game {
                 if !self.close(id, q.at, ARM) || self.player(id).is_some_and(|p| p.info.hat.is_some()) {
                     return;
                 }
-                let hat = self.player_mut(body as PlayerId).and_then(|q| q.info.hat.take());
+                let hat = self.player_mut(body as PlayerId).and_then(|q| q.bare());
                 if let Some(p) = self.player_mut(id) {
                     p.info.hat = hat;
                     p.tally.hats += 1;
@@ -350,7 +352,10 @@ impl Game {
             Item::Underpants if fresh => self.crime(id, Prank::StealUnderpants, at),
             Item::Idol if fresh => {
                 self.wink(id, secret::IDOL);
-                self.soon(1.4, Later::Boulder { by: id });
+                // Une seule boule à la fois, même si l'on repose l'idole pour la reprendre.
+                if self.boulder.is_none() && !self.later.iter().any(|l| matches!(l.1, Later::Boulder { .. })) {
+                    self.soon(1.4, Later::Boulder { by: id });
+                }
             }
             Item::HeartCube => self.wink(id, secret::HEART_CUBE),
             Item::Sheep => {
@@ -398,14 +403,23 @@ impl Game {
         }
     }
 
-    /// Enlève son chapeau. Ceux qu'on a chipés redeviennent des objets.
-    pub(crate) fn doff(&mut self, id: PlayerId) {
+    /// Enlève un chapeau chipé, qui redevient un objet. Ceux que l'on a gagnés ou achetés restent sur la tête.
+    fn doff(&mut self, id: PlayerId) {
         let Some(p) = self.player_mut(id) else { return };
         let (at, yaw) = (p.at, p.yaw);
-        if let Some(item) = p.info.hat.take().and_then(|h| h.as_item()) {
-            let to = at + vec3(yaw.sin(), 0.0, yaw.cos()) * -0.7 + Vec3::Y * 0.6;
-            self.spawn_fleeting(item, to, yaw);
-        }
+        let Some(item) = p.info.hat.and_then(|h| h.as_item()) else { return };
+        p.bare();
+        let to = at + vec3(yaw.sin(), 0.0, yaw.cos()) * -0.7 + Vec3::Y * 0.6;
+        self.spawn_fleeting(item, to, yaw);
+    }
+
+    /// Met un chapeau. Un chapeau chipé se pose par-dessus celui que l'on possède.
+    pub(crate) fn don(&mut self, id: PlayerId, hat: Hat) {
+        self.doff(id);
+        let Some(p) = self.player_mut(id) else { return };
+        p.own = p.info.hat.filter(|_| hat.as_item().is_some());
+        p.info.hat = Some(hat);
+        p.tally.hats += 1;
     }
 
     fn wear(&mut self, id: PlayerId) {
@@ -418,12 +432,8 @@ impl Game {
             }
             return;
         };
-        self.doff(id);
         self.vanish(prop, 90.0);
-        if let Some(p) = self.player_mut(id) {
-            p.info.hat = Some(hat);
-            p.tally.hats += 1;
-        }
+        self.don(id, hat);
         if hat == Hat::Underpants {
             self.crime(id, Prank::WearUnderpants, at);
         }
@@ -506,7 +516,7 @@ impl Game {
         let Some(p) = self.player_mut(id) else { return };
         p.info.seat = seat;
         match was {
-            Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some(at),
+            Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some((at, now)),
             Some(Seat::Sled) if seat.is_none() => p.sledded = now,
             _ => {}
         }
@@ -553,9 +563,11 @@ impl Game {
                     && let Some(hat) = self.spare_hat(id)
                 {
                     self.fix.statue_hat = Some(hat);
+                    self.soon(TIDY, Later::StatueBare);
                     self.crime(id, Prank::HatOnStatue, spot);
                 } else if free && !self.fix.moustache {
                     self.fix.moustache = true;
+                    self.soon(TIDY, Later::StatueShaved);
                     self.crime(id, Prank::Moustache, spot);
                 }
             }
@@ -564,6 +576,7 @@ impl Game {
                     && let Some(hat) = self.spare_hat(id)
                 {
                     self.fix.scarecrow_hat = Some(hat);
+                    self.soon(TIDY, Later::ScarecrowBare);
                     self.crime(id, Prank::HatOnScarecrow, spot);
                 }
             }
@@ -617,7 +630,7 @@ impl Game {
                 let done = self.player(id).map_or(0, |p| p.info.pranks.count_ones());
                 if done < 5 && self.scoring() {
                     let text = format!(
-                        "L'épée ne bouge pas d'un poil. Elle ne se donne qu'aux vrais sacripants : cinq bêtises, et tu en as {done}."
+                        "L'épée ne bouge pas d'un poil. Elle ne se donne qu'aux vrais sacripants : cinq bêtises. Vous en êtes à {done}."
                     );
                     self.tell(To::One(id), Event::Read { title: "Une épée dans un rocher".into(), text });
                     return;
@@ -625,8 +638,12 @@ impl Game {
                 self.fix.sword = false;
                 self.soon(70.0, Later::SwordBack);
                 self.tell(To::All, Event::Emote { player: id, emote: Emote::Cheer });
+                // Une légende ne s'écrit qu'une fois.
+                let new = self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::SWORD) == 0);
                 self.read(id, secret::SWORD);
-                self.reward(id, 100, "L'épée de légende");
+                if new {
+                    self.reward(id, 100, "L'épée de légende");
+                }
             }
             Place::Sphinx => {
                 if let Some(p) = self.player_mut(id) {

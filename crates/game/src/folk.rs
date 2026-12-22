@@ -7,6 +7,7 @@ use world::phys::RUN;
 use world::rapier::prelude::*;
 use world::{Intent, Walker, facing, turn};
 
+use crate::flash::LAST_FLASH;
 use crate::play::{Flying, Game, Later, Player, body_groups, flat};
 use crate::quiz::Topic;
 use crate::*;
@@ -511,7 +512,7 @@ impl Game {
     }
 
     /// Où ce villageois doit se trouver à cette heure, vers où il regarde, et ce qu'il y fait.
-    fn post(&self, who: Who, phase: f32) -> (Vec3, f32, Stance) {
+    pub(crate) fn post(&self, who: Who, phase: f32) -> (Vec3, f32, Stance) {
         let sheet = who.sheet();
         let step = sheet.routine.iter().rev().find(|r| phase >= r.0).unwrap_or(&sheet.routine[0]);
         let (name, x, z, more) = step.1;
@@ -823,20 +824,17 @@ impl Game {
             dir = (next - flat(here)).normalize_or_zero();
         }
         f.moving = dir != Vec2::ZERO;
+        // Au large ou sur un rocher, aucun chemin ne mène nulle part.
+        let lost = !f.moving && !still && !f.asleep && gap > 3.0;
         let mut jump = false;
         if f.moving {
             f.stuck = if flat(f.walker.vel).length() < 0.6 { f.stuck + STEP } else { (f.stuck - STEP * 2.0).max(0.0) };
             jump = f.stuck > 0.7 && (f.stuck * 4.0).fract() < 0.1;
             if f.stuck > 3.0 {
                 f.path.clear();
-                if f.stuck > 6.0 && !self.players.iter().any(|p| p.at.distance(here) < 16.0) {
-                    // Personne ne regarde : il se retrouve là où il allait.
-                    f.walker = Walker::new(post, post_yaw);
-                    f.stuck = 0.0;
-                }
             }
         } else {
-            f.stuck = 0.0;
+            f.stuck = if lost { f.stuck + STEP } else { 0.0 };
             if f.pose == Stance::Stand && f.mood == Mood::Routine && !f.who.rooted() {
                 // Regarde de temps en temps ailleurs : c'est là qu'il faut en profiter.
                 if now > f.wander.1 {
@@ -845,6 +843,11 @@ impl Game {
                 face = f.wander.0;
             }
             f.walker.yaw = turn(f.walker.yaw, face, 1.0 - (-6.0 * STEP).exp());
+        }
+        if f.stuck > 6.0 && !self.players.iter().any(|p| p.info.online && p.at.distance(here) < 16.0) {
+            // Personne ne regarde : il se retrouve là où il allait.
+            f.walker = Walker::new(post, post_yaw);
+            f.stuck = 0.0;
         }
         let idle = !f.moving && f.walker.grounded && f.walker.vel.length() < 1.2 && !f.walker.swimming && !f.walker.climbing();
         if !idle {
@@ -877,7 +880,7 @@ impl Game {
                 let f = &mut self.folk[owner as usize];
                 (f.hat, f.hat_back) = (Some(stolen), 0.0);
                 if let Some(p) = self.player_mut(id) {
-                    p.info.hat = None;
+                    p.bare();
                 }
             }
         }
@@ -1042,10 +1045,24 @@ impl Game {
         (f.hush, f.chat, f.line) = (now + 6.0, now + 25.0, f.line + 1);
         let (line, idle) = (f.line, who.sheet().idle);
         match who {
-            Who::Celestine => self.riddle_for(id, Topic::Celestine),
-            Who::Sage => {
-                self.wink(id, secret::FORT);
-                self.riddle_for(id, Topic::Sage);
+            Who::Celestine | Who::Sage => {
+                let sage = who == Who::Sage;
+                if sage {
+                    self.wink(id, secret::FORT);
+                }
+                // Le temps d'en trouver une autre : on ne vit pas de devinettes.
+                let Some(rest) = self.player_mut(id).map(|p| &mut p.riddled[usize::from(sage)]) else { return };
+                let wait = (*rest - now).ceil() as u32;
+                if wait > 1 {
+                    let text = if sage {
+                        format!("Patience, moustique ! Mon grimoire a besoin de {wait} secondes.")
+                    } else {
+                        format!("Laisse-moi en trouver une autre. Reviens dans {wait} secondes.")
+                    };
+                    return self.say(who.body(), text);
+                }
+                *rest = now + 50.0;
+                self.riddle_for(id, if sage { Topic::Sage } else { Topic::Celestine });
             }
             Who::Zephyrin => self.show_hats(id),
             Who::Hermit => {
@@ -1062,8 +1079,8 @@ impl Game {
                 let left = (self.next_flash - now).max(0.0);
                 let text = match () {
                     _ if self.flash.is_some() => "OYEZ ! C'est maintenant ! Lis en haut de ton écran et COURS !".into(),
-                    _ if self.scoring() && left < 90.0 => {
-                        format!("OYEZ ! Prochain défi dans {} secondes. Reste dans le coin !", left as u32 + 1)
+                    _ if self.scoring() && self.phase < LAST_FLASH && left < 90.0 => {
+                        format!("OYEZ ! Prochain défi dans {} secondes. Reste dans le coin !", left as u32 + 2)
                     }
                     _ => idle[0].to_string(),
                 };
@@ -1129,5 +1146,37 @@ impl Game {
         self.next_shot = self.next_shot.wrapping_add(1);
         self.shots.push(Flying { id, shot, by, at: from, vel, until: self.now + shot.life() });
         self.tell(To::All, Event::Shot { id, by, shot, from: from.to_array(), vel: vel.to_array() });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn someone_lost_at_sea_comes_home() {
+        let mut g = Game::new(Arc::new(world::Island::new()), 3);
+        g.start(15);
+        g.step();
+        let k = Who::Rosalie as usize;
+        g.folk[k].walker = Walker::new(vec3(0.0, -0.5, 170.0), 0.0);
+        for _ in 0..(20.0 / STEP) as usize {
+            g.step();
+        }
+        let (home, at) = (g.post(Who::Rosalie, g.phase).0, g.folk[k].walker.at);
+        assert!(at.distance(home) < 3.0, "toujours en {at:?}, loin de {home:?}");
+    }
+
+    #[test]
+    fn an_endless_game_starts_a_new_day() {
+        let mut g = Game::new(Arc::new(world::Island::new()), 3);
+        g.start(0);
+        (g.phase, g.ufo_done, g.speech_broken) = (0.99999, true, true);
+        g.folk[Who::Firmin as usize].asleep = false;
+        for _ in 0..4 {
+            g.step();
+        }
+        assert!(g.phase < 0.01 && !g.ufo_done && !g.speech_broken && g.folk[Who::Firmin as usize].asleep);
     }
 }

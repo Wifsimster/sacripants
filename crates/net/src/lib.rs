@@ -14,10 +14,10 @@ use anyhow::Result;
 use game::{Act, Looks, Motion, ServerMsg, Snap};
 use iroh::{
     Endpoint, RelayMode, SecretKey,
-    endpoint::{IdleTimeout, QuicTransportConfig, presets},
+    endpoint::{IdleTimeout, QuicTransportConfig, VarInt, presets},
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
 
 pub use code::{Code, LEN as CODE_LEN};
 pub use iroh::{EndpointAddr, RelayUrl};
@@ -30,7 +30,7 @@ const ALPN: &[u8] = b"sacripants";
 pub struct Profile {
     pub name: String,
     pub looks: Looks,
-    /// Identifie cette installation, pour retrouver sa place après une coupure.
+    /// Identifie cette installation, pour retrouver sa place après une coupure. Ne sort jamais d'ici tel quel.
     pub token: [u8; 16],
 }
 
@@ -99,7 +99,7 @@ pub enum Down {
 /// Liaison vers une partie. La lâcher quitte la partie.
 pub struct Link {
     up: UnboundedSender<Up>,
-    down: UnboundedReceiver<Down>,
+    down: Receiver<Down>,
 }
 
 impl Link {
@@ -117,15 +117,19 @@ impl Link {
     }
 }
 
+/// Messages que le jeu peut avoir en retard : une minute de fenêtre figée, pas davantage.
+const LATE: usize = 8192;
+
 /// Côté réseau de la liaison.
 struct Wire {
     up: UnboundedReceiver<Up>,
-    down: UnboundedSender<Down>,
+    down: Sender<Down>,
 }
 
 impl Wire {
     fn tell(&self, down: Down) {
-        let _ = self.down.send(down);
+        // Si le jeu ne lit plus, ce message est perdu plutôt que de remplir la mémoire ; le prochain état remettra tout d'aplomb.
+        let _ = self.down.try_send(down);
     }
 
     fn status(&self, status: Status) {
@@ -134,7 +138,7 @@ impl Wire {
 }
 
 fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -> Link {
-    let ((up_tx, up_rx), (down_tx, down_rx)) = (unbounded_channel(), unbounded_channel());
+    let ((up_tx, up_rx), (down_tx, down_rx)) = (unbounded_channel(), channel(LATE));
     let failed = down_tx.clone();
     let body = move || match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(rt) => {
@@ -144,7 +148,7 @@ fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -
         Err(e) => Wire { up: up_rx, down: down_tx }.status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))),
     };
     if let Err(e) = std::thread::Builder::new().name("reseau".into()).spawn(body) {
-        let _ = failed.send(Down::Status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))));
+        let _ = failed.try_send(Down::Status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))));
     }
     Link { up: up_tx, down: down_rx }
 }
@@ -157,14 +161,17 @@ pub fn host(profile: Profile, reach: Reach, island: Arc<Island>) -> Link {
 /// Rejoint la partie qui porte ce code.
 pub fn join(profile: Profile, reach: Reach, code: Code) -> Link {
     spawn(move |wire| async move {
-        let id = tokio::task::spawn_blocking(move || code.endpoint()).await.expect("dérivation du code");
-        guest::run(profile, reach, id.into(), wire).await;
+        let keys = tokio::task::spawn_blocking(move || code.keys()).await.expect("dérivation du code");
+        guest::run(profile, keys.pass, reach, keys.secret.public().into(), wire).await;
     })
 }
 
 /// Rejoint une adresse connue, sans annuaire : pour les tests.
-pub fn join_addr(profile: Profile, reach: Reach, addr: EndpointAddr) -> Link {
-    spawn(move |wire| guest::run(profile, reach, addr, wire))
+pub fn join_addr(profile: Profile, reach: Reach, addr: EndpointAddr, code: Code) -> Link {
+    spawn(move |wire| async move {
+        let keys = tokio::task::spawn_blocking(move || code.keys()).await.expect("dérivation du code");
+        guest::run(profile, keys.pass, reach, addr, wire).await;
+    })
 }
 
 /// Une clé jetable, pour qui n'a pas besoin d'être retrouvé.
@@ -193,6 +200,14 @@ async fn open_quiet(reach: &Reach, secret: SecretKey) -> Result<Endpoint> {
     };
     // Une coupure se remarque en 8 s : assez long pour un trou de Wi-Fi, assez court pour ne pas figer la partie.
     let idle = IdleTimeout::try_from(Duration::from_secs(8)).expect("durée valide");
-    let transport = QuicTransportConfig::builder().max_idle_timeout(Some(idle)).keep_alive_interval(Duration::from_secs(2)).build();
+    // Un seul flux par connexion, et peu de mémoire promise à l'autre bout : un état de la partie y tient largement.
+    let transport = QuicTransportConfig::builder()
+        .max_idle_timeout(Some(idle))
+        .keep_alive_interval(Duration::from_secs(2))
+        .max_concurrent_bidi_streams(VarInt::from_u32(1))
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .stream_receive_window(VarInt::from_u32(512 * 1024))
+        .receive_window(VarInt::from_u32(512 * 1024))
+        .build();
     Ok(builder.transport_config(transport).alpns(vec![ALPN.to_vec()]).secret_key(secret).bind().await?)
 }

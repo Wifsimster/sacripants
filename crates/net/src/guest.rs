@@ -13,7 +13,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::{ALPN, Down, Profile, Reach, Status, Up, Wire, open, throwaway, wire};
+use crate::{ALPN, Down, Profile, Reach, Status, Up, Wire, code::guest_key, open, wire};
 
 /// Un état entier de la partie tient largement là-dedans.
 const MAX_FRAME: usize = 256 * 1024;
@@ -29,12 +29,13 @@ enum End {
     Quit,
     /// L'hôte a refusé l'entrée ou fermé la partie : son message est déjà transmis.
     Refused,
-    Cut,
+    /// Coupé ; `met` si l'hôte avait eu le temps de nous accueillir.
+    Cut { met: bool },
 }
 
-pub async fn run(profile: Profile, reach: Reach, addr: EndpointAddr, mut link: Wire) {
+pub async fn run(profile: Profile, pass: [u8; 16], reach: Reach, addr: EndpointAddr, mut link: Wire) {
     link.status(Status::Searching);
-    let endpoint = match open(&reach, throwaway()).await {
+    let endpoint = match open(&reach, guest_key(&profile.token, &addr.id)).await {
         Ok(ep) => ep,
         Err(e) => return link.status(Status::Lost(format!("Pas d'accès au réseau : {e}"))),
     };
@@ -42,15 +43,23 @@ pub async fn run(profile: Profile, reach: Reach, addr: EndpointAddr, mut link: W
     loop {
         let limit = if cut.is_some() { RETRY } else { FIRST_TRY };
         let tried = tokio::select! {
-            r = timeout(limit, connect(&endpoint, addr.clone(), &profile)) => r.context("délai dépassé").flatten(),
+            r = timeout(limit, connect(&endpoint, addr.clone(), &profile, pass)) => r.context("délai dépassé").flatten(),
             _ = quit(&mut link.up) => break,
         };
         match (tried, cut) {
             (Ok(session), _) => match play(session, &mut link).await {
                 End::Quit | End::Refused => break,
-                End::Cut => {
-                    cut = Some(Instant::now());
+                // Raccroché au nez, sans un mot : inutile d'insister sans fin.
+                End::Cut { met: false } if cut.is_none_or(|since| since.elapsed() > GIVE_UP) => {
+                    link.status(Status::Lost(NOT_FOUND.into()));
+                    break;
+                }
+                End::Cut { met } => {
+                    if met {
+                        cut = Some(Instant::now());
+                    }
                     link.status(Status::Reconnecting);
+                    sleep(Duration::from_millis(500)).await;
                 }
             },
             (Err(e), Some(since)) if since.elapsed() < GIVE_UP => {
@@ -73,10 +82,15 @@ async fn quit(up: &mut mpsc::UnboundedReceiver<Up>) {
     while up.recv().await.is_some() {}
 }
 
-async fn connect(endpoint: &Endpoint, addr: EndpointAddr, profile: &Profile) -> Result<(Connection, SendStream, RecvStream)> {
+async fn connect(
+    endpoint: &Endpoint,
+    addr: EndpointAddr,
+    profile: &Profile,
+    pass: [u8; 16],
+) -> Result<(Connection, SendStream, RecvStream)> {
     let conn = endpoint.connect(addr, ALPN).await?;
     let (mut out, input) = conn.open_bi().await?;
-    let hello = ClientMsg::Hello { version: VERSION, name: profile.name.clone(), looks: profile.looks, token: profile.token };
+    let hello = ClientMsg::Hello { version: VERSION, pass, name: profile.name.clone(), looks: profile.looks };
     wire::write(&mut out, &encode(&hello)).await?;
     Ok((conn, out, input))
 }
@@ -87,11 +101,17 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
     let reader = tokio::spawn(async move {
         while let Ok(bytes) = wire::read(&mut input, MAX_FRAME).await {
             let Some(msg) = decode::<ServerMsg>(&bytes) else { break };
+            // Un hôte trafiqué ne doit pas pouvoir planter le jeu de ses invités.
+            if !msg.sane() {
+                tracing::debug!("message absurde ignoré");
+                continue;
+            }
             if tx.send(msg).await.is_err() {
                 break;
             }
         }
     });
+    let mut met = false;
     let end = loop {
         tokio::select! {
             // Les messages d'abord : le dernier explique souvent pourquoi la connexion se ferme.
@@ -99,6 +119,7 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
             msg = frames.recv() => match msg {
                 Some(msg) => {
                     if matches!(msg, ServerMsg::Welcome { .. }) {
+                        met = true;
                         link.status(Status::Joined);
                     }
                     let refused = matches!(msg, ServerMsg::Refused(_));
@@ -107,17 +128,17 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
                         break End::Refused;
                     }
                 }
-                None => break End::Cut,
+                None => break End::Cut { met },
             },
             up = link.up.recv() => match up {
                 Some(Up::Act(act)) => if wire::write(&mut out, &encode(&ClientMsg::Act(act))).await.is_err() {
-                    break End::Cut;
+                    break End::Cut { met };
                 },
                 Some(Up::Motion(m)) => drop(conn.send_datagram(encode(&m).into())),
                 None => break End::Quit,
             },
             // Une connexion fermée se remarque aussi par `frames`, qui livre d'abord ce qui était déjà arrivé.
-            Ok(bytes) = conn.read_datagram() => if let Some(s) = decode::<Snap>(&bytes) {
+            Ok(bytes) = conn.read_datagram() => if let Some(s) = decode::<Snap>(&bytes).filter(Snap::sane) {
                 link.tell(Down::Snap(s));
             },
         }

@@ -6,7 +6,8 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
-use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
+use world::Walker;
 use world::noise::Dice;
 use world::secrets::{Kind, SECRETS};
 
@@ -19,7 +20,7 @@ use crate::rig::{CLOTH, Figure, HAIR, HAIRS, Looks, SKIN, Stance, TORSOS, Wears}
 use crate::settings::{MAX_NAME, Settings};
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
-use crate::ui::{Face, Fonts, GOLD, Motion, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, row};
+use crate::ui::{Face, Fonts, GOLD, Motion, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, plural, row};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {
@@ -108,6 +109,11 @@ impl Plugin for MenuPlugin {
 /// Vrai quand le clavier et la souris mènent le personnage.
 pub fn playing(menu: Res<Menu>) -> bool {
     menu.page == Page::Play
+}
+
+/// Vrai aussi pendant la pause : la partie, elle, continue.
+pub fn inside(menu: Res<Menu>) -> bool {
+    matches!(menu.page, Page::Play | Page::Pause) || menu.page == Page::Settings && menu.back == Page::Pause
 }
 
 // ------------------------------------------------------------ gestes
@@ -220,13 +226,20 @@ fn follow(mut menu: ResMut<Menu>, mut party: ResMut<Party>) {
 }
 
 /// Le curseur sort quand une page demande la souris.
-fn pointer(menu: Res<Menu>, focus: Res<Focus>, mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+fn pointer(
+    menu: Res<Menu>,
+    focus: Res<Focus>,
+    mut back: MessageReader<WindowFocused>,
+    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    // Windows relâche le curseur quand on passe à une autre fenêtre : on le reprend au retour.
+    let back = back.read().filter(|w| w.focused).count() > 0;
     if menu.photo {
         return;
     }
     let Ok(mut c) = cursor.single_mut() else { return };
     let free = menu.page != Page::Play || focus.pointer;
-    if c.visible != free {
+    if c.visible != free || back {
         c.visible = free;
         c.grab_mode = if free { CursorGrabMode::None } else { CursorGrabMode::Locked };
     }
@@ -336,9 +349,7 @@ fn turn_page(
         // La bande disparaît dans un nuage, le joueur prend la place de son double.
         for (e, at, you, _) in &staged {
             if you {
-                hero.walker.at = at.translation;
-                hero.walker.vel = Vec3::ZERO;
-                hero.walker.yaw = at.rotation.to_euler(EulerRot::YXZ).0;
+                hero.walker = Walker::new(at.translation, at.rotation.to_euler(EulerRot::YXZ).0);
             }
             commands.entity(e).despawn();
         }
@@ -347,7 +358,7 @@ fn turn_page(
                 specks.dust(at.translation + Vec3::Y * 0.5, 12, 2.2);
             }
         }
-        commands.entity(hero.body).insert((Visibility::Inherited, Wears(set.looks)));
+        commands.entity(hero.body).insert((Visibility::Inherited, Figure::new(true, 0.3), Wears(set.looks)));
         eye.glide(1.3);
         (eye.yaw, eye.pitch, eye.far, eye.now) = (tableaux::HOME.yaw, 0.24, 6.2, 6.2);
         eye.target = hero.walker.at + Vec3::Y * 1.35;
@@ -678,7 +689,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                     UiTransform::IDENTITY,
                 ))
                 .with_children(|p| {
-                    p.spawn(f.text("Code pour tes amis", 26.0, PLUM));
+                    p.spawn(f.text("Code pour vos amis", 26.0, PLUM));
                     p.spawn((f.big("", 44.0, RED), Invite));
                 });
                 keyboard(p, f);
@@ -695,7 +706,7 @@ fn yes(on: bool) -> String {
 fn name_text(m: &Menu, s: &Settings, t: f32) -> String {
     match (m.naming, s.name.is_empty()) {
         (true, _) => format!("{}{}", s.name, if t.fract() < 0.55 { "|" } else { " " }),
-        (false, true) => "Choisis ton nom".into(),
+        (false, true) => "Choisissez un nom".into(),
         (false, false) => s.name.clone(),
     }
 }
@@ -782,7 +793,13 @@ fn book(p: &mut ChildSpawnerCommands, m: &mut Maker) {
     let f = m.f;
     p.spawn(sheet(760.0)).with_children(|p| {
         p.spawn(f.label("Mon carnet", 54.0, RED));
-        p.spawn((f.text("", 28.0, PLUM), Live(|_, s, _| format!("{} clins d'œil dénichés sur {}", s.found.len(), SECRETS.len()))));
+        p.spawn((
+            f.text("", 28.0, PLUM),
+            Live(|_, s, _| {
+                let n = s.found.len() as u32;
+                format!("{n} clin{} d'œil déniché{} sur {}", plural(n), plural(n), SECRETS.len())
+            }),
+        ));
         for (kind, color) in
             [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)]
         {

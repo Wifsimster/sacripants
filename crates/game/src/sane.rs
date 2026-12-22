@@ -1,0 +1,113 @@
+//! Ce que l'hôte envoie est affiché tel quel chez les autres. Un hôte trafiqué ne doit pas pouvoir y planter le jeu :
+//! nombres absurdes, textes sans fin et numéros inventés s'arrêtent ici.
+
+use world::signs::signs;
+
+use crate::*;
+
+fn short(s: &str) -> bool {
+    s.len() < 1200
+}
+fn point(p: &[f32; 3]) -> bool {
+    p.iter().all(|v| v.is_finite() && v.abs() < 1000.0)
+}
+fn within(v: f32, top: f32) -> bool {
+    (0.0..=top).contains(&v)
+}
+
+impl Snap {
+    pub fn sane(&self) -> bool {
+        within(self.phase, 1.0) && self.poses.len() < 600
+    }
+}
+
+impl ServerMsg {
+    pub fn sane(&self) -> bool {
+        match self {
+            ServerMsg::Welcome { you, code } => (*you as usize) < MAX_PLAYERS && code.len() < 16,
+            ServerMsg::State(s) => s.sane(),
+            ServerMsg::Event(e) => e.sane(),
+            ServerMsg::Refused(_) => true,
+        }
+    }
+}
+
+impl State {
+    pub(crate) fn sane(&self) -> bool {
+        let stage = match &self.stage {
+            Stage::Ceremony(c) => {
+                c.ranking.len() <= MAX_PLAYERS && c.awards.len() < 40 && c.awards.iter().all(|a| short(&a.title) && short(&a.why))
+            }
+            _ => true,
+        };
+        let flash = self
+            .flash
+            .as_ref()
+            .is_none_or(|f| short(&f.title) && short(&f.text) && f.scores.len() <= MAX_PLAYERS && f.target.as_ref().is_none_or(point));
+        stage
+            && flash
+            && self.players.len() <= MAX_PLAYERS
+            && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name))
+            && self.folk.len() <= Who::ALL.len()
+            && self.props.len() < 500
+            && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
+            && self.race.is_none_or(|r| r.1.is_finite())
+    }
+}
+
+impl Event {
+    pub(crate) fn sane(&self) -> bool {
+        match self {
+            Event::Splat { at, .. }
+            | Event::Honk { at, .. }
+            | Event::Snore { at }
+            | Event::Vworp { at }
+            | Event::Goal { at }
+            | Event::Punch { at, .. }
+            | Event::Burst { at, .. }
+            | Event::Cross { at }
+            | Event::Ufo { at }
+            | Event::Sneeze { at }
+            | Event::Rocket { at, .. }
+            | Event::Pet { at }
+            | Event::Dig { at } => point(at),
+            Event::Thud { at, force } | Event::Splash { at, force } => point(at) && within(*force, 4.0),
+            Event::Shout { at, text } => point(at) && short(text),
+            Event::Shot { from, vel, .. } => point(from) && point(vel),
+            Event::Launch { vel, loose, .. } => point(vel) && within(*loose, 60.0),
+            Event::Stun { seconds, .. } => within(*seconds, 60.0),
+            Event::Teleport { at, yaw, .. } => point(at) && yaw.is_finite() && yaw.abs() < 100.0,
+            Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
+            Event::Read { title, text } => short(title) && short(text),
+            Event::Told { answer, why, .. } => short(answer) && short(why),
+            Event::FlashOver { ranking, text } => ranking.len() <= MAX_PLAYERS && short(text),
+            Event::Ask(a) => {
+                let big = a.big.as_deref().is_none_or(short);
+                let options = a.options.len() <= 12 && a.options.iter().all(|o| short(o));
+                short(&a.title) && short(&a.text) && big && options && within(a.seconds, 600.0)
+            }
+            _ => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rigged_host_is_not_believed() {
+        let event = |e: Event| ServerMsg::Event(e).sane();
+        assert!(event(Event::Thud { at: [1.0, 2.0, 3.0], force: 1.0 }));
+        assert!(!event(Event::Thud { at: [1.0, 2.0, 3.0], force: 1e30 }));
+        assert!(!event(Event::Splash { at: [f32::NAN, 2.0, 3.0], force: 0.5 }));
+        assert!(!event(Event::Teleport { player: 0, at: [0.0, f32::INFINITY, 0.0], yaw: 0.0 }));
+        assert!(!event(Event::Notice("a".repeat(5000))));
+        assert!(!Snap { phase: f32::NAN, ..Snap::default() }.sane());
+        assert!(!ServerMsg::Welcome { you: 200, code: "ABC234".into() }.sane());
+        let mut state = Game::new(std::sync::Arc::new(world::Island::new()), 1).state();
+        assert!(state.sane());
+        state.fixtures.address[0] = 200;
+        assert!(!state.sane());
+    }
+}

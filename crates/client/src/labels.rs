@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use game::{BodyId, Event, FlashKind, GATES};
+use game::{BodyId, Event, FlashKind, GATES, Stage};
 
 use crate::cast::Shown;
 use crate::look::Land;
@@ -77,7 +77,14 @@ impl Plugin for LabelsPlugin {
     }
 }
 
-fn listen(time: Res<Time>, party: Res<Party>, mut heard: MessageReader<Heard>, mut all: ResMut<Bubbles>, mut race: ResMut<Racing>) {
+fn listen(
+    time: Res<Time>,
+    party: Res<Party>,
+    mut heard: MessageReader<Heard>,
+    mut all: ResMut<Bubbles>,
+    mut race: ResMut<Racing>,
+    mut stage: Local<Option<std::mem::Discriminant<Stage>>>,
+) {
     all.now = time.elapsed_secs();
     for Heard(e) in heard.read() {
         match e {
@@ -87,6 +94,11 @@ fn listen(time: Res<Time>, party: Res<Party>, mut heard: MessageReader<Heard>, m
             Event::Checkpoint { player, k } if *player == party.me => race.0 = ((*k as usize) < GATES.len()).then_some(*k),
             _ => {}
         }
+    }
+    // La course s'arrête avec la journée.
+    let now = party.stage().map(std::mem::discriminant);
+    if std::mem::replace(&mut *stage, now) != now {
+        race.0 = None;
     }
     if !party.on() {
         (race.0, all.now) = (None, f32::MAX);
