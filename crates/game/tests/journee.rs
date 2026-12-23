@@ -1680,6 +1680,99 @@ fn the_boombox_plays_flies_and_drowns() {
     assert_eq!(t.g.fix.radio, 0);
 }
 
+/// Passe trente trames, comme une vraie platine, et dit qui les a reçues la dernière fois.
+fn spin(t: &mut Table, who: u8) -> Vec<u8> {
+    for _ in 0..29 {
+        t.g.air(who);
+        t.wait(STEP);
+    }
+    t.g.air(who)
+}
+
+#[test]
+fn a_song_of_ones_own_goes_to_those_who_can_hear_it() {
+    let mut t = Table::new(4);
+    let title = |t: &Table| t.g.state().fixtures.deck.map(|d| (d.who, d.title));
+    let (radio, at) = t.item(Item::Boombox);
+    for (id, far) in [(0, 1.0), (1, 1.5), (2, radio::FAR - 1.0), (3, radio::FAR + 8.0)] {
+        t.go(id, at + vec3(far, 0.0, 0.0));
+    }
+    t.g.act(2, Act::Spin(radio, "De trop loin".into()));
+    assert_eq!((t.g.fix.radio, title(&t)), (0, None));
+    t.g.act(0, Act::Spin(radio, "  Ma\nchanson\u{202e} ".into()));
+    assert_eq!((t.g.fix.radio, title(&t)), (radio::OWN, Some((0, "Ma chanson".into()))));
+    assert!(t.found(0, secret::BOOMBOX) && t.g.state().fixtures.radio == radio::OWN);
+    // À portée, sauf à celui qui la passe ; et personne d'autre ne peut l'envoyer à sa place.
+    assert_eq!(spin(&mut t, 0), [1, 2]);
+    assert!(t.g.air(1).is_empty() && t.g.air(9).is_empty());
+    // De loin, le titre suivant ; mais pas celui des autres, ni dix par seconde.
+    t.go(0, at + vec3(radio::FAR - 2.0, 0.0, 0.0));
+    spin(&mut t, 0);
+    t.g.act(1, Act::Track("Pas la mienne".into()));
+    t.g.act(0, Act::Track("La suivante".into()));
+    t.g.act(0, Act::Track("Trop vite".into()));
+    assert_eq!(title(&t), Some((0, "La suivante".into())));
+    // Un autre prend la place : la première platine n'est plus entendue.
+    t.g.act(1, Act::Spin(radio, "é".repeat(400)));
+    assert_eq!(title(&t), Some((1, "é".repeat(talk::MAX_TITLE))));
+    assert!(t.g.air(0).is_empty() && t.g.air(1) == [0, 2]);
+    // Muette, elle s'arrête toute seule.
+    t.wait(6.0);
+    assert_eq!((t.g.fix.radio, title(&t)), (0, None));
+}
+
+#[test]
+fn a_song_stops_with_the_button_with_a_knock_and_with_its_owner() {
+    let mut t = Table::new(2);
+    let radio = t.grab(0, Item::Boombox);
+    let own = |t: &Table| (t.g.fix.radio == radio::OWN, t.g.fix.deck.is_some());
+    let start = |t: &mut Table, id: u8| {
+        t.wait(0.5);
+        t.g.act(id, Act::Spin(radio, "Ma chanson".into()));
+        assert_eq!(own(t), (true, true));
+    };
+    // Une autre station, puis éteint par celui qui porte l'autoradio.
+    start(&mut t, 0);
+    t.wait(0.5);
+    t.g.act(0, Act::Tune(radio, 2));
+    assert_eq!((t.g.fix.radio, own(&t)), (2, (false, false)));
+    // Lancé, il s'écrase au sol : on retombe sur la première station.
+    start(&mut t, 0);
+    t.g.act(0, Act::Throw { dir: [0.0, 0.5, -1.0], power: 1.0 });
+    for _ in 0..120 {
+        t.g.air(0);
+        t.wait(STEP);
+    }
+    assert!((1..=radio::LAST).contains(&t.g.fix.radio) && !own(&t).1, "{}", t.g.fix.radio);
+    // Ramassé par l'autre pendant que l'on joue : on peut encore arrêter sa musique, et rien d'autre.
+    t.grab(0, Item::Boombox);
+    start(&mut t, 0);
+    t.g.act(0, Act::Drop);
+    t.grab(1, Item::Boombox);
+    t.wait(0.5);
+    t.g.act(0, Act::Tune(radio, 4));
+    assert_eq!(own(&t), (true, true));
+    t.g.act(0, Act::Tune(radio, 0));
+    assert_eq!((t.g.fix.radio, own(&t)), (0, (false, false)));
+    // Il part, elle s'arrête. Il relance son jeu, elle s'arrête aussi.
+    for back in [false, true] {
+        start(&mut t, 1);
+        if !back {
+            t.g.leave(1);
+        }
+        t.g.join("Test 1", Looks::default(), [1; 16]).unwrap();
+        assert_eq!((t.g.fix.radio, own(&t)), (0, (false, false)));
+        if !back {
+            t.grab(1, Item::Boombox);
+        }
+    }
+    // Au matin, plus rien ne joue.
+    start(&mut t, 1);
+    t.g.act(0, Act::Lobby);
+    t.g.act(0, Act::Start(15));
+    assert_eq!((t.g.fix.radio, own(&t)), (0, (false, false)));
+}
+
 /// Roule tout droit, comme un vrai vélo le raconterait à l'hôte ; `behind` est assis derrière.
 fn ride(t: &mut Table, id: u8, behind: Option<u8>, vel: Vec3, stance: Stance, seconds: f32) {
     let yaw = vel.x.atan2(vel.z);

@@ -154,7 +154,7 @@ impl Motion {
     }
 }
 
-/// Un bouton que le clavier peut atteindre, dans cet ordre.
+/// Un bouton que le clavier peut atteindre, dans cet ordre. Chaque centaine est une colonne à part : de haut en bas, on y reste.
 #[derive(Component, Clone, Copy)]
 pub struct Order(pub usize);
 
@@ -272,12 +272,13 @@ fn aim(all: Query<(&Hovered, &Order), Changed<Hovered>>, mut pick: ResMut<Pick>)
     }
 }
 
-/// Le voisin de `from` dans cette direction, parmi des boutons donnés par leur numéro et leur milieu. Au bord, on repart
+/// Le voisin de `me`, qui est en `from`, dans cette direction, parmi des boutons donnés par leur numéro et leur milieu. Au bord, on repart
 /// de l'autre côté.
-fn neighbour(from: Vec2, way: Vec2, all: &[(usize, Vec2)]) -> Option<usize> {
+fn neighbour(me: usize, from: Vec2, way: Vec2, all: &[(usize, Vec2)]) -> Option<usize> {
     /// Deux boutons à moins de tant l'un de l'autre sont sur la même ligne.
     const LINE: f32 = 26.0;
-    let gaps: Vec<_> = all.iter().map(|(k, at)| (*k, (at - from).dot(way), (at - from).perp_dot(way).abs())).collect();
+    let mine = all.iter().filter(|b| way.y == 0.0 || b.0 / 100 == me / 100);
+    let gaps: Vec<_> = mine.map(|(k, at)| (*k, (at - from).dot(way), (at - from).perp_dot(way).abs())).collect();
     let least = |list: Vec<(usize, f32)>| list.into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0);
     if way.y == 0.0 {
         let near = gaps.iter().filter(|g| g.1 > 4.0 && g.2 < g.1).map(|g| (g.0, g.1 + 2.0 * g.2)).collect();
@@ -324,7 +325,7 @@ fn keys(
                     b.3.translation * b.2.inverse_scale_factor() - vec2(own(t.x), own(t.y))
                 };
                 let list: Vec<_> = all.iter().filter(|b| b.1.0 != pick.0).map(|b| (b.1.0, middle(&b))).collect();
-                pick.0 = neighbour(middle(&now), way, &list).unwrap_or(pick.0);
+                pick.0 = neighbour(pick.0, middle(&now), way, &list).unwrap_or(pick.0);
             }
         }
     }
@@ -375,12 +376,21 @@ mod tests {
         all.push((6, vec2(20.0, 180.0)));
         let from = |k: usize, way: Vec2| {
             let rest: Vec<_> = all.iter().copied().filter(|b| b.0 != k).collect();
-            neighbour(all[k].1, way, &rest)
+            neighbour(all[k].0, all[k].1, way, &rest)
         };
         assert_eq!((from(0, Vec2::X), from(0, Vec2::Y), from(3, Vec2::NEG_X), from(3, Vec2::NEG_Y)), (Some(1), Some(2), Some(2), Some(1)));
         // Du bas d'une colonne, on passe par la dernière ligne sans la sauter ; du bord, on fait le tour.
         assert_eq!((from(5, Vec2::Y), from(6, Vec2::Y), from(0, Vec2::NEG_Y), from(1, Vec2::X)), (Some(6), Some(0), Some(6), Some(0)));
         // Rien à côté : on ne bouge pas.
-        assert_eq!((from(6, Vec2::NEG_X), neighbour(Vec2::ZERO, Vec2::X, &[])), (None, None));
+        assert_eq!((from(6, Vec2::NEG_X), neighbour(0, Vec2::ZERO, Vec2::X, &[])), (None, None));
+        // Une colonne à part, dont les lignes tombent entre celles des autres : on y entre de côté, on y reste de haut en bas.
+        let side = [(100, vec2(700.0, 20.0)), (101, vec2(700.0, 75.0)), (102, vec2(700.0, 130.0))];
+        let whole: Vec<_> = all.iter().chain(&side).copied().collect();
+        let from = |k: usize, way: Vec2| neighbour(whole[k].0, whole[k].1, way, &[&whole[..k], &whole[k + 1..]].concat());
+        assert_eq!(
+            (from(1, Vec2::X), from(7, Vec2::Y), from(9, Vec2::Y), from(7, Vec2::NEG_X)),
+            (Some(100), Some(101), Some(100), Some(1))
+        );
+        assert_eq!(from(1, Vec2::Y), Some(3));
     }
 }

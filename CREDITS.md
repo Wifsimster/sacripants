@@ -11,7 +11,7 @@
 | Le bruit de la mer | [Waves.ogg](https://commons.wikimedia.org/wiki/File:Waves.ogg), enregistré au bord du lac Ontario par Dsw4, domaine public |
 | Les chats | [Meow of a Siamese cat](https://commons.wikimedia.org/wiki/File:Meow_of_a_Siamese_cat_-_freemaster2.wav) de freemaster2, [Maullido de gata hembra](https://commons.wikimedia.org/wiki/File:Maullido_de_gata_hembra.ogg) de George Miquilena, [Νιάου](https://commons.wikimedia.org/wiki/File:2015-11-24.%CE%BD%CE%B9%CE%B1%CE%BF%CF%8D%CF%81%CE%B9%CF%83%CE%BC%CE%B1.%CE%9D%CE%B9%CE%AC%CE%BF%CF%85.noise_reduced.flac) de Tsester, [Cat hissing](https://commons.wikimedia.org/wiki/File:Cat_hissing_-_Zabuhailo.wav) de Zabuhailo, licence CC0 ; [Meow of a pleading cat](https://commons.wikimedia.org/wiki/File:Meow_of_a_pleading_cat.oga) et [Getting out](https://commons.wikimedia.org/wiki/File:GettingOutImpatient.ogg) de Heismark, [Gurren einer Katze](https://commons.wikimedia.org/wiki/File:Gurren_einer_Katze.ogg) de Mattes, [Whiskers' purr](https://commons.wikimedia.org/wiki/File:Whiskers%27_purr_edit.ogg) d'Adam Cuerden et X!, domaine public |
 | Radios de l'autoradio | flux publics de [FIP](https://www.radiofrance.fr/fip), une chaîne de Radio France, captés en direct par chaque joueur et jamais enregistrés ; Radio France n'est pas liée au jeu |
-| Décodage du MP3 | [Symphonia](https://github.com/pdeljanov/Symphonia), licence MPL 2.0 |
+| Décodage des radios et de ses propres morceaux (MP3, WAV, FLAC, Ogg Vorbis, AAC) | [Symphonia](https://github.com/pdeljanov/Symphonia), licence MPL 2.0 |
 
 | Jeux de la borne, Minitel, sites de 1997, polices à points | dessinés et écrits pour le jeu, par le code (`crates/arcade`) ; aucun service ni site réel n'est repris |
 | Questions de culture | faits tirés de [Wikidata](https://www.wikidata.org), licence CC0 |
@@ -20,7 +20,7 @@
 | Moteur de jeu | [Bevy](https://bevy.org), licences MIT et Apache 2.0 |
 | Physique | [Rapier](https://rapier.rs), licence Apache 2.0 |
 | Réseau | [iroh](https://www.iroh.computer), licences MIT et Apache 2.0 |
-| Voix des joueurs | codec Opus par [opus-pure](https://crates.io/crates/opus-pure), licence BSD à trois clauses (`LICENCE-Opus.txt`) ; micro par [cpal](https://github.com/RustAudio/cpal), licence Apache 2.0 |
+| Voix et musique des joueurs | codec Opus par [opus-pure](https://crates.io/crates/opus-pure), licence BSD à trois clauses (`LICENCE-Opus.txt`) ; micro par [cpal](https://github.com/RustAudio/cpal), licence Apache 2.0 |
 
 La liste complète des bibliothèques Rust, avec leurs versions, est dans `Cargo.lock`.
 

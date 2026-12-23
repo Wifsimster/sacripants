@@ -51,15 +51,15 @@ pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
 pub use pranks::{PRANKS, Prank};
 pub use prizes::{PRIZES, Prize, Tier, What};
-pub use radio::{CASSETTES, STATIONS, Station, program};
+pub use radio::{CASSETTES, Deck, STATIONS, Station, program};
 pub use records::Record;
-pub use talk::{Aired, Hurried, Voice};
+pub use talk::{Aired, Hurried, Voice, tidy_title};
 pub use wheels::{KARTS, kart};
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 
 /// Une case par bêtise, ou par clin d'œil.
 pub type Marks = u128;
@@ -597,6 +597,10 @@ pub enum Act {
     Trample,
     /// Règle l'autoradio, en main ou posé là, sur ce programme.
     Tune(BodyId, u8),
+    /// Y passe un morceau à soi : son titre. La musique suit, trame par trame, dès que l'hôte dit oui.
+    Spin(BodyId, String),
+    /// Le titre du morceau d'après, pour qui tient déjà la platine.
+    Track(String),
     Looks(String, Looks),
     /// Range dans la besace ce que l'on tient, ou ressort la case numéro tant.
     Stow,
@@ -820,6 +824,8 @@ pub struct Fixtures {
     pub castles: Vec<Castle>,
     /// Le programme de l'autoradio, à partir de 1 ; 0 s'il est éteint.
     pub radio: u8,
+    /// Qui passe sa musique, quand le programme est la platine.
+    pub deck: Option<Deck>,
     /// La roulette, la cagnotte des machines à sous, et les cinq lots de la vitrine.
     pub wheel: Wheel,
     pub pot: u16,
@@ -857,6 +863,7 @@ impl Default for Fixtures {
             eaten: vec![],
             castles: vec![],
             radio: 0,
+            deck: None,
             wheel: Wheel::default(),
             pot: casino::POT,
             window: [u8::MAX; 5],

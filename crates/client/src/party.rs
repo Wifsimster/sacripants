@@ -129,6 +129,10 @@ impl Party {
     pub fn voices(&self) -> Option<Voices> {
         self.link.as_ref().map(Link::voices)
     }
+    /// La musique que l'on passe à l'autoradio, la nôtre comprise.
+    pub fn tunes(&self) -> Option<Voices> {
+        self.link.as_ref().map(Link::tunes)
+    }
     pub fn me(&self) -> Option<&PlayerInfo> {
         self.state.as_ref()?.player(self.me)
     }

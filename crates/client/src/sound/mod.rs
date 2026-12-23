@@ -4,6 +4,7 @@
 mod air;
 mod bips;
 mod choir;
+mod groove;
 mod menace;
 mod music;
 mod noises;

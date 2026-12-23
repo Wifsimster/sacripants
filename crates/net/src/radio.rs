@@ -9,25 +9,20 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::Result;
 use bytes::{Buf, Bytes};
 use reqwest::Response;
-use symphonia::core::codecs::audio::AudioDecoderOptions;
-use symphonia::core::errors::Error;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::{MediaSourceStream, ReadOnlySource};
-use symphonia::core::meta::MetadataOptions;
 use tokio::runtime::Runtime;
 use tokio::time::timeout;
+
+use crate::reel::Reel;
 
 /// Secondes d'avance avant de se faire entendre, et réserve à ne pas dépasser.
 const AHEAD: f32 = 1.5;
 const FULL: f32 = 6.0;
 /// Une station muette aussi longtemps ne reviendra pas.
 const PATIENCE: Duration = Duration::from_secs(12);
-/// Paquets illisibles à la suite, deux secondes et demie environ, avant de lâcher une station : elle émet autre chose.
-const GARBLED: u32 = 100;
 
 /// Ce que le fil et le jeu se partagent.
 #[derive(Default)]
@@ -181,36 +176,10 @@ fn receive(url: &str, https: bool, tank: &Arc<Tank>) -> Result<()> {
 }
 
 /// Décode au fil de l'eau, sans prendre trop d'avance sur ce qui s'écoute.
-fn decode(stream: MediaSourceStream, tank: &Tank) -> Result<()> {
-    let mut hint = Hint::new();
-    hint.with_extension("mp3");
-    let mut format = symphonia::default::get_probe().probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())?;
-    let track = format.default_track(TrackType::Audio).context("aucune piste")?;
-    let (id, params) = (track.id, track.codec_params.as_ref().and_then(|p| p.audio()).context("piste inconnue")?);
-    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
-    let mut both: Vec<f32> = vec![];
-    let mut garbled = 0;
-    while let Some(packet) = format.next_packet()? {
-        if packet.track_id != id {
-            continue;
-        }
-        let heard = match decoder.decode(&packet) {
-            Ok(h) => h,
-            // Un paquet abîmé en route : un petit trou dans la musique, rien de plus. Trop à la suite, et c'est la fin.
-            Err(e @ (Error::DecodeError(_) | Error::IoError(_))) => {
-                garbled += 1;
-                if garbled > GARBLED {
-                    bail!("rien de lisible : {e}");
-                }
-                continue;
-            }
-            Err(e) => return Err(e.into()),
-        };
-        garbled = 0;
-        let (rate, voices) = (heard.spec().rate(), heard.spec().channels().count().max(1));
-        ensure!((8_000..=192_000).contains(&rate), "cadence de {rate}");
-        both.clear();
-        heard.copy_to_vec_interleaved(&mut both);
+fn decode(stream: MediaSourceStream<'static>, tank: &Tank) -> Result<()> {
+    let mut reel = Reel::open(stream, "mp3")?;
+    let mut fresh: Vec<f32> = vec![];
+    while let Some(rate) = reel.more(&mut fresh)? {
         tank.rate.store(rate, Ordering::Relaxed);
         loop {
             if tank.quit.load(Ordering::Relaxed) {
@@ -218,7 +187,7 @@ fn decode(stream: MediaSourceStream, tank: &Tank) -> Result<()> {
             }
             let Ok(mut sound) = tank.sound.lock() else { return Ok(()) };
             if (sound.len() as f32) < rate as f32 * FULL {
-                sound.extend(both.chunks_exact(voices).map(|v| v.iter().sum::<f32>() / voices as f32));
+                sound.extend(fresh.drain(..));
                 break;
             }
             drop(sound);

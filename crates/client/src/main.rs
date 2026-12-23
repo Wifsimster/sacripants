@@ -7,6 +7,7 @@ mod cat;
 mod chat;
 mod circuit;
 mod controls;
+mod deck;
 mod decor;
 mod effects;
 mod eggs;
@@ -90,6 +91,7 @@ fn main() {
     ));
     app.add_plugins((
         circuit::CircuitPlugin,
+        deck::DeckPlugin,
         hud::HudPlugin,
         pages::PagesPlugin,
         gala::GalaPlugin,

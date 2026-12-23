@@ -110,6 +110,11 @@ fn file() -> PathBuf {
     std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("sacripants").join("reglages.json")
 }
 
+/// Là où l'on range sa musique, à côté des réglages.
+pub fn songs() -> PathBuf {
+    file().with_file_name("musique")
+}
+
 /// Une seule valeur de travers ne doit pas coûter le nom, les scores et tout le reste : elle seule revient au départ.
 fn read(text: &str) -> Option<Settings> {
     let Ok(Value::Object(all)) = serde_json::from_str(text) else { return None };

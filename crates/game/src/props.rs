@@ -420,7 +420,7 @@ impl Game {
 
     pub(crate) fn send_home(&mut self, k: usize) {
         if self.props[k].item == Item::Boombox {
-            self.fix.radio = 0;
+            (self.fix.radio, self.fix.deck) = (0, None);
         }
         let now = self.now;
         let p = &mut self.props[k];

@@ -1,38 +1,42 @@
-//! L'autoradio : une vraie station captée en direct, ou une cassette, entendue de là où il se trouve.
+//! L'autoradio : une vraie station captée en direct, une cassette, ou le morceau de quelqu'un, entendus de là où il se trouve.
 //!
 //! La partie ne connaît que le numéro du programme. Chaque joueur se branche lui-même, et seulement s'il est assez près.
 
 use std::num::NonZero;
 use std::time::Duration;
 
-use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source, SpatialScale, Volume};
+use bevy::audio::{AddAudioSource, ChannelCount, Decodable, PlaybackMode, SampleRate, Source, SpatialScale, Volume};
 use bevy::prelude::*;
-use game::{BodyId, CASSETTES, Event, Item, STATIONS};
+use game::radio::{FAR, OWN};
+use game::{BodyId, CASSETTES, Event, Item, PlayerId, STATIONS};
 use net::{Radio, Tap};
 use world::noise::smooth;
 
 use super::bips::Jingle;
+use super::groove::Groove;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::eye::Eye;
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::menu::Menu;
 use crate::party::{Heard, Party};
+use crate::script::Script;
 use crate::settings::Settings;
+use crate::voice::Talk;
 
 /// Ce que l'orchestre enregistre sur chaque cassette de `game::CASSETTES`.
 const TAPES: [Tune; CASSETTES.len()] = [Tune::Neon, Tune::Bits, Tune::Slow, Tune::Day, Tune::Evening, Tune::Party];
 
 /// On se branche en approchant, on raccroche en s'éloignant ; entre les deux, rien ne change.
 const COMING: f32 = 48.0;
-const LEAVING: f32 = 62.0;
+const LEAVING: f32 = FAR;
 /// Il porte plus loin qu'un bruit ordinaire.
 const REACH: f32 = 0.075;
 /// Secondes avant de rappeler une station qui ne répond plus.
 const RETRY: f32 = 45.0;
 
 pub fn plug(app: &mut App) {
-    app.init_resource::<Boombox>().add_audio_source::<Air>().add_systems(Update, (tune, notes).chain());
+    app.init_resource::<Boombox>().add_audio_source::<Air>().add_audio_source::<Groove>().add_systems(Update, (tune, notes).chain());
 }
 
 /// Le direct, tel que la carte son le boit.
@@ -75,6 +79,8 @@ impl Decodable for Air {
 enum Heads {
     Live(SampleRate),
     Tape(Tune),
+    /// Le morceau que passe cette personne.
+    Own(PlayerId),
 }
 
 #[derive(Resource, Default)]
@@ -109,8 +115,8 @@ fn tune(
     mut commands: Commands,
     time: Res<Time>,
     (party, shown, eye): (Res<Party>, Res<Shown>, Res<Eye>),
-    (set, menu, bank, jingle): (Res<Settings>, Res<Menu>, Res<Bank>, Res<Jingle>),
-    (mut me, mut airs): (ResMut<Boombox>, ResMut<Assets<Air>>),
+    (set, menu, bank, jingle, talk, script): (Res<Settings>, Res<Menu>, Res<Bank>, Res<Jingle>, Res<Talk>, Option<Res<Script>>),
+    (mut me, mut airs, mut grooves): (ResMut<Boombox>, ResMut<Assets<Air>>, ResMut<Assets<Groove>>),
     mut speakers: Query<(Entity, &mut Transform, Option<&mut SpatialAudioSink>), With<Speaker>>,
     (mut play, mut say): (MessageWriter<Play>, MessageWriter<Heard>),
 ) {
@@ -121,7 +127,10 @@ fn tune(
     let at = me.at;
     let far = at.distance(eye.target);
     let near = far < if me.on == 0 { COMING } else { LEAVING };
-    let on = if near && set.music > 0 && !menu.photo { program } else { 0 };
+    let who = party.state.as_ref().and_then(|s| s.fixtures.deck.as_ref()).map(|d| d.who);
+    // La sourdine vaut pour ce que l'on dit comme pour ce que l'on passe. Coupé, rien n'est décodé.
+    let hushed = who.is_some_and(|who| talk.mutes(&party, who));
+    let on = if near && set.music > 0 && !menu.photo && !hushed { program } else { 0 };
     let station = (on as usize).checked_sub(1).and_then(|k| STATIONS.get(k));
     if on != me.on {
         // Lâcher l'ancienne station suffit à la couper.
@@ -144,6 +153,7 @@ fn tune(
     }
     let heard = match (station, &me.radio) {
         _ if on == 0 => None,
+        _ if on == OWN => who.map(Heads::Own),
         (None, _) => TAPES.get(on as usize - 1 - STATIONS.len()).map(|t| Heads::Tape(*t)),
         (_, None) => Some(Heads::Tape(TAPES[(on as usize - 1) % TAPES.len()])),
         // Une cassette de secours joue jusqu'à ce que la station soit prête.
@@ -161,11 +171,16 @@ fn tune(
                 let tape = bank.one(Key::Tune(t)).cloned();
                 tape.map(|tape| commands.spawn((Speaker, AudioPlayer(tape), how, place))).is_some()
             }
+            // Un direct ne revient jamais au début.
             (Some(Heads::Live(rate)), Some(r)) => {
-                // Un direct ne revient jamais au début.
-                let how = PlaybackSettings { mode: bevy::audio::PlaybackMode::Once, ..how };
+                let how = PlaybackSettings { mode: PlaybackMode::Once, ..how };
                 commands.spawn((Speaker, AudioPlayer(airs.add(Air { tap: r.tap(), rate })), how, place));
                 true
+            }
+            (Some(Heads::Own(who)), _) => {
+                let how = PlaybackSettings { mode: PlaybackMode::Once, ..how };
+                let groove = party.tunes().map(|tunes| Groove { tunes, who, probe: script.is_some() });
+                groove.map(|g| commands.spawn((Speaker, AudioPlayer(grooves.add(g)), how, place))).is_some()
             }
             _ => true,
         };

@@ -7,6 +7,7 @@ mod code;
 mod guest;
 mod host;
 mod radio;
+mod reel;
 mod update;
 mod voices;
 mod wire;
@@ -26,6 +27,7 @@ use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, We
 pub use code::{Code, LEN as CODE_LEN};
 pub use iroh::{EndpointAddr, RelayUrl};
 pub use radio::{Radio, Tap};
+pub use reel::{PLAYABLE, Song, Unread};
 pub use update::{Update, Updates, browse, relaunch, update};
 pub use voices::{Slice, Voices};
 use world::Island;
@@ -94,6 +96,7 @@ pub enum Up {
     Act(Act),
     Motion(Motion),
     Voice(Voice),
+    Music(Voice),
 }
 
 /// De la partie vers le jeu.
@@ -109,6 +112,7 @@ pub struct Link {
     up: UnboundedSender<Up>,
     down: Receiver<Down>,
     voices: Voices,
+    tunes: Voices,
 }
 
 /// De quoi se faire entendre depuis un autre fil que celui du jeu. Elle ne retient pas la liaison : quand le jeu la lâche,
@@ -120,6 +124,13 @@ impl Mouth {
     pub fn say(&self, v: Voice) {
         if let Some(up) = self.0.upgrade() {
             let _ = up.send(Up::Voice(v));
+        }
+    }
+
+    /// Vingt millisecondes de sa musique. L'hôte ne les fait passer que si l'on tient la platine.
+    pub fn sing(&self, v: Voice) {
+        if let Some(up) = self.0.upgrade() {
+            let _ = up.send(Up::Music(v));
         }
     }
 }
@@ -146,6 +157,11 @@ impl Link {
     pub fn voices(&self) -> Voices {
         self.voices.clone()
     }
+
+    /// Ce que l'on passe à l'autoradio, de la même façon.
+    pub fn tunes(&self) -> Voices {
+        self.tunes.clone()
+    }
 }
 
 /// Messages que le jeu peut avoir en retard : une minute de fenêtre figée, pas davantage.
@@ -156,6 +172,7 @@ struct Wire {
     up: UnboundedReceiver<Up>,
     down: Sender<Down>,
     voices: Voices,
+    tunes: Voices,
 }
 
 impl Wire {
@@ -172,8 +189,8 @@ impl Wire {
 fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -> Link {
     let ((up_tx, up_rx), (down_tx, down_rx)) = (unbounded_channel(), channel(LATE));
     let failed = down_tx.clone();
-    let voices = Voices::default();
-    let wire = Wire { up: up_rx, down: down_tx, voices: voices.clone() };
+    let (voices, tunes) = (Voices::default(), Voices::tunes());
+    let wire = Wire { up: up_rx, down: down_tx, voices: voices.clone(), tunes: tunes.clone() };
     let body = move || match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(rt) => {
             rt.block_on(run(wire));
@@ -191,7 +208,7 @@ fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -
     if let Err(e) = std::thread::Builder::new().name("reseau".into()).spawn(body) {
         let _ = failed.try_send(Down::Status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))));
     }
-    Link { up: up_tx, down: down_rx, voices }
+    Link { up: up_tx, down: down_rx, voices, tunes }
 }
 
 /// Ouvre une partie. Elle est jouable tout de suite ; les amis entrent après `Status::Open`.

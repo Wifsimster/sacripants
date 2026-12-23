@@ -2,9 +2,9 @@
 //!
 //! `mic` écoute et envoie, `throat` fait entendre, `codec` fait tenir la voix dans des trames. Ici : qui parle, à qui, d'où.
 
-mod codec;
+pub mod codec;
 mod mic;
-mod throat;
+pub mod throat;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

@@ -1,6 +1,8 @@
 //! Le menu. L'écran titre est déjà le jeu : la bande traîne sur la place, et chaque page est un pas de caméra.
 //! « Jouer » laisse simplement la caméra se poser derrière le personnage du joueur.
 
+mod radio;
+
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
@@ -8,7 +10,7 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
-use game::{BodyId, CASSETTES, Hat, Looks, MAX_NAME, STATIONS, Stage};
+use game::{BodyId, Hat, Looks, MAX_NAME, Stage};
 use net::{Update, Updates};
 use world::Walker;
 use world::noise::Dice;
@@ -16,6 +18,7 @@ use world::secrets::{Kind, SECRETS};
 
 use crate::caps::{Say, cap};
 use crate::controls::{Cap, Controls, Deed, WAYS, Way, notch};
+use crate::deck::{self, Deck};
 use crate::eye::Eye;
 use crate::look::library::Library;
 use crate::look::specks::Specks;
@@ -53,6 +56,8 @@ pub struct Menu {
     pub page: Page,
     /// L'autoradio que l'on règle.
     radio: BodyId,
+    /// Le feuillet de ses propres morceaux que l'on regarde.
+    leaf: usize,
     /// D'où l'on vient : les réglages s'ouvrent du titre comme de la pause.
     back: Page,
     code: String,
@@ -92,6 +97,10 @@ enum Act {
     Longer,
     /// Un programme de l'autoradio.
     Tune(u8),
+    /// Un de ses propres morceaux, le feuillet d'après, et le dossier où ils se rangent.
+    Own(usize),
+    Leaf(i8),
+    Folder,
     Dial,
     Name,
     Skin(u8),
@@ -177,7 +186,7 @@ impl Plugin for MenuPlugin {
             .insert_resource(Settings::load())
             .add_observer(press)
             .add_systems(Update, (typing, escape, follow, turn_page, news, live, choices, pose, window, pointer, ticks).chain())
-            .add_systems(Update, (hushes, trouble).after(turn_page));
+            .add_systems(Update, (hushes, trouble, radio::fill, radio::on_air).after(turn_page));
     }
 }
 
@@ -199,9 +208,9 @@ fn press(
     acts: Query<&Act>,
     mut menu: ResMut<Menu>,
     mut set: ResMut<Settings>,
-    (mut party, mut hero): (ResMut<Party>, ResMut<Hero>),
+    (mut party, mut hero, mut deck): (ResMut<Party>, ResMut<Hero>, ResMut<Deck>),
     (time, land, mut controls, mut talk): (Res<Time>, Res<Land>, ResMut<Controls>, ResMut<Talk>),
-    mut exit: MessageWriter<AppExit>,
+    (mut exit, mut commands): (MessageWriter<AppExit>, Commands),
 ) {
     // Ce clic-là vient de servir à choisir une touche.
     if controls.listening() {
@@ -250,6 +259,12 @@ fn press(
             party.act(game::Act::Tune(menu.radio, k));
             menu.page = Page::Play;
         }
+        Act::Own(k) => {
+            deck.choose(k);
+            menu.page = Page::Play;
+        }
+        Act::Leaf(d) => menu.leaf = radio::turn(menu.leaf, d, deck.songs.len()),
+        Act::Folder => commands.run_system_cached(deck::visit),
         Act::Quit => {
             exit.write(AppExit::Success);
         }
@@ -644,7 +659,7 @@ fn live(
 }
 
 /// Entoure ce qui est choisi en ce moment.
-fn choices(set: Res<Settings>, party: Res<Party>, mut all: Query<(&Act, &mut Outline)>) {
+fn choices(set: Res<Settings>, party: Res<Party>, deck: Res<Deck>, mut all: Query<(&Act, &mut Outline)>) {
     let radio = party.state.as_ref().map_or(0, |s| s.fixtures.radio);
     for (act, mut ring) in &mut all {
         let on = match *act {
@@ -652,6 +667,7 @@ fn choices(set: Res<Settings>, party: Res<Party>, mut all: Query<(&Act, &mut Out
             Act::HairColor(k) => set.looks.hair_color == k,
             Act::Cloth(k) => set.looks.cloth == k,
             Act::Tune(k) => radio == k,
+            Act::Own(k) => deck.plays(k),
             _ => continue,
         };
         let color = if on { hex(RED) } else { Color::NONE };
@@ -976,15 +992,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, lis
         }
         Page::Radio => {
             commands.spawn(screen(left)).with_children(|p| {
-                p.spawn(sheet(766.0)).with_children(|p| {
-                    p.spawn(f.label("L'autoradio", 54.0, RED));
-                    m.programmes(p, "En direct, de vraies radios", &STATIONS.map(|s| s.name), 1);
-                    m.programmes(p, "Les cassettes", &CASSETTES, STATIONS.len() as u8 + 1);
-                    p.spawn(Node { margin: UiRect::top(px(8)), ..row(18.0) }).with_children(|p| {
-                        m.small(p, "Éteindre", Act::Tune(0));
-                        m.small(p, "Retour", Act::Back);
-                    });
-                });
+                radio::page(p, &mut m);
                 hints(p, f, &[(Cap::Arrows, "choisir"), (Cap::Of(Deed::Ok), "écouter"), (Cap::Of(Deed::Close), "retour")]);
             });
         }
@@ -1106,7 +1114,7 @@ fn voices_page(p: &mut ChildSpawnerCommands, m: &mut Maker, list: &Friends) {
         if !list.is_empty() {
             // Sept noms au plus, serrés : la page tient toujours à l'écran.
             p.spawn(column(8.0)).with_children(|p| {
-                p.spawn(f.text("En sourdine, on ne reçoit plus ni sa voix, ni ses messages.", 21.0, 0x7a5c80));
+                p.spawn(f.text("En sourdine, plus de voix, de messages ni de musique de sa part.", 21.0, 0x7a5c80));
                 for (tag, name) in list {
                     p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(18.0) }).with_children(|p| {
                         p.spawn(f.label(name, 26.0, PLUM));

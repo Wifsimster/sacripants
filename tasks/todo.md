@@ -203,7 +203,7 @@ place. Rejoué à deux sur la version avec le circuit. Les sons n'ont pas pu êt
 - [x] Le vocal de proximité : une touche à tenir (V ou RB, au choix), entendu à vingt mètres, qui faiblit et vient du bon côté
 - [x] Le chat écrit : une ligne (T), des bulles, les derniers messages dans un coin ; une roue de phrases à la manette
 - [x] Les réglages des voix : micro, force, essai sans être entendu, faire taire quelqu'un ou tout le monde
-- [ ] Ses propres MP3 dans l'autoradio, entendus par tous
+- [x] Ses propres MP3 dans l'autoradio, entendus par tous
 
 *Bilan des voix et du chat.* Vérifié dans le vrai jeu à deux, sur la même machine, avec une voix de synthèse : elle arrive 50 à 70 ms après
 avoir été dite, plus ce que prend la carte son ; la première phrase de quelqu'un traîne jusqu'à 270 ms, et le retard se rattrape en dix
@@ -223,6 +223,24 @@ des oreilles croisées, et un essai chiffré préviendra le jour où elle se cor
 **Le vrai micro n'a jamais été ouvert ici** : son ouverture, la liste des micros, le refus de Windows et un micro débranché restent à
 essayer par un joueur, avec un casque pour ne pas entendre d'écho (rien ne l'annule). À voir aussi : la qualité à l'oreille, à travers
 Internet, et avec plus de deux personnes qui parlent à la fois.
+
+*Bilan de sa propre musique.* MP3, WAV, FLAC, OGG et M4A, rangés dans un dossier `musique` à côté des réglages ou lâchés sur la fenêtre.
+L'ordinateur de qui passe le morceau le décode, l'envoie en direct (Opus, mono, 64 kbit/s, 300 ms d'avance), et l'hôte ne le relaie qu'à ceux
+qui entendent l'autoradio ; le fichier ne part jamais. L'hôte dit qui tient la platine, et lui seul peut envoyer.
+
+Vérifié dans le vrai jeu à deux, sur la même machine, avec des morceaux fabriqués. L'invité a reçu 90 secondes de musique sans une trame
+perdue. À la sortie du jeu, le niveau vaut 0,0058 à dix mètres, 0,0033 à vingt, 0,0003 à cinquante-quatre et zéro à soixante-douze.
+L'invité a pris la platine, l'hôte a éteint, l'invité a quitté le jeu en plein morceau : à chaque fois tout s'arrête en moins d'une demi-seconde.
+La sourdine et la musique à zéro coupent chez soi seulement. Porté, l'autoradio continue ; lancé, il saute au programme suivant. Un faux
+MP3 est refusé avec son nom, sans arrêter celui qui passe ; rangé entre deux bons, il est sauté sans un mot. Posé sur la place, l'autoradio
+fait venir et danser deux villageois. D'un morceau au suivant, une trame manque : vingt millisecondes.
+
+Trouvé en jouant : les flèches passaient d'une colonne à l'autre en descendant, un vieux refus restait affiché sous le morceau suivant,
+et sur une machine à la peine dix trames ont manqué d'un coup, chez les deux joueurs à la fois : l'envoi avait calé. Il a maintenant deux
+secondes préparées devant lui, et cela n'est plus arrivé. Trouvé en relisant : supprimer le dossier des réglages efface aussi la musique, le LISEZ-MOI le dit.
+
+Reste à essayer par un joueur : glisser un vrai fichier à la souris et ouvrir le dossier depuis la page (l'essai simule l'un et s'arrête avant
+l'autre), la qualité à l'oreille, à travers Internet et en Wi-Fi, et plus de deux personnes autour de l'autoradio.
 
 **Lot « clins d'œil »**
 - [x] Le socle : une façon simple de donner à chacun sa scène, son bruit et son message caché

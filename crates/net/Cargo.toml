@@ -18,7 +18,7 @@ anyhow = "1"
 tracing = "0.1"
 # La mise à jour : le client web et le chiffrement sont ceux qu'iroh emploie déjà.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
-symphonia = { version = "0.6.1", default-features = false, features = ["mp3"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "wav", "pcm", "flac", "ogg", "vorbis", "isomp4", "aac", "id3v1", "id3v2"] }
 semver = "1"
 sha2 = "0.11"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
