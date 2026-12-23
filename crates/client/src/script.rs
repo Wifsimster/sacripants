@@ -4,13 +4,17 @@
 //! Les touches passent par les mêmes ressources que le clavier : tout le reste du jeu ignore qu'il s'agit d'un test.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL};
@@ -153,8 +157,22 @@ struct Script {
     frames: Vec<f32>,
 }
 
+/// Vrai quand plus aucun shader ne se compile : avant, l'image est noire ou incomplète.
+#[derive(Resource, Clone, Default)]
+struct Lit(Arc<AtomicBool>);
+
+fn watch(cache: Res<PipelineCache>, lit: Res<Lit>) {
+    lit.0.store(cache.waiting_pipelines().next().is_none(), Ordering::Relaxed);
+}
+
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
+        let lit = Lit::default();
+        app.insert_resource(lit.clone());
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            // En fin d'image : plus tôt, les shaders tout juste demandés ne sont pas encore comptés.
+            render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
+        }
         app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
             .add_systems(PreUpdate, play.after(InputSystems));
     }
@@ -175,7 +193,7 @@ fn play(
     (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     buttons: Query<(&Press, &UiGlobalTransform)>,
-    photos: Query<(), With<Screenshot>>,
+    (lit, photos): (Res<Lit>, Query<(), With<Screenshot>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
@@ -306,6 +324,11 @@ fn play(
         Step::Look(yaw, pitch, far) => {
             (eye.yaw, eye.pitch, eye.far) = (yaw.to_radians(), pitch.to_radians(), far);
             true
+        }
+        // Sur la machine de GitHub, sans carte graphique, les premières secondes sont noires.
+        Step::Photo(_) if !begun && !lit.0.load(Ordering::Relaxed) => {
+            (script.begun, script.spent) = (false, 0.0);
+            false
         }
         Step::Photo(name) => {
             if !begun {

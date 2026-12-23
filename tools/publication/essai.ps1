@@ -1,6 +1,6 @@
 # Lance le jeu compilé et lui fait jouer quelques secondes, comme quelqu'un le ferait : menu, départ, balade.
 # Échoue s'il s'arrête tout seul, s'il annonce une autre version, ou s'il ne rend pas les images demandées.
-param([string]$Exe, [string]$Version, [string]$Dossier = 'essai', [int]$Max = 420)
+param([string]$Exe, [string]$Version, [string]$Dossier = 'essai', [int]$Max = 600)
 $ErrorActionPreference = 'Stop'
 $jeu = Get-Item $Exe
 if ($Version -and $jeu.VersionInfo.ProductVersion -ne $Version) { throw "Le programme dit $($jeu.VersionInfo.ProductVersion), pas $Version." }
