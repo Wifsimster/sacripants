@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use game::{BodyId, Event, FOLK, GATES, Item, Shot};
+use game::{BodyId, Event, FOLK, GATES, Item, Rank, Shot};
 use world::island::DEEP;
 
 use crate::cast::Shown;
@@ -155,6 +155,8 @@ fn listen(
                     jolt(at, 0.6);
                 }
             }
+            // Le bouchon et son fil sont l'affaire de `rod.rs`.
+            Event::Shot { shot: Shot::Lure, .. } | Event::Burst { shot: Shot::Lure, .. } => {}
             // Bien plus que huit joueurs n'en lancent à la fois.
             Event::Shot { .. } if flying.shots.len() > 200 => {}
             Event::Shot { id, shot, from, vel, .. } => {
@@ -297,10 +299,28 @@ fn listen(
                     specks.sparks(at + Vec3::Y, 60, 7.0, 0xffd84a);
                 }
             }
-            Event::Bite => {
-                if let Some(at) = player(party.me) {
+            Event::Plop { at } => specks.splash(Vec3::from(*at), 0.12),
+            Event::Bite { player: id } => {
+                if let Some(at) = player(*id) {
                     specks.stars(at + Vec3::Y * 1.7, 5, 0xff5a4a);
                 }
+            }
+            Event::Catch { player: id, fish, record, .. } => {
+                if let Some(at) = player(*id) {
+                    specks.splash(at + Vec3::Y * 0.7, 0.5);
+                    let rank = fish.kind().rank;
+                    if rank >= Rank::Rare || *record {
+                        specks.confetti(at + Vec3::Y * 1.4, if rank == Rank::Legend { 130 } else { 50 });
+                        specks.sparks(at + Vec3::Y * 1.6, 30, 5.0, crate::rod::tint(rank));
+                    }
+                }
+            }
+            Event::Slap { at, .. } => {
+                let at = Vec3::from(*at);
+                specks.bits(at, 16, 0.06, 3.6, 0xcdefff);
+                specks.stars(at, 10, 0xffd84a);
+                specks.ring(at, 0.25, 6.5, 0.2, 0xcdefff);
+                jolt(at, 0.5);
             }
             Event::Teleport { at, .. } => specks.dust(Vec3::from(*at), 5, 1.2),
             Event::Dragon { on } => {

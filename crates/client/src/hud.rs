@@ -10,9 +10,10 @@ use net::Status;
 
 use crate::look::Land;
 use crate::menu::{Menu, Page, escape};
-use crate::pages::{Dial, Sheet};
+use crate::pages::{Dial, PAGES, Sheet};
 use crate::party::{Heard, Party};
 use crate::rig::CLOTH;
+use crate::rod::Rod;
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, plank, plural, row};
@@ -24,6 +25,8 @@ pub enum Slot {
     Score,
     Pockets,
     Power,
+    Fight,
+    Prize,
     Flash,
     Over,
     Notice,
@@ -85,7 +88,7 @@ pub struct Hud {
     told: Option<Told>,
     read: Option<(String, String, f32)>,
     notice: Option<(String, f32)>,
-    over: Option<(Vec<(PlayerId, u32)>, String, f32)>,
+    over: Option<(Vec<(PlayerId, u32)>, String, f32, Option<FlashKind>)>,
     chased: Vec<Who>,
     offers: [Option<Offer>; 2],
     zone: (&'static str, f32),
@@ -292,6 +295,17 @@ fn hear(
                 }
             }
             Event::Points { player, points, why } if *player == me => toast(why, "", *points, PAPER, false),
+            Event::Catch { player, fish, .. } if *player == me => {
+                let best = set.catches.entry(fish.k).or_default();
+                if fish.cm > *best {
+                    *best = fish.cm;
+                    set.save();
+                }
+            }
+            Event::Catch { player, fish, points, record, .. } => {
+                let what = format!("{} : {}, {}", party.name(*player), fish.kind().plain(), fish.size());
+                toast(&what, if *record { "Record du jour !" } else { "" }, *points, if *record { GOLD } else { PAPER }, false);
+            }
             Event::Star { player, .. } if *player != me => {
                 toast(&format!("{} a trouvé une boule à étoiles", party.name(*player)), "", 0, PAPER, false);
             }
@@ -311,7 +325,11 @@ fn hear(
                 hud.ask = None;
                 hud.told = Some(Told { right: *right, answer: answer.clone(), why: why.clone(), until: now + 5.0 });
             }
-            Event::FlashOver { ranking, text } => hud.over = Some((ranking.clone(), text.clone(), now + 6.0)),
+            Event::FlashOver { ranking, text } => {
+                // L'annonce devance l'état : le défi qui s'achève y est encore.
+                let kind = party.state.as_ref().and_then(|s| Some(s.flash.as_ref()?.kind));
+                hud.over = Some((ranking.clone(), text.clone(), now + 6.0, kind));
+            }
             Event::Chased { player, by, on } if *player == me => {
                 hud.chased.retain(|w| w != by);
                 if *on {
@@ -385,8 +403,8 @@ pub fn decide(
         }
         if let Some(Sheet::Book(page)) = &mut hud.sheet {
             let step = keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]) as usize
-                + 2 * keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) as usize;
-            *page = (*page + step) % 3;
+                + (PAGES - 1) * keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) as usize;
+            *page = (*page + step) % PAGES;
         }
         if party.host && party.stage() == Some(&Stage::Lobby) && hud.sheet.is_none() {
             if hit(KeyCode::Enter) {
@@ -428,6 +446,8 @@ pub fn decide(
                             let signs = known.map_or(vec![], |s| s.fixtures.address.iter().copied().chain([0]).collect());
                             hud.sheet = Some(Sheet::Dial(Dial { desk: *k, signs }));
                         }
+                        // Tenir E, c'est viser : `rod.rs` s'en occupe.
+                        Act::Cast { .. } => {}
                         act => party.act(act.clone()),
                     }
                 }
@@ -457,16 +477,8 @@ pub fn decide(
 fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
     let Some(state) = party.state.as_ref() else { return };
     let bodies = |id: BodyId| party.at(id).map(|p| p.at);
-    let view = View {
-        island: &land.0,
-        places: &hud.places,
-        state,
-        me: party.me,
-        at: hero.walker.at,
-        yaw: hero.walker.yaw,
-        bodies: &bodies,
-        fishing: hero.fishing.is_some(),
-    };
+    let view =
+        View { island: &land.0, places: &hud.places, state, me: party.me, at: hero.walker.at, yaw: hero.walker.yaw, bodies: &bodies };
     let mut all = if hero.stun > 0.0 { vec![] } else { game::offers(&view) };
     let mut first = |k: game::Key| all.iter().position(|o| o.key == k).map(|n| all.remove(n));
     hud.offers = [first(game::Key::Use), first(game::Key::More)];
@@ -476,7 +488,7 @@ fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
 
 fn corners(
     mut commands: Commands,
-    (party, menu, fonts, hero): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>),
+    (party, menu, fonts, hero, rod): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>, Res<Rod>),
     hud: Res<Hud>,
     mut regions: ResMut<Regions>,
 ) {
@@ -586,7 +598,7 @@ fn corners(
     });
 
     // L'élan d'un lancer.
-    let power = hero.power.filter(|_| on).map(|p| (p * 16.0).round() as u32);
+    let power = hero.power.or(rod.charge.map(|c| 1.0 - (1.0 - c).abs())).filter(|_| on).map(|p| (p * 16.0).round() as u32);
     regions.keep(&mut commands, Slot::Power, power.map(|p| p.to_string()), |commands, _| {
         commands
             .spawn(strip(Node { bottom: px(168), ..default() }))
@@ -675,7 +687,7 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh
 fn middle(
     mut commands: Commands,
     time: Res<Time>,
-    (party, menu, fonts, hero): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>),
+    (party, menu, fonts, hero, rod): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>, Res<Rod>),
     hud: Res<Hud>,
     mut regions: ResMut<Regions>,
 ) {
@@ -709,7 +721,10 @@ fn middle(
                     p.spawn(f.big(title, 42.0, 0xffffff));
                     p.spawn(f.text(&x.text, 24.0, 0xfff2dc));
                     if x.kind != FlashKind::Quiz && x.scores.iter().any(|s| s.1 > 0) {
-                        p.spawn(row(26.0)).with_children(|p| podium_line(p, f, &scores(&x.scores), 4));
+                        // De longs prénoms passent à la ligne plutôt que de sortir du bandeau.
+                        let line =
+                            Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: px(10), ..row(14.0) };
+                        p.spawn(line).with_children(|p| podium_line(p, f, &scores(&x.scores), 3, Some(x.kind)));
                     }
                     let track = Node { width: percent(100), height: px(10), border_radius: BorderRadius::all(px(5)), ..default() };
                     p.spawn((track, BackgroundColor(hex(DEEP).with_alpha(0.4)))).with_children(|p| {
@@ -733,9 +748,9 @@ fn middle(
             .with_children(|p| {
                 let node = Node { padding: UiRect::axes(px(30), px(14)), align_items: AlignItems::Center, ..column(8.0) };
                 p.spawn((panel(node, GOLD, 26.0), slide(true, vec2(0.0, -300.0), 0.0))).with_children(|p| {
-                    let Some((ranking, text, _)) = over else { return };
+                    let Some((ranking, text, _, kind)) = over else { return };
                     p.spawn(f.big(text, 32.0, PLUM));
-                    p.spawn(row(26.0)).with_children(|p| podium_line(p, f, &scores(ranking), 3));
+                    p.spawn(row(26.0)).with_children(|p| podium_line(p, f, &scores(ranking), 3, *kind));
                 });
             })
             .id()
@@ -790,10 +805,10 @@ fn middle(
         }
         format!("{} {verb} !", names.join(" et "))
     });
-    let low = flash.is_some();
-    regions.keep(&mut commands, Slot::Chased, hunted.as_ref().map(|h| format!("{h}{low}")), |commands, _| {
+    let low = flash.map(|x| x.scores.iter().any(|s| s.1 > 0));
+    regions.keep(&mut commands, Slot::Chased, hunted.as_ref().map(|h| format!("{h}{low:?}")), |commands, _| {
         commands
-            .spawn(strip(Node { top: px(if low { 208.0 } else { 34.0 }), ..default() }))
+            .spawn(strip(Node { top: px(low.map_or(34.0, |scores| if scores { 246.0 } else { 208.0 })), ..default() }))
             .with_children(|p| {
                 let node = Node { padding: UiRect::axes(px(24), px(9)), align_items: AlignItems::Center, ..column(0.0) };
                 p.spawn((panel(node, RED, 22.0), slide(true, vec2(0.0, -200.0), 0.0))).with_children(|p| {
@@ -822,8 +837,11 @@ fn middle(
         _ if m.fx == Some(Fx::Snowman) => Some("Te voilà bonhomme de neige. Patience, ça fond."),
         _ if matches!(m.seat, Some(game::Seat::Swing(_))) => Some("Z et S en rythme pour prendre de l'élan, Espace pour sauter."),
         _ if m.seat == Some(game::Seat::Sled) => Some("Q et D pour tourner, Espace pour bondir."),
-        _ if hero.fishing == Some(false) => Some("Attends que ça morde…"),
-        _ if hero.fishing == Some(true) => Some("ÇA MORD ! Appuie sur E !"),
+        _ if rod.fight.is_some() => None,
+        _ if rod.bites(m.id) => Some("ÇA MORD ! Clique !"),
+        _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => Some("Attends que le bouchon plonge…"),
+        _ if m.line.is_some() => None,
+        _ if m.rod && rod.charge.is_none() => Some("Garde le clic enfoncé pour viser, lâche pour lancer."),
         _ if matches!(m.hold.and_then(|h| state?.prop(h)).map(|p| p.item), Some(Item::Hen | Item::GoldHen)) && !hero.walker.grounded => {
             Some("Garde Espace enfoncé pour planer.")
         }
@@ -843,13 +861,13 @@ fn middle(
 }
 
 /// « 1er Lila 12   2e Milo 9 »
-fn podium_line(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(String, u32, u32)], most: usize) {
+fn podium_line(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(String, u32, u32)], most: usize, kind: Option<FlashKind>) {
     for (k, (name, color, n)) in list.iter().take(most).enumerate() {
         p.spawn(panel(Node { padding: UiRect::axes(px(12), px(4)), ..row(9.0) }, PAPER, 15.0)).with_children(|p| {
             p.spawn(f.big(&rank(k), 20.0, RED));
             dot(p, *color, 18.0);
             p.spawn(f.big(name, 22.0, PLUM));
-            p.spawn(f.big(&n.to_string(), 24.0, PLUM));
+            p.spawn(f.big(&if kind == Some(FlashKind::Fishing) { format!("{n} cm") } else { n.to_string() }, 24.0, PLUM));
         });
     }
 }

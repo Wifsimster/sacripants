@@ -4,7 +4,7 @@ use world::rapier::prelude::ColliderBuilder;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Hat, numbered};
+use crate::{Fish, Hat, numbered};
 
 numbered! {
     pub enum Item {
@@ -15,7 +15,6 @@ numbered! {
         Apple,
         Carrot,
         Fish,
-        GoldFish,
         Boot,
         Bucket,
         Crate,
@@ -60,7 +59,6 @@ impl Item {
             Item::Apple => "la pomme",
             Item::Carrot => "la carotte",
             Item::Fish => "le poisson",
-            Item::GoldFish => "le poisson doré",
             Item::Boot => "la vieille botte",
             Item::Bucket => "le seau",
             Item::Crate => "la caisse",
@@ -96,7 +94,7 @@ impl Item {
             Item::Tomato => ("tomato", 1.15),
             Item::Apple => ("apple", 1.1),
             Item::Carrot => ("carrot", 1.1),
-            Item::Fish | Item::GoldFish => ("fish", 1.0),
+            Item::Fish => ("fish", 1.0),
             Item::Boot => ("oldBoot", 1.2),
             Item::Bucket => ("bucket", 1.0),
             Item::Crate => ("crate", 0.9),
@@ -133,7 +131,7 @@ impl Item {
             Item::Cheese => Form::Drum(0.58, 0.19),
             Item::Pumpkin => Form::Ball(0.38),
             Item::Tomato | Item::Apple | Item::Carrot => Form::Ball(0.15),
-            Item::Fish | Item::GoldFish => Form::Box(0.12, 0.12, 0.38),
+            Item::Fish => Form::Box(0.12, 0.12, 0.38),
             Item::Boot => Form::Box(0.15, 0.24, 0.22),
             Item::Bucket => Form::Drum(0.25, 0.2),
             Item::Crate => Form::Box(0.47, 0.47, 0.47),
@@ -234,6 +232,54 @@ impl Item {
             Item::Crate => Hat::Crate,
             _ => return None,
         })
+    }
+}
+
+/// Un objet précis : un poisson a son espèce, et surtout sa taille.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Make {
+    pub item: Item,
+    pub fish: Option<Fish>,
+}
+
+impl Make {
+    /// Celui qui vient de l'eau et n'a pas d'autre forme que la sienne.
+    fn catch(self) -> Option<Fish> {
+        self.fish.filter(|_| self.item == Item::Fish)
+    }
+    pub fn name(self) -> String {
+        self.catch().map_or_else(|| self.item.name().into(), |f| f.kind().plain())
+    }
+    pub fn heavy(self) -> bool {
+        self.catch().map_or(self.item.heavy(), Fish::heavy)
+    }
+    pub fn edible(self) -> bool {
+        self.item.edible() && !self.catch().is_some_and(Fish::junk)
+    }
+    /// De quoi gifler quelqu'un : un vrai poisson, frais.
+    pub fn slaps(&self) -> bool {
+        self.item == Item::Fish && !self.fish.is_some_and(Fish::junk)
+    }
+    /// Modèle, échelle, et de combien il descend sous le centre de la forme.
+    pub fn look(self) -> (&'static str, f32, f32) {
+        match self.catch() {
+            Some(f) => (f.kind().model, f.long(), 0.0),
+            None => (self.item.look().0, self.item.look().1, self.item.sink()),
+        }
+    }
+    pub fn foot(self) -> f32 {
+        self.catch().map_or(self.item.foot(), |f| (f.long() * 0.14).max(0.05))
+    }
+    pub fn reach(self) -> f32 {
+        self.catch().map_or(self.item.reach(), |f| f.long() * 0.5)
+    }
+    pub fn collider(self) -> ColliderBuilder {
+        let Some(f) = self.catch() else { return self.item.collider() };
+        let l = f.long();
+        ColliderBuilder::cuboid((l * 0.12).max(0.05), self.foot(), (l * 0.46).max(0.06))
+            .mass((l * 4.0).clamp(0.5, 9.0))
+            .restitution(0.35)
+            .friction(0.5)
     }
 }
 

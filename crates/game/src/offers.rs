@@ -8,7 +8,7 @@ use world::{Island, secrets};
 use crate::folk::Who;
 use crate::*;
 
-/// Portée d'un bras, d'une corps à l'autre.
+/// Portée d'un bras, d'un corps à l'autre.
 pub const ARM: f32 = 2.3;
 
 /// Les endroits où l'on peut faire quelque chose : lesquels, où, et à quelle distance.
@@ -31,16 +31,12 @@ impl Places {
             (Place::Sphinx, s("ilotSphinx").at, 3.6),
             (Place::Race, on(START.0, START.1), 3.0),
             (Place::Rope, s("corde").at, 2.4),
+            (Place::Slate, s("ardoise").at, 2.6),
             (Place::Hoard, s("coffre").at, 2.6),
             (Place::Ruins, s("stele").at, 2.5),
             (Place::Pipe(0), s(&format!("secret{}", secret::PIPE)).at, 2.6),
             (Place::Pipe(1), s("tuyauB").at, 2.6),
         ];
-        for k in 0..BANKS.len() {
-            let (x, z, _) = BANKS[k];
-            let y = if k == 0 { s("ponton").at.y } else { island.ground(x, z) };
-            all.push((Place::Fishing(k as u8), vec3(x, y, z), 2.6));
-        }
         for (k, (x, z)) in DIGS.iter().enumerate() {
             all.push((Place::Dig(k as u8), on(*x, *z), 2.2));
         }
@@ -132,7 +128,6 @@ pub struct View<'a> {
     pub yaw: f32,
     /// Où est chaque corps à cet instant.
     pub bodies: &'a dyn Fn(BodyId) -> Option<Vec3>,
-    pub fishing: bool,
 }
 
 /// Tout ce que l'on peut faire, le plus évident d'abord.
@@ -157,9 +152,17 @@ pub fn offers(v: &View) -> Vec<Offer> {
     if me.by.is_some() || me.fx == Some(Fx::Snowman) {
         return vec![];
     }
-    if v.fishing {
-        add(use_, 0.0, "Ferrer !".into(), Act::Use(Place::Fishing(0)), v.at);
-        add(more, 0.0, "Ranger la canne".into(), Act::Stop, v.at);
+    if me.rod {
+        match me.line.map(|l| l.pull) {
+            None => {
+                let to = v.at + vec3(ahead.x, 0.0, ahead.y) * 11.0;
+                add(use_, 0.0, "Lancer la ligne".into(), Act::Cast { to: to.to_array() }, v.at);
+            }
+            Some(Pull::Wait) => add(use_, 0.0, "Ramener la ligne".into(), Act::Strike, v.at),
+            Some(Pull::Bite) => add(use_, 0.0, "Ferrer !".into(), Act::Strike, v.at),
+            Some(Pull::Fly | Pull::Fight) => return all,
+        }
+        add(more, 0.0, "Ranger la canne".into(), Act::Rod(false), v.at);
         return all;
     }
     if let Some(c) = me.carry {
@@ -177,7 +180,9 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
 
     let fix = &v.state.fixtures;
-    let held = me.hold.and_then(|h| v.state.prop(h)).map(|p| p.item);
+    let made = me.hold.and_then(|h| v.state.prop(h)).map(|p| p.make());
+    let held = made.map(|m| m.item);
+    let slap = made.filter(Make::slaps).map(|m| format!("Gifler avec {}", m.name()));
     let free = held.is_none();
     let tall_hat = held.and_then(|i| i.as_hat());
 
@@ -199,17 +204,21 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 None => Some("Se glisser dans le canon".into()),
                 _ => None,
             },
-            Place::Well => held.map(|i| format!("Jeter {} au fond du puits", i.name())),
+            Place::Well => made.map(|m| format!("Jeter {} au fond du puits", m.name())),
             Place::Door(_) => Some("Toquer, et filer".into()),
             Place::Fire => match held {
                 Some(Item::Bucket) if fix.fire => Some("Éteindre le feu".into()),
+                Some(Item::Fish) if fix.fire => made.filter(|m| m.edible()).map(|m| format!("Faire griller {}", m.name())),
                 None if fix.fire => Some("Se reposer près du feu".into()),
                 _ => None,
             },
             Place::Sword => (free && fix.sword).then(|| "Tirer l'épée".into()),
             Place::Sphinx => Some("Défier le Sphinx".into()),
             Place::Race => Some("Courir le tour de l'île".into()),
-            Place::Fishing(_) => free.then(|| "Pêcher".into()),
+            Place::Slate => {
+                let found = made.and_then(|m| m.fish).is_some_and(|f| f.k == fix.order);
+                Some(if found { "Livrer la commande" } else { "Lire l'ardoise" }.into())
+            }
             Place::Dig(k) => (held == Some(Item::Shovel) && fix.dug & (1 << k) == 0).then(|| "Creuser ici".into()),
             Place::Secret(k) => Some(secrets::SECRETS[k as usize].verb.into()),
             Place::Desk(_) => (fix.ring == Ring::Shut).then(|| "Composer une adresse".into()),
@@ -274,13 +283,18 @@ pub fn offers(v: &View) -> Vec<Offer> {
             let what = if f.who == Who::Gaston { "Chiper le képi" } else { "Chiper le chapeau" };
             add(more, d - 1.0, what.into(), Act::Snatch(f.who.body()), at);
         }
+        if let Some(slap) = &slap {
+            add(more, d, slap.clone(), Act::Slap(f.who.body()), at);
+        }
     }
     for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none()) {
         let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
         if free {
             add(use_, d + 0.2, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
         }
-        if p.hat.is_some() {
+        if let Some(slap) = &slap {
+            add(more, d - 0.5, slap.clone(), Act::Slap(p.id as BodyId), at);
+        } else if p.hat.is_some() {
             add(more, d, format!("Chiper le chapeau de {}", p.name), Act::Snatch(p.id as BodyId), at);
         }
     }
@@ -288,13 +302,13 @@ pub fn offers(v: &View) -> Vec<Offer> {
         if v.state.holder(p.id).is_some() {
             continue;
         }
-        let Some((at, d)) = (v.bodies)(p.id).and_then(|at| Some((at, near(at, ARM + p.item.reach() * 0.5)?))) else { continue };
+        let Some((at, d)) = (v.bodies)(p.id).and_then(|at| Some((at, near(at, ARM + p.make().reach() * 0.5)?))) else { continue };
         if matches!(p.item, Item::Sheep | Item::Gnome) && p.hat.is_none() && tall_hat.is_some() {
             let who = if p.item == Item::Sheep { "le mouton" } else { "le nain" };
             add(use_, d - 0.5, format!("Coiffer {who}"), Act::Dress(p.id), at);
         }
         if free && p.item.portable() {
-            add(use_, d, format!("Prendre {}", p.item.name()), Act::Grab(p.id), at);
+            add(use_, d, format!("Prendre {}", p.make().name()), Act::Grab(p.id), at);
         }
         if free && matches!(p.item, Item::Cat | Item::Cow | Item::Duck) {
             let verb = if p.item == Item::Cow { "Interroger" } else { "Caresser" };
@@ -306,10 +320,10 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
 
     // Ce que l'on fait de ce qu'on a en main, faute de mieux.
-    if let Some(item) = held {
-        add(use_, 9.0, format!("Poser {}", item.name()), Act::Drop, v.at);
-        if item.edible() {
-            add(more, 9.0, format!("Manger {}", item.name()), Act::Eat, v.at);
+    if let Some((item, make)) = held.zip(made) {
+        add(use_, 9.0, format!("Poser {}", make.name()), Act::Drop, v.at);
+        if make.edible() {
+            add(more, 9.0, format!("Manger {}", make.name()), Act::Eat, v.at);
         } else if item.noisy() {
             add(more, 9.0, "Faire du bruit".into(), Act::Eat, v.at);
         } else if item == Item::Rocket {
@@ -319,6 +333,19 @@ pub fn offers(v: &View) -> Vec<Offer> {
         }
     } else if me.hat.is_some_and(|h| h.as_item().is_some()) {
         add(more, 9.5, "Enlever son chapeau".into(), Act::Wear, v.at);
+    }
+    // De l'eau à portée de ligne : ce que l'on tient peut servir d'appât.
+    let bait = made.filter(|m| m.edible() && !m.heavy());
+    if free || bait.is_some() {
+        let wet = |far: f32, side: f32| {
+            let dir = vec2(ahead.x * side.cos() + ahead.y * side.sin(), ahead.y * side.cos() - ahead.x * side.sin());
+            let p = v.at + vec3(dir.x, 0.0, dir.y) * far;
+            Water::at(v.island, p).is_some_and(|(_, y)| y < v.at.y + 1.0 && v.at.y - y < 6.0)
+        };
+        if [2.0, 3.6].into_iter().any(|r| [-0.5, 0.0, 0.5].into_iter().any(|a| wet(r, a))) {
+            let label = bait.map_or("Pêcher".into(), |m| format!("Pêcher avec {}", m.name()));
+            add(use_, 4.0, label, Act::Rod(true), v.at);
+        }
     }
     all.sort_by(|a, b| a.rank.total_cmp(&b.rank));
     all

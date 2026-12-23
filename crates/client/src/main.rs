@@ -12,6 +12,7 @@ mod menu;
 mod pages;
 mod party;
 mod rig;
+mod rod;
 mod scenery;
 mod script;
 mod settings;
@@ -63,6 +64,7 @@ fn main() {
         cast::CastPlugin,
         decor::DecorPlugin,
         effects::EffectsPlugin,
+        rod::RodPlugin,
         labels::LabelsPlugin,
         tableaux::ScenePlugin,
         ui::UiPlugin,

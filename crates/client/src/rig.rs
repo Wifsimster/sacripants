@@ -32,6 +32,10 @@ pub struct Figure {
     pub gaze: Vec2,
     pub hat: Option<&'static str>,
     pub hold: Option<&'static str>,
+    /// Longueur en mètres de ce qu'on tient, pour ce qui vient de l'eau : il y en a de toutes les tailles.
+    pub hold_size: f32,
+    /// Où est ce qu'on tient, par rapport à soi. De quoi attacher un fil au bout d'une canne.
+    pub grip: Transform,
     pub scarf: bool,
     pub cape: bool,
     pub size: f32,
@@ -54,6 +58,8 @@ impl Figure {
             gaze: Vec2::ZERO,
             hat: None,
             hold: None,
+            hold_size: 1.0,
+            grip: Transform::IDENTITY,
             scarf: false,
             cape: false,
             size: if child { 1.25 } else { 1.7 },
@@ -157,8 +163,28 @@ pub fn hat_fit(name: &str) -> Transform {
     }
 }
 
+/// Longueur d'une canne à pêche, en mètres.
+const ROD: f32 = 1.9;
+
+/// Le bout de la canne, dans le repère de son modèle. Même courbe que dans `tools/models/fish.ts`.
+fn rod_tip(bent: bool) -> Vec3 {
+    let (n, bend) = (14, if bent { 2.1 } else { 0.12 });
+    (0..n).fold(Vec3::ZERO, |p, k| {
+        let a: f32 = bend * ((k as f32 + 0.5) / n as f32).powi(2);
+        p + vec3(0.0, a.cos(), a.sin()) / n as f32
+    })
+}
+
+impl Figure {
+    /// Le bout de la canne que tient quelqu'un, dans la scène.
+    pub fn tip(&self, body: &Transform) -> Option<Vec3> {
+        let bent = self.hold == Some("rodBent");
+        (bent || self.hold == Some("rod")).then(|| *body * self.grip * rod_tip(bent))
+    }
+}
+
 /// Dans la main droite (`true`), ou devant soi quand il faut les deux bras.
-fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
+fn hold_fit(name: &str, size: f32, long: f32) -> (bool, Transform) {
     // Les objets sont en mètres : on annule la taille du porteur.
     let at = |x: f32, y: f32, z: f32, s: f32| Transform::from_xyz(x, y, z).with_scale(Vec3::splat(s / size));
     match name {
@@ -167,6 +193,12 @@ fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
         }
         "hammer" => (true, at(0.0, 0.1, 0.35, 0.62).with_rotation(Quat::from_rotation_x(1.35))),
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
+        "rod" | "rodBent" => (true, at(0.0, 0.0, 0.0, ROD).with_rotation(Quat::from_rotation_x(1.85))),
+        // Une prise se montre de profil. Une pièce de monnaie aussi, quitte à la grossir un peu.
+        n if n.starts_with("fish:") => {
+            let s = long.clamp(0.3, 4.0);
+            (false, at(0.0, 0.06, 0.23 + 0.16 * s / size, s).with_rotation(Quat::from_rotation_y(PI / 2.0)))
+        }
         n if n.starts_with("tool:") => (true, Transform::from_rotation(Quat::from_rotation_x(PI / 2.0 - 0.5))),
         "gnome" | "idol" | "heartCrate" => (false, at(0.0, 0.0, 0.32, 0.9)),
         "chestBase" => (false, at(0.0, 0.0, 0.5, 0.75)),
@@ -179,7 +211,7 @@ fn hold_fit(name: &str, size: f32) -> (bool, Transform) {
 }
 
 fn both_arms(hold: Option<&str>) -> bool {
-    hold.is_some_and(|h| !hold_fit(h, 1.0).0)
+    hold.is_some_and(|h| !hold_fit(h, 1.0, 1.0).0)
 }
 
 pub struct RigPlugin;
@@ -378,6 +410,16 @@ fn aim(f: &Figure, t: f32) -> Joints {
             j.arms = [1.15 + breath * 0.04, 1.0];
             j.outs = [-0.1; 2];
         }
+        Stance::Reel => {
+            // Les pieds plantés, tout le corps tire, et la main gauche mouline.
+            let crank = t * 15.0;
+            j.hip = 0.225;
+            j.legs = [0.45, -0.32];
+            j.lean = -0.26 + wave(2.7) * 0.07;
+            j.arms = [1.2 + wave(2.7) * 0.14, 1.12 + crank.sin() * 0.16];
+            j.outs = [-0.1, -0.42 + crank.cos() * 0.1];
+            j.nod += 0.12;
+        }
         Stance::Wave => {
             j.arms = [2.7, 0.1];
             j.outs = [0.35 + wave(11.0) * 0.4, 0.2];
@@ -554,15 +596,22 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
                 Part::Hold if f.stance == Stance::Glide => {
                     trunk * Transform::from_xyz(0.0, 0.62, 0.02).with_scale(Vec3::splat(2.9 / f.size))
                 }
-                Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size) {
+                Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size, f.hold_size) {
                     // Bras levé, on brandit la chose à l'endroit.
                     (true, fit) if f.stance == Stance::Cheer => {
                         right * Transform::from_translation(HAND).with_rotation(turned(j.arms[0] - 1.2)) * fit
                     }
                     (true, fit) => right * Transform::from_translation(HAND) * fit,
+                    // Une belle prise se montre à bout de bras.
+                    (false, fit) if f.stance == Stance::Cheer => {
+                        trunk * Transform { translation: Vec3::Y * (0.8 + 0.5 * fit.scale.y * 0.3), ..fit }
+                    }
                     (false, fit) => trunk * fit,
                 },
             };
+            if *part == Part::Hold {
+                f.grip = *at;
+            }
             seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
         }
     }

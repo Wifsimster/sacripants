@@ -377,7 +377,10 @@ fn plan() -> Plan {
         p.put("pier", 6.0, 76.5 + k as f32 * 8.0, PI, 5.0);
         p.lift(0.35);
     }
-    p.spot("ponton", 6.0, 101.0, 0.0, 1.0);
+    // Sur les planches, pas dedans.
+    p.spot("ponton", 6.0, 101.0, 0.0, 1.7);
+    p.put("slate", 10.4, 70.6, PI - 0.3, 1.0);
+    p.spot("ardoise", 10.4, 70.6, PI - 0.3, 0.0);
     for (k, (x, z, yaw)) in [(-13.0, 57.0, 2.6), (22.0, 63.0, -2.2), (-27.0, 49.0, 2.2)].iter().enumerate() {
         p.house(["cottage0", "house1_1", "house1_0"][k], *x, *z, *yaw, k + 1);
     }
@@ -539,6 +542,7 @@ fn plan() -> Plan {
     p.spot("etang", POND.x, POND.y, 0.0, 0.0);
     p.put("icePond", POND.x, POND.y, 0.0, 1.0).solid = Solid::None;
     p.lift(0.02);
+    p.put("iceHole", POND.x - 2.2, POND.y + 1.2, 0.6, 1.1).solid = Solid::None;
     let forts = [vec2(-126.0, -106.0), vec2(-101.5, -104.0)];
     for (k, fort) in forts.iter().enumerate() {
         let look = facing(*fort, POND);

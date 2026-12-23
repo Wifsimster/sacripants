@@ -1,5 +1,6 @@
 //! Les pages qu'on ouvre en jeu : le carnet de bêtises, la carte de l'île et le cadran de l'anneau.
 
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use bevy::asset::RenderAssetUsages;
@@ -7,7 +8,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Activate;
-use game::{Act, BodyId, PRANKS, PlayerInfo, State, secrets};
+use game::{Act, BodyId, FISH, Fish, PRANKS, PlayerInfo, State, secrets};
 use world::Island;
 use world::island::DEEP as BELOW;
 use world::noise::smooth;
@@ -18,6 +19,8 @@ use crate::hud::{Hud, Regions, Slot, dot, paint, panel, shown};
 use crate::look::Land;
 use crate::menu::Menu;
 use crate::party::Party;
+use crate::rod::tint;
+use crate::settings::Settings;
 use crate::stroll::Hero;
 use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button, column, hex, key, plural, row};
 
@@ -35,6 +38,9 @@ pub enum Sheet {
     Map,
     Dial(Dial),
 }
+
+/// Pages du carnet : deux de bêtises, les clins d'œil, et la pêche.
+pub const PAGES: usize = 4;
 
 /// Ce que fait un bouton du cadran.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -231,7 +237,7 @@ fn hover(all: Query<(&Hovered, &Press)>, mut named: Query<&mut Text, With<Named>
 const KINDS: [(Kind, u32); 5] =
     [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)];
 
-fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
+fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, catches: &BTreeMap<u8, u16>) {
     let node = Node { width: px(1700), height: px(990), padding: UiRect::axes(px(44), px(26)), ..column(10.0) };
     p.spawn((panel(node, PAPER, 36.0), Motion::settled(-0.4), UiTransform::IDENTITY)).with_children(|p| {
         let done = me.pranks.count_ones();
@@ -239,8 +245,12 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(20.0) }).with_children(|p| {
             let (title, sub) = if page < 2 {
                 (format!("Bêtises ({} / 2)", page + 1), format!("{done} faite{} sur {}", plural(done), PRANKS.len()))
-            } else {
+            } else if page == 2 {
                 ("Clins d'œil".into(), format!("{seen} déniché{} sur {}", plural(seen), secrets::SECRETS.len()))
+            } else {
+                let (n, today) = (catches.len() as u32, me.fish.count_ones());
+                let sub = format!("{n} espèce{} sur {}, dont {today} aujourd'hui", plural(n), FISH.len());
+                ("Pêche".into(), sub)
             };
             p.spawn(f.label(&title, 46.0, RED));
             p.spawn(f.label(&sub, 30.0, PLUM));
@@ -260,7 +270,7 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
                 for e in PRANKS.iter().skip(page * half).take(half) {
                     let done = me.pranks & e.prank.bit() != 0;
                     let hidden = e.secret && !done;
-                    let line = Node { width: px(785), height: px(69), ..row(14.0) };
+                    let line = Node { width: px(785), height: px(65), ..row(14.0) };
                     p.spawn(line).with_children(|p| {
                         tick(p, f, done, GOLD);
                         p.spawn(column(0.0)).with_children(|p| {
@@ -274,6 +284,8 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
                     });
                 }
             });
+        } else if page == 3 {
+            fishes(p, f, me, catches);
         } else {
             p.spawn(node).with_children(|p| {
                 for (kind, color) in KINDS {
@@ -287,6 +299,35 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo) {
                             p.spawn(f.label(if done { s.title } else { "?" }, 22.0, if done { PLUM } else { 0xb79f7a }));
                         });
                     }
+                }
+            });
+        }
+    });
+}
+
+/// Toutes les espèces : le portrait et le record de celles qu'on a vues, une ombre et une devinette pour les autres.
+fn fishes(p: &mut ChildSpawnerCommands, f: &Fonts, me: &PlayerInfo, catches: &BTreeMap<u8, u16>) {
+    let grid = Node { flex_wrap: FlexWrap::Wrap, column_gap: px(8), row_gap: px(6), ..default() };
+    p.spawn(grid).with_children(|p| {
+        for (k, kind) in FISH.iter().enumerate() {
+            let best = catches.get(&(k as u8)).copied();
+            let today = me.fish & (1 << k) != 0;
+            let node = Node { width: px(192), height: px(164), align_items: AlignItems::Center, padding: px(3).all(), ..column(0.0) };
+            let face = match best {
+                Some(_) if today => hex(GOLD).with_alpha(0.55),
+                Some(_) => hex(tint(kind.rank)).with_alpha(0.3),
+                None => hex(SHADE).with_alpha(0.55),
+            };
+            p.spawn((Node { border_radius: BorderRadius::all(px(16)), ..node }, BackgroundColor(face))).with_children(|p| match best {
+                Some(cm) => {
+                    p.spawn(f.portrait(k, 136.0, None));
+                    let title = kind.title();
+                    p.spawn(f.big(&title, if title.chars().count() > 17 { 15.5 } else { 18.0 }, PLUM));
+                    p.spawn(f.big(&Fish { k: k as u8, cm }.size(), 18.0, RED));
+                }
+                None => {
+                    p.spawn(f.portrait(k, 86.0, Some(0.32)));
+                    p.spawn(f.middle(kind.clue, if kind.clue.chars().count() > 78 { 13.5 } else { 15.0 }, 0x7a5c80));
                 }
             });
         }
@@ -483,13 +524,13 @@ fn follow_marks(party: Res<Party>, hero: Res<Hero>, land: Res<Land>, mut all: Qu
 fn sheets(
     mut commands: Commands,
     (party, menu, fonts, land, chart): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Land>, Res<Chart>),
-    hud: Res<Hud>,
+    (hud, set): (Res<Hud>, Res<Settings>),
     mut regions: ResMut<Regions>,
 ) {
     let open = hud.sheet.as_ref().filter(|_| shown(&menu, &party));
     let (state, me) = (party.state.as_ref(), party.me());
     let want = open.map(|s| match s {
-        Sheet::Book(k) => format!("carnet{k}{:?}", me.map(|m| (m.pranks, m.secrets))),
+        Sheet::Book(k) => format!("carnet{k}{:?}", me.map(|m| (m.pranks, m.secrets, m.fish))),
         Sheet::Dial(d) => format!("cadran{:?}{:?}", d.signs, state.map(|s| s.fixtures.signs)),
         Sheet::Map => {
             let who: Vec<_> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).map(|p| (p.id, &p.name)).collect();
@@ -510,7 +551,7 @@ fn sheets(
             .with_children(|p| {
                 let (Some(open), Some(state), Some(me)) = (open, state, me) else { return };
                 match open {
-                    Sheet::Book(k) => book(p, &fonts, *k, me),
+                    Sheet::Book(k) => book(p, &fonts, *k, me, &set.catches),
                     Sheet::Map => map(p, &fonts, &land, &chart, state, party.me as BodyId),
                     Sheet::Dial(d) => dial(p, &fonts, d, state),
                 }
@@ -539,6 +580,6 @@ mod tests {
     #[test]
     fn every_wink_has_a_page() {
         assert!(secrets::SECRETS.iter().all(|s| KINDS.iter().any(|k| k.0 == s.kind)));
-        assert!(PRANKS.len().div_ceil(2) <= 24, "le carnet déborde");
+        assert!(PRANKS.len().div_ceil(2) <= 26, "le carnet déborde");
     }
 }

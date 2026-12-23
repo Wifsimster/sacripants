@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
-use game::{Act, FlashKind, REHEARSAL};
+use game::{Act, FISH, FlashKind, LURED, REHEARSAL};
 use world::island::CAVE;
 use world::signs::HOME;
 
@@ -21,6 +21,7 @@ use crate::eye::Eye;
 use crate::look::Land;
 use crate::pages::Press;
 use crate::party::Party;
+use crate::rod::Rod;
 use crate::stroll::Hero;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,8 +45,12 @@ enum Step {
     Photo(String),
     /// Mesure les images par seconde pendant ce temps, sans attendre l'écran.
     Pace(f32),
-    /// Attend que ça morde.
+    /// Attend que ça morde, et ferre.
     Bite,
+    /// Ramène ce qui est au bout de la ligne, d'une main légère.
+    Reel,
+    /// La prochaine touche sera de cette espèce, par son nom de modèle.
+    Bait(String),
     /// Attend que la partie soit prête.
     Ready,
     /// Écrit le code de la partie dans ce fichier, ou l'y lit et le tape sur le Minitel.
@@ -66,6 +71,7 @@ fn code(name: &str) -> Option<KeyCode> {
         "L" => KeyL,
         "B" => KeyB,
         "Q" => KeyQ,
+        "R" => KeyR,
         "1" => Digit1,
         "2" => Digit2,
         "3" => Digit3,
@@ -112,6 +118,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "photo" => Step::Photo(rest.into()),
             "cadence" => Step::Pace(rest.parse().ok()?),
             "mord" => Step::Bite,
+            "ramene" => Step::Reel,
+            "appate" => Step::Bait(rest.into()),
             "pret" => Step::Ready,
             "dit-le-code" => Step::Tell(rest.into()),
             "tape-le-code" => Step::Type(rest.into()),
@@ -164,7 +172,7 @@ fn play(
         MessageWriter<WindowEvent>,
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
-    (land, party): (Res<Land>, Res<Party>),
+    (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     buttons: Query<(&Press, &UiGlobalTransform)>,
     mut exit: MessageWriter<AppExit>,
@@ -255,7 +263,28 @@ fn play(
             }
             over
         }
-        Step::Bite => hero.fishing == Some(true) || script.spent > 40.0,
+        Step::Bite => {
+            let bites = rod.bites(party.me);
+            if bites {
+                party.act(Act::Strike);
+            }
+            bites || script.spent > 40.0
+        }
+        Step::Reel => {
+            let pull = rod.fight.as_ref().map(|f| (!f.wild && f.strain < 0.8) || f.strain < 0.12);
+            if pull == Some(true) {
+                mouse.press(MouseButton::Left);
+            } else {
+                mouse.release(MouseButton::Left);
+            }
+            script.spent > 0.4 && pull.is_none()
+        }
+        Step::Bait(name) => {
+            if let Ok(mut next) = LURED.lock() {
+                *next = FISH.iter().position(|k| k.model.ends_with(&name)).map(|k| k as u8);
+            }
+            true
+        }
         Step::Flash(kind) => {
             if let Ok(mut next) = REHEARSAL.lock() {
                 *next = Some(kind);

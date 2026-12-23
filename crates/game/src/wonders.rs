@@ -70,7 +70,11 @@ impl Game {
                 let near = from + (end - from) * ((mid - from).dot(end - from) / along).clamp(0.0, 1.0);
                 flat(near).distance(flat(mid)) < wide && (near.y - mid.y).abs() < tall * 0.5 + 0.2
             };
-            let wide = if shot == Shot::Energy { 0.95 } else { 0.5 };
+            let wide = match shot {
+                Shot::Energy => 0.95,
+                Shot::Lure => 0.65,
+                Shot::Snow => 0.5,
+            };
             let player = self
                 .players
                 .iter()
@@ -85,11 +89,11 @@ impl Game {
                 .find(|p| {
                     p.there()
                         && p.holder.is_none()
-                        && !p.pinned
-                        && touches(p.at - Vec3::Y * p.item.foot(), p.item.foot() * 2.0, wide * 0.6 + p.item.reach())
+                        && (!p.pinned || shot == Shot::Lure)
+                        && touches(p.at - Vec3::Y * p.foot(), p.foot() * 2.0, wide * 0.6 + p.reach())
                 })
                 .map(|p| (p.id, p.body));
-            let wet = self.island.water(end.x, end.z).is_some_and(|w| end.y < w && end.y > world::island::DEEP);
+            let wet = Water::at(&self.island, end).is_some_and(|(_, w)| end.y < w);
             if wall.is_none() && player.is_none() && folk.is_none() && prop.is_none() && !old && !wet {
                 k += 1;
                 continue;
@@ -98,9 +102,15 @@ impl Game {
             self.tell(To::All, Event::Burst { id, shot, at: end.to_array() });
             let thrower = (by < FOLK).then_some(by as PlayerId);
             let push = flat(vel).normalize_or(Vec2::Y);
+            if shot == Shot::Lure {
+                if let Some(id) = thrower {
+                    self.lure_lands(id, end, (player, folk, prop.map(|p| p.0)));
+                }
+                continue;
+            }
             if let Some(p) = player {
                 match shot {
-                    Shot::Snow => self.chill(p, thrower, push),
+                    Shot::Snow | Shot::Lure => self.chill(p, thrower, push),
                     Shot::Energy => {
                         self.fling(p, vec3(push.x * 15.0, 8.0, push.y * 15.0), 1.1, thrower.map(|t| (t, false)));
                     }
@@ -179,7 +189,7 @@ impl Game {
     pub(crate) fn wonder(&mut self) {
         self.mind_questions();
         self.mind_ring();
-        self.mind_fishing();
+        self.mind_angling();
         self.mind_simon();
         self.mind_boulder();
         self.mind_ufo();
@@ -283,27 +293,6 @@ impl Game {
                 self.release_at(id, at, vec3(out.x * speed, 1.5, out.z * speed), there.yaw, by);
                 self.tell(To::All, Event::Cross { at: at.to_array() });
             }
-        }
-    }
-
-    fn mind_fishing(&mut self) {
-        let now = self.now;
-        let mut tell = vec![];
-        for p in &mut self.players {
-            let Some((bite, gone)) = p.fishing else { continue };
-            if p.pace > 0.3 || p.airborne() {
-                p.fishing = None;
-                tell.push((p.info.id, Event::Fishing(false)));
-            } else if now > gone + 0.25 {
-                p.fishing = None;
-                tell.push((p.info.id, Event::Fishing(false)));
-                tell.push((p.info.id, Event::Notice("Il est parti avec l'appât. Et votre dignité.".into())));
-            } else if now >= bite && now < bite + STEP * 1.5 {
-                tell.push((p.info.id, Event::Bite));
-            }
-        }
-        for (id, e) in tell {
-            self.tell(To::One(id), e);
         }
     }
 
@@ -472,7 +461,7 @@ impl Game {
         let (mut loose, mut loose_by, mut shown, mut shown_by) = (0, None, 0, None);
         for p in self.props.iter().filter(|p| p.there() && p.holder.is_none()) {
             let by = p.touched_by(now);
-            if matches!(p.item, Item::Sheep | Item::Fish | Item::GoldFish) && flat(p.at).length() < 2.75 && p.at.y < fountain.y + 2.0 {
+            if matches!(p.item, Item::Sheep | Item::Fish) && flat(p.at).length() < 2.75 && p.at.y < fountain.y + 2.0 {
                 let prank = if p.item == Item::Sheep { Prank::SheepInFountain } else { Prank::FishInFountain };
                 done.extend(by.map(|b| (b, prank, p.at)));
             }
@@ -815,6 +804,7 @@ impl Prank {
             | Prank::MayorSpeech
             | Prank::EarlyFireworks
             | Prank::FishInFountain
+            | Prank::MayorFish
             | Prank::MarketDay => Who::Mayor,
             Prank::FreeSheep | Prank::SheepInFountain | Prank::SheepOnStage | Prank::SheepCannon | Prank::RideSheep | Prank::HatOnSheep => {
                 Who::Odile

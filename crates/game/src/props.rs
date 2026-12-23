@@ -11,6 +11,7 @@ use crate::*;
 pub struct Prop {
     pub id: BodyId,
     pub item: Item,
+    pub fish: Option<Fish>,
     pub(crate) body: RigidBodyHandle,
     pub home: Vec3,
     pub at: Vec3,
@@ -53,6 +54,21 @@ pub struct Brain {
 }
 
 impl Prop {
+    pub(crate) fn make(&self) -> Make {
+        Make { item: self.item, fish: self.fish }
+    }
+    pub(crate) fn heavy(&self) -> bool {
+        self.make().heavy()
+    }
+    pub(crate) fn edible(&self) -> bool {
+        self.make().edible()
+    }
+    pub(crate) fn foot(&self) -> f32 {
+        self.make().foot()
+    }
+    pub(crate) fn reach(&self) -> f32 {
+        self.make().reach()
+    }
     pub fn there(&self) -> bool {
         self.gone.is_none()
     }
@@ -97,8 +113,19 @@ impl Game {
     }
 
     pub(crate) fn spawn(&mut self, item: Item, at: Vec3, yaw: f32) -> BodyId {
+        self.spawn_make(Make { item, fish: None }, at, yaw)
+    }
+
+    /// Ce qui sort de l'eau. Une botte reste une botte.
+    pub(crate) fn spawn_fish(&mut self, fish: Fish, at: Vec3, yaw: f32) -> BodyId {
+        let item = if fish.is(crate::fish::id::BOOT) { Item::Boot } else { Item::Fish };
+        self.spawn_passing(Make { item, fish: Some(fish) }, at, yaw)
+    }
+
+    fn spawn_make(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
+        let item = make.item;
         let id = self.fresh_id();
-        let at = at + Vec3::Y * (item.foot() + 0.04);
+        let at = at + Vec3::Y * (make.foot() + 0.04);
         let mut body = RigidBodyBuilder::dynamic()
             .translation(at)
             .rotation(vec3(0.0, yaw, 0.0))
@@ -108,10 +135,11 @@ impl Game {
         if item.alive() {
             body = body.lock_rotations().can_sleep(false);
         }
-        let (body, _) = self.scene.world.insert(body, item.collider().collision_groups(body_groups(Group::GROUP_3, Group::ALL)));
+        let (body, _) = self.scene.world.insert(body, make.collider().collision_groups(body_groups(Group::GROUP_3, Group::ALL)));
         self.props.push(Prop {
             id,
             item,
+            fish: make.fish,
             body,
             home: at,
             at,
@@ -139,6 +167,10 @@ impl Game {
 
     /// Un objet passager : il disparaîtra au lieu de rentrer chez lui.
     pub(crate) fn spawn_fleeting(&mut self, item: Item, at: Vec3, yaw: f32) -> BodyId {
+        self.spawn_passing(Make { item, fish: None }, at, yaw)
+    }
+
+    fn spawn_passing(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
         // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient s'éclipse.
         let passing = || self.props.iter().filter(|p| p.fleeting && p.gone.is_none());
         if passing().count() >= MOST_FLEETING
@@ -146,7 +178,7 @@ impl Game {
         {
             self.vanish(old, 0.0);
         }
-        let id = self.spawn(item, at, yaw);
+        let id = self.spawn_make(make, at, yaw);
         self.props.last_mut().expect("on vient de l'ajouter").fleeting = true;
         id
     }
@@ -282,7 +314,7 @@ impl Game {
         let prop = q.info.hold.take()?;
         let (feet, yaw) = (q.at, q.yaw);
         let ahead = vec3(yaw.sin(), 0.0, yaw.cos());
-        let reach = self.prop(prop)?.item.reach();
+        let reach = self.prop(prop)?.reach();
         let thrown = vel != Vec3::ZERO;
         let from = feet + Vec3::Y * if thrown { 1.15 } else { 0.8 };
         // Jamais de l'autre côté d'un mur.
@@ -408,7 +440,7 @@ impl Game {
             return;
         }
         let Some(w) = self.island.water(p.at.x, p.at.z) else { return };
-        let foot = p.item.foot();
+        let foot = p.foot();
         let under = w - (p.at.y - foot);
         if under <= 0.0 {
             return;
@@ -670,7 +702,7 @@ impl Game {
     /// Un objet lancé touche-t-il quelqu'un ?
     fn thrown_hits(&mut self, id: BodyId, by: PlayerId, vel: Vec3) -> bool {
         let Some(p) = self.prop(id) else { return true };
-        let (at, item, reach) = (p.at, p.item, p.item.reach().min(0.6));
+        let (at, item, reach) = (p.at, p.item, p.reach().min(0.6));
         let touches = |feet: Vec3, tall: f32| {
             let y = at.y.clamp(feet.y + 0.2, feet.y + tall);
             at.distance(vec3(feet.x, y, feet.z)) < reach + 0.42

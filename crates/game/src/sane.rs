@@ -47,7 +47,7 @@ impl State {
         stage
             && flash
             && self.players.len() <= MAX_PLAYERS
-            && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name))
+            && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name) && p.line.is_none_or(|l| point(&l.at)))
             && self.folk.len() <= Who::ALL.len()
             && self.props.len() < 500
             && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
@@ -70,7 +70,9 @@ impl Event {
             | Event::Sneeze { at }
             | Event::Rocket { at, .. }
             | Event::Pet { at }
-            | Event::Dig { at } => point(at),
+            | Event::Dig { at }
+            | Event::Plop { at }
+            | Event::Slap { at, .. } => point(at),
             Event::Thud { at, force } | Event::Splash { at, force } => point(at) && within(*force, 4.0),
             Event::Shout { at, text } => point(at) && short(text),
             Event::Shot { from, vel, .. } => point(from) && point(vel),

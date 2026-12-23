@@ -52,6 +52,11 @@ pub enum Prank {
     ThrowFriend,
     KnockOut,
     Snowman,
+    HookHat,
+    HookFriend,
+    FishSlap,
+    MayorFish,
+    Glutton,
 }
 
 pub struct Entry {
@@ -71,7 +76,7 @@ const fn hidden(prank: Prank, points: u32, title: &'static str, hint: &'static s
 }
 
 /// Dans l'ordre de `Prank`.
-pub const PRANKS: [Entry; 46] = [
+pub const PRANKS: [Entry; 51] = [
     e(Prank::StealPie, 200, "Goûter avant l'heure", "La tarte de Mamie Groseille refroidit devant chez elle."),
     e(Prank::EatPie, 100, "Pas une miette", "Une tarte, ça se mange."),
     e(Prank::MayorHat, 200, "Chapeau bas", "Le maire tient beaucoup à son haut-de-forme."),
@@ -89,7 +94,7 @@ pub const PRANKS: [Entry; 46] = [
     e(Prank::UntieBoat, 200, "Larguez les amarres", "La barque de Firmin n'est tenue que par un nœud."),
     e(Prank::WakeFirmin, 150, "Cocorico", "Firmin dort sur le ponton. Il suffirait d'un peu de bruit."),
     e(Prank::PushIntoWater, 200, "À l'eau !", "Un villageois au bord de l'eau, un coup d'épaule…"),
-    e(Prank::FishInFountain, 200, "Poisson d'eau douce", "La fontaine est jolie, mais inhabitée."),
+    e(Prank::FishInFountain, 200, "Poisson d'eau douce", "La fontaine est jolie, mais on doit s'y sentir seul."),
     e(Prank::StealUnderpants, 100, "Culotte au vent", "Le linge sèche entre les maisons."),
     e(Prank::WearUnderpants, 100, "Haute couture", "Une culotte se porte aussi sur la tête."),
     e(Prank::TomatoMayor, 200, "Critique gastronomique", "Dire au maire ce qu'on pense, avec une tomate."),
@@ -118,6 +123,11 @@ pub const PRANKS: [Entry; 46] = [
     e(Prank::ThrowFriend, 150, "Lancer de copain", "Un autre sacripant, ça se porte à bout de bras. Et ça se lance (à plusieurs)."),
     e(Prank::KnockOut, 150, "Par K.-O.", "Trois coups de poing bien sentis."),
     e(Prank::Snowman, 200, "Bonhomme malgré lui", "Cinq boules de neige sur la même personne, et la carotte se mérite."),
+    e(Prank::HookHat, 200, "Pêche au chapeau", "Une canne à pêche attrape aussi ce qui dépasse des têtes."),
+    e(Prank::HookFriend, 150, "Grosse prise", "Un sacripant sans chapeau mord très bien à l'hameçon (à plusieurs)."),
+    e(Prank::FishSlap, 150, "Gifle marine", "Une joue, un poisson bien frais, de l'élan."),
+    e(Prank::MayorFish, 200, "Pêche interdite", "Quelqu'un tourne en rond dans la fontaine. Le maire l'appelle Monsieur."),
+    hidden(Prank::Glutton, 400, "Quarante ans de moqueries", "La terreur du lac a un faible pour la tarte aux groseilles."),
 ];
 
 impl Prank {

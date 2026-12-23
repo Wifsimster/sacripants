@@ -38,7 +38,7 @@ pub struct Robot {
     wait: f32,
     stun: f32,
     held: bool,
-    fishing: Option<bool>,
+    fight: Option<Fight>,
     ask: Option<u8>,
     seat: f32,
     /// Où étaient les autres au dernier instantané.
@@ -58,7 +58,7 @@ impl Robot {
             wait: 0.0,
             stun: 0.0,
             held: false,
-            fishing: None,
+            fight: None,
             ask: None,
             seat: 0.0,
             bodies: HashMap::new(),
@@ -86,8 +86,7 @@ impl Robot {
                 self.held = false;
             }
             Event::Stun { player, seconds } if *player == self.me => self.stun = *seconds,
-            Event::Fishing(on) => self.fishing = on.then_some(false),
-            Event::Bite if self.fishing.is_some() => self.fishing = Some(true),
+            Event::Hooked { fish, seed } => self.fight = Some(Fight::new(*fish, *seed)),
             Event::Ask(a) => self.ask = Some(a.options.len() as u8),
             Event::Unask | Event::Told { .. } => self.ask = None,
             _ => {}
@@ -146,13 +145,10 @@ impl Robot {
             }
             return (self.motion(Stance::Held), acts);
         }
-        if let Some(bite) = self.fishing {
-            if bite {
-                self.fishing = None;
-                acts.push(Act::Use(Place::Fishing(0)));
-            }
-            return (self.motion(Stance::Fish), acts);
+        if info.rod {
+            return (self.angle(info, state, dt, &mut acts), acts);
         }
+        self.fight = None;
         if let Some(seat) = info.seat {
             stance = Stance::Seat;
             let rail = match seat {
@@ -208,7 +204,6 @@ impl Robot {
                     at: self.walker.at,
                     yaw: self.walker.yaw,
                     bodies: &at,
-                    fishing: false,
                 };
                 let mut all = offers(&view);
                 // Poser ce qu'on tient n'est amusant que si l'on n'a rien de mieux à faire.
@@ -258,9 +253,10 @@ impl Robot {
             intent.jump = self.dice.next() < dt * if slow { 2.5 } else { 0.15 };
             intent.held = true;
         }
-        let holds = info.hold.and_then(|h| state.prop(h)).map(|p| p.item);
+        let held = info.hold.and_then(|h| state.prop(h)).map(|p| p.make());
+        let holds = held.map(|m| m.item);
         intent.glide = matches!(holds, Some(Item::Hen | Item::GoldHen));
-        if holds.is_some_and(|i| i.heavy()) || info.carry.is_some() {
+        if held.is_some_and(|m| m.heavy()) || info.carry.is_some() {
             intent.speed = 0.72;
         }
         if stance == Stance::Dizzy {
@@ -294,6 +290,34 @@ impl Robot {
         (self.motion(stance), acts)
     }
 
+    /// La canne en main : on lance, on attend, on ferre, et on se bat avec plus ou moins d'adresse.
+    fn angle(&mut self, info: &PlayerInfo, state: &State, dt: f32, acts: &mut Vec<Act>) -> Motion {
+        if let Some(f) = &mut self.fight {
+            let pull = !f.wild && f.strain < 0.75 || f.strain < 0.1;
+            if let Some(end) = f.step(pull, 0, dt) {
+                self.fight = None;
+                acts.push(Act::Land(end == Outcome::Landed));
+            }
+            return self.motion(Stance::Reel);
+        }
+        let luck = self.dice.next();
+        match info.line.map(|l| l.pull) {
+            Some(Pull::Bite) if luck < dt * 6.0 => acts.push(Act::Strike),
+            Some(Pull::Wait) if luck < dt * 0.05 => acts.push(Act::Strike),
+            None if luck < dt * 0.12 => acts.push(Act::Rod(false)),
+            None if luck < dt * 1.5 => {
+                let here = self.walker.at;
+                let mut shoal = state.fixtures.shoals.iter().map(|s| vec3(s[0] as f32, 0.0, s[1] as f32));
+                let near = shoal.find(|s| s.with_y(here.y).distance(here) < 22.0);
+                let a = self.walker.yaw + (self.dice.next() - 0.5) * 1.5;
+                let to = near.unwrap_or(here + vec3(a.sin(), 0.0, a.cos()) * (5.0 + self.dice.next() * 12.0));
+                acts.push(Act::Cast { to: to.to_array() });
+            }
+            _ => {}
+        }
+        self.motion(Stance::Fish)
+    }
+
     fn motion(&self, stance: Stance) -> Motion {
         let w = &self.walker;
         Motion { at: w.at.to_array(), yaw: w.yaw, vel: w.vel.to_array(), stance: stance as u8, pace: vec2(w.vel.x, w.vel.z).length() / RUN }
@@ -317,12 +341,12 @@ impl Place {
             Place::Rope,
             Place::Hoard,
             Place::Ruins,
+            Place::Slate,
             Place::Desk(0),
             Place::Desk(1),
             Place::Pipe(0),
             Place::Pipe(1),
         ];
-        all.extend((0..2).map(Place::Fishing));
         all.extend((0..3).map(Place::Dig));
         all.extend((0..6).map(Place::Sign));
         all.extend((0..7).map(Place::Star));

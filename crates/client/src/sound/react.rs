@@ -3,7 +3,7 @@
 use bevy::audio::Volume;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use game::{BodyId, Emote, Event, FOLK, GATES, Item, Shot, secret};
+use game::{BodyId, Emote, Event, FOLK, GATES, Item, Rank, Shot, secret};
 use world::island::DEEP;
 
 use super::{NEAR, Noise, Play, Voice, gain, noises, scale, speak};
@@ -14,11 +14,12 @@ use crate::hud::Hud;
 use crate::look::Land;
 use crate::menu::{Menu, Page};
 use crate::party::{Heard, Party, folk};
+use crate::rod::Rod;
 use crate::settings::Settings;
 use crate::ui::{Order, Pick};
 
 pub fn plug(app: &mut App) {
-    app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem));
+    app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem, reel));
 }
 
 /// Le cri d'une bête ou d'un objet.
@@ -126,7 +127,9 @@ fn listen(
             Event::Shot { shot, from, .. } => match shot {
                 Shot::Snow => Play::at(Noise::Throw, Vec3::from(*from)).loud(0.7).speed(1.25),
                 Shot::Energy => Play::at(Noise::Beam, Vec3::from(*from)),
+                Shot::Lure => Play::at(Noise::Cast, Vec3::from(*from)),
             },
+            Event::Burst { shot: Shot::Lure, .. } => continue,
             Event::Burst { shot, at, .. } => Play::at(if *shot == Shot::Snow { Noise::Puff } else { Noise::Burst }, Vec3::from(*at)),
             Event::Secret { player, .. } => own(*player, Noise::Secret),
             Event::Read { .. } => Play::new(Noise::Open),
@@ -159,8 +162,18 @@ fn listen(
                 play.write(Play::at(Noise::Boom, at + Vec3::Y * 26.0).after(1.35));
                 Play::at(Noise::Rocket, at)
             }
-            Event::Bite => Play::new(Noise::Gate).speed(1.3),
-            Event::Fishing(true) => Play::new(Noise::Splash).loud(0.3).speed(1.6).after(0.4),
+            Event::Plop { at } => Play::at(Noise::Plop, Vec3::from(*at)),
+            Event::Nibble { player } if *player == me => Play::new(Noise::Nibble),
+            Event::Bite { player } => own(*player, Noise::Bite),
+            Event::Hooked { .. } => Play::new(Noise::Zip),
+            Event::Slap { at, .. } => Play::at(Noise::Slap, Vec3::from(*at)),
+            Event::Catch { player, fish, .. } => {
+                let rank = fish.kind().rank;
+                if rank >= Rank::Rare {
+                    play.write(own(*player, Noise::Secret).after(0.45));
+                }
+                own(*player, Noise::Catch).speed(if rank == Rank::Junk { 0.8 } else { 1.0 })
+            }
             Event::Button { player, .. } => own(*player, Noise::Coin),
             Event::Checkpoint { player, k } if *player == me && *k as usize <= GATES.len() => {
                 Play::new(if *k as usize == GATES.len() { Noise::FlashOver } else { Noise::Gate }).speed(1.0 + *k as f32 * 0.03)
@@ -251,6 +264,20 @@ fn buttons(
         play.write(Play::new(if close { Noise::Close } else { Noise::Open }));
     } else if !all.is_empty() {
         play.write(Play::new(Noise::Tick));
+    }
+}
+
+/// Le cliquet du moulinet, d'autant plus aigu que le fil est tendu.
+fn reel(time: Res<Time>, rod: Res<Rod>, mut next: Local<f32>, mut play: MessageWriter<Play>) {
+    let now = time.elapsed_secs();
+    let Some(fight) = rod.fight.as_ref().filter(|_| now > *next) else { return };
+    if rod.pulling {
+        *next = now + if fight.wild { 0.15 } else { 0.085 };
+        play.write(Play::new(Noise::Reel).loud(0.7).speed(0.85 + fight.strain * 0.75));
+    } else if fight.wild {
+        // Il reprend du fil.
+        *next = now + 0.05;
+        play.write(Play::new(Noise::Reel).loud(0.4).speed(1.9));
     }
 }
 
