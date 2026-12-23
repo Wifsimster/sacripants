@@ -264,10 +264,16 @@ fn the_second_address_pays_for_itself_and_hides_a_room() {
     t.wait(Ring::TRIP + 0.1);
     assert!(t.at[0].distance(island().spot("puits").at) < 4.0, "sorti en {}", t.at[0]);
     assert_eq!(t.info(0).hold, Some(dot));
-    let mayor = t.g.whereabouts(Who::Mayor.body()).unwrap();
-    t.go(0, mayor + vec3(1.0, 0.2, 0.0));
+    // Il a sa vie : on le suit jusqu'à ce qu'il s'arrête.
     let before = t.info(0).score;
-    t.g.act(0, Act::Talk(Who::Mayor.body()));
+    for _ in 0..40 {
+        let mayor = t.g.whereabouts(Who::Mayor.body()).unwrap();
+        t.go(0, mayor + vec3(1.0, 0.2, 0.0));
+        t.g.act(0, Act::Talk(Who::Mayor.body()));
+        if t.info(0).hold.is_none() {
+            break;
+        }
+    }
     assert_eq!((t.info(0).score, t.info(0).hold), (before + 250, None), "le maire tient son point final");
 }
 

@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use world::beyond::{self, ARRIVAL, DOOR, KEEPER, RUSH};
+use world::beyond::{self, ARRIVAL, DOOR, KEEPER, RUSH, away};
 use world::glam::{Vec3, vec3};
 
 use super::Egg;
@@ -83,13 +83,10 @@ pub(crate) struct Monolith {
 fn stone(g: &Game) -> Vec3 {
     g.island.spot("secret0").at
 }
-/// De l'autre côté de la pierre.
-pub(super) fn beyond(at: Vec3) -> bool {
-    beyond::in_rush(at) || beyond::in_room(at)
-}
+
 /// Ceux qui y sont, dans l'ordre d'arrivée des joueurs.
 fn beyond_it(g: &Game) -> Vec<PlayerId> {
-    g.players.iter().filter(|p| p.info.online && beyond(p.at)).map(|p| p.info.id).collect()
+    g.players.iter().filter(|p| p.info.online && away(p.at)).map(|p| p.info.id).collect()
 }
 /// La porte est-elle assez ouverte pour passer ? Le dernier mot de la chanson la fait céder.
 pub fn ajar(step: u8, age: f32) -> f32 {
@@ -272,7 +269,7 @@ fn close(g: &mut Game) {
     g.fold_egg(Egg::Monolith);
     // Ce que l'on a oublié là-bas revient au pied de la pierre.
     let here = stone(g) + vec3(2.6, 0.8, 0.0);
-    let left: Vec<_> = g.props.iter().filter(|p| p.there() && p.holder.is_none() && beyond(p.at)).map(|p| p.id).collect();
+    let left: Vec<_> = g.props.iter().filter(|p| p.there() && p.holder.is_none() && away(p.at)).map(|p| p.id).collect();
     for id in left {
         g.release_at(id, here, Vec3::ZERO, 0.0, None);
     }
@@ -363,6 +360,26 @@ mod tests {
         assert_eq!(step(&g), Some(ROOM));
         assert!(beyond::in_room(at(&g, 0)) && beyond::in_room(at(&g, 1)));
         assert!(g.state().sane());
+    }
+
+    /// Un copain à côté de soi, et l'on entre quand même : on ne le prend pas dans ses bras à la place.
+    #[test]
+    fn a_friend_at_ones_side_does_not_hide_the_stone() {
+        let mut g = day(2);
+        let first = |g: &Game| {
+            let me = at(g, 0);
+            let bodies = |b: BodyId| g.whereabouts(b);
+            let (island, places, state) = (&g.island, &g.places, &g.state());
+            let view = offers::View { island, places, state, me: 0, at: me, yaw: 0.0, now: g.now, bodies: &bodies };
+            offers::offers(&view)[0].act.clone()
+        };
+        let stone = stone(&g);
+        put(&mut g, 0, stone + vec3(1.6, 0.0, 0.0));
+        put(&mut g, 1, stone + vec3(1.6, 0.0, 0.9));
+        assert_eq!(first(&g), Act::Grab(1));
+        g.act(0, TOUCH);
+        wait(&mut g, SHOW + 0.5);
+        assert_eq!((step(&g), first(&g)), (Some(OPEN), TOUCH));
     }
 
     #[test]
@@ -465,8 +482,8 @@ mod tests {
             g.begin_flash(kind);
             wait(&mut g, 6.0);
             let asked = g.player(0).unwrap().question.as_ref().map(|q| q.topic);
-            assert!(step(&g) == Some(ROOM) && beyond(at(&g, 0)) && matches!(asked, Some(Topic::Keeper(_))));
-            assert!(g.flash.is_some() && !beyond(at(&g, 1)));
+            assert!(step(&g) == Some(ROOM) && away(at(&g, 0)) && matches!(asked, Some(Topic::Keeper(_))));
+            assert!(g.flash.is_some() && !away(at(&g, 1)));
         }
     }
 
@@ -490,7 +507,7 @@ mod tests {
         wait(&mut g, LEAVING + 1.0);
         let here = stone(&g);
         assert_eq!(g.player(0).unwrap().info.hold, Some(mine));
-        assert!(!beyond(at(&g, 0)) && g.prop(left).unwrap().at.distance(here) < 12.0, "{}", g.prop(left).unwrap().at);
+        assert!(!away(at(&g, 0)) && g.prop(left).unwrap().at.distance(here) < 12.0, "{}", g.prop(left).unwrap().at);
     }
 
     #[test]

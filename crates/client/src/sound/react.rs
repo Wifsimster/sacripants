@@ -282,14 +282,17 @@ fn changes((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), mut was: Local
         *was = None;
         return;
     };
-    let left = state.flash.as_ref().map_or(99, |f| (-party.since(f.until)).ceil() as i32);
+    // De l'autre côté de la pierre noire, le défi se joue sans nous : pas de gong.
+    let here = !world::beyond::away(eye.target);
+    let flash = state.flash.as_ref().filter(|_| here);
+    let left = flash.map_or(99, |f| (-party.since(f.until)).ceil() as i32);
     let is = Was {
-        flash: state.flash.is_some(),
-        red: state.flash.as_ref().is_some_and(|f| f.red),
+        flash: flash.is_some(),
+        red: flash.is_some_and(|f| f.red),
         iris: state.fixtures.iris,
         gate: state.fixtures.gate,
         left,
-        soon: state.herald.map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as i32),
+        soon: state.herald.filter(|_| here).map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as i32),
     };
     let Some(old) = was.replace(is).filter(|old| *old != is) else { return };
     if is.flash && !old.flash {

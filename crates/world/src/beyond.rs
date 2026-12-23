@@ -49,6 +49,11 @@ pub fn in_rush(at: Vec3) -> bool {
     d.x.abs() < 14.0 && d.z.abs() < 16.0 && d.y < 40.0
 }
 
+/// De l'autre côté de la pierre : ce qui se passe sur l'île ne nous concerne plus.
+pub fn away(at: Vec3) -> bool {
+    in_rush(at) || in_room(at)
+}
+
 /// La chaise de celui qui déjeune, et celle qui attend en face : l'assise, et vers où elle regarde.
 pub fn chair(k: usize) -> Spot {
     let side = if k == 0 { 1.0 } else { -1.0 };

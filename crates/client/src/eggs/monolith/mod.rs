@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use game::eggs::monolith::{BOARDING, GATE, OPEN, SHOW, TRIP};
 use game::eggs::{Egg, Scene};
 use game::{BodyId, Event, Fx, Stance, secret};
-use world::beyond::{in_room, in_rush};
+use world::beyond::{self, in_room, in_rush};
 use world::island::DEEP;
 use world::noise::smooth;
 
@@ -79,7 +79,7 @@ fn aura((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), (mut hush, mut ho
         return;
     }
     let at = eye.target;
-    let was = std::mem::replace(&mut *away, in_room(at) || in_rush(at));
+    let was = std::mem::replace(&mut *away, beyond::away(at));
     if *away {
         hush.ask(1.0);
         hour.staged = Some(0.3);
@@ -119,7 +119,7 @@ fn vanish(
     for Heard(e) in heard.read() {
         let Event::Teleport { player, at, .. } = e else { continue };
         let at = Vec3::from(*at);
-        if *player == party.me && (in_rush(at) || in_room(at)) {
+        if *player == party.me && beyond::away(at) {
             // Droit devant : le bout du couloir, ou celui qui garde la porte.
             eye.pitch = if in_room(at) { -0.03 } else { 0.08 };
         }

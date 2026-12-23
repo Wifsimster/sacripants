@@ -106,8 +106,8 @@ pub(crate) struct Gate {
     /// Un code a déjà ouvert un iris, le maire a retrouvé son point.
     coded: bool,
     period: bool,
-    /// Pas de nouvel essai de code avant cet instant : chaque refus se crie dans toute la vallée.
-    tried: f32,
+    /// Pas de nouveau refus avant cet instant : chacun se crie dans toute la vallée.
+    refused: f32,
 }
 
 impl Gate {
@@ -537,13 +537,12 @@ impl Game {
     pub(crate) fn send_code(&mut self, id: PlayerId, desk: u8, signs: [u8; CODE]) {
         let Some((at, reach)) = self.places.at(Place::Desk(desk), &self.island, 0) else { return };
         let Some(to) = self.fix.barred(desk).map(usize::from).filter(|_| self.close(id, at, reach + 1.0)) else { return };
-        if self.now < self.eggs.ring.tried {
-            return;
-        }
-        self.eggs.ring.tried = self.now + 1.0;
-        let mouth = self.island.spot(RINGS[to]).local(0.0, 4.6, 0.6);
         if signs != self.fix.codes[to] {
-            self.shout(mouth, "Qui est là ?");
+            if self.now < self.eggs.ring.refused {
+                return;
+            }
+            self.eggs.ring.refused = self.now + 1.0;
+            self.shout(self.island.spot(RINGS[to]).local(0.0, 4.6, 0.6), "Qui est là ?");
             return self.tell(To::One(id), Event::Notice("Code refusé. En face, quelqu'un a ri.".into()));
         }
         self.fix.iris[to] = false;

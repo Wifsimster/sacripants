@@ -240,8 +240,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
     let free = held.is_none();
     let tall_hat = held.and_then(|i| i.as_hat());
 
-    // Au casino on est coude à coude : jouer passe avant d'attraper son voisin.
-    let mut casino = false;
+    // Au casino, devant la pierre ouverte ou de l'autre côté, on est coude à coude : cela passe avant d'attraper son voisin.
+    let mut packed = false;
     for (place, at, reach) in &v.places.0 {
         let Some(d) = near(*at, *reach) else { continue };
         let (place, at) = (*place, *at);
@@ -307,7 +307,11 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Wild(_) => None,
         };
         let Some(label) = label else { continue };
-        casino |= matches!(place, Place::Table | Place::Slot(_) | Place::Window);
+        packed |= match place {
+            Place::Table | Place::Slot(_) | Place::Window | Place::Beyond(_) => true,
+            Place::Secret(k) => usize::from(k) == secret::MONOLITH && matches!(stone, Some(monolith::OPEN | monolith::TRIP)),
+            _ => false,
+        };
         let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
         // Une porte se fait oublier devant tout le reste. Un écran, lui, passe avant le villageois qui traîne devant.
         let rank = d + match place {
@@ -413,7 +417,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
     for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none() && p.fx != Some(Fx::Afar)) {
         let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
         if free {
-            let last = if casino { 4.0 } else { 0.2 };
+            let last = if packed { 4.0 } else { 0.2 };
             add(use_, d + last, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
         }
         if let Some(slap) = &slap {

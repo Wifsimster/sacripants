@@ -303,7 +303,7 @@ fn beacon(
             });
         return;
     };
-    let flash = party.state.as_ref().and_then(|s| s.flash.as_ref());
+    let flash = party.state.as_ref().and_then(|s| s.flash.as_ref()).filter(|_| !world::beyond::away(lens.at.translation()));
     let goal = race
         .0
         .map(|k| {

@@ -151,7 +151,7 @@ impl Game {
 
     /// Ceux qui sont sur l'île, et non partis au loin avec une scène.
     pub(crate) fn around(&self) -> Vec<PlayerId> {
-        self.players.iter().filter(|p| p.info.online && !monolith::beyond(p.at)).map(|p| p.info.id).collect()
+        self.players.iter().filter(|p| p.info.online && !world::beyond::away(p.at)).map(|p| p.info.id).collect()
     }
 
     /// Une scène garde cette personne pour elle, ou elle est entre deux anneaux.

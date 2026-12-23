@@ -921,8 +921,9 @@ fn middle(
     let f = &*fonts;
     let state = party.state.as_ref().filter(|_| on);
 
-    // Le défi éclair du moment.
-    let flash = state.and_then(|s| s.flash.as_ref()).filter(|_| clear);
+    // Le défi éclair du moment. De l'autre côté de la pierre noire, on n'en est pas : il se joue sans nous.
+    let ours = clear && !world::beyond::away(hero.walker.at);
+    let flash = state.and_then(|s| s.flash.as_ref()).filter(|_| ours);
     // Le Grand Prix a son propre tableau, en bas à droite.
     let counts = |x: &FlashInfo| !matches!(x.kind, FlashKind::Quiz | FlashKind::GrandPrix) && x.scores.iter().any(|s| s.1 > 0);
     let start = circuit::start(&party);
@@ -965,7 +966,7 @@ fn middle(
     });
 
     // Un défi arrive : son nom, et de quoi s'y préparer.
-    let herald = state.and_then(|s| s.herald).filter(|_| clear && flash.is_none());
+    let herald = state.and_then(|s| s.herald).filter(|_| ours && flash.is_none());
     let left = herald.map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as u32);
     regions.keep(&mut commands, Slot::Herald, herald.map(|h| format!("{:?}{left}", h.kind)), |commands, fresh| {
         let Some(h) = herald else { return commands.spawn_empty().id() };

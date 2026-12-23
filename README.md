@@ -93,7 +93,12 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
   sous. On y mise des objets ou des boutons dorés, jamais autre chose. Les chances sont écrites sur chaque jeu. Trente lots,
   du courant au légendaire : les chapeaux et les tenues restent gagnés pour toujours, les jouets font leur effet jusqu'au soir.
 - **L'aire de jeux, la luge, la course, le canon, la barque**.
-- **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90.
+- **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90. Trois se jouent pour de
+  bon, à plusieurs, avec leurs bruits et leurs messages cachés :
+  - au large, quelque chose rôde. Le maire dit que non ;
+  - la pierre noire du nord attend que quelqu'un pose la main dessus ;
+  - l'anneau de la plage tourne, se verrouille et s'ouvre. Il se ferme aussi, au nez de qui arrive. On dit qu'il connaît une
+    seconde adresse, et que le Minitel sait écouter ceux qui ont bien tendu l'oreille.
 
 ## Sous le capot
 

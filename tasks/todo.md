@@ -225,9 +225,18 @@ essayer par un joueur, avec un casque pour ne pas entendre d'écho (rien ne l'an
 Internet, et avec plus de deux personnes qui parlent à la fois.
 
 **Lot « clins d'œil »**
-- [ ] Le socle : une façon simple de donner à chacun sa scène, son bruit et son message caché
-- [ ] Le requin, son aileron et son air à lui ; la porte des étoiles, de bout en bout ; le monolithe
+- [x] Le socle : une façon simple de donner à chacun sa scène, son bruit et son message caché
+- [x] Le requin, son aileron et son air à lui ; la porte des étoiles, de bout en bout ; le monolithe
+- [ ] La cabine bleue, le dragon aux sept étoiles, « jamais après minuit »
 - [ ] Les autres, par vagues de trois, dans l'ordre des préférés
+
+*Revue (première vague).* Une scène, c'est une ligne dans `Egg`, un module côté hôte et un côté joueur ; l'hôte la mène, tout le
+monde la voit. Trois mots cachés se tapent sur le Minitel, et chacun livre deux des six signes d'une seconde adresse.
+Chaque scène a été relue. Le plus sérieux : la vue restait élargie après une pause en plein voyage ; les lampes de l'île clignotaient
+trop vite pendant que l'anneau compose ; un défi éclair coupait le voyage, ou l'attendait pendant quatre minutes ; sur une liaison
+lente, la position d'avant le voyage ramenait le joueur au point de départ. Un lot du casino lancé contre l'iris d'en face
+disparaissait pour toujours : il revient maintenant d'où il était parti.
+Les sons n'ont été vérifiés que par la mesure. Reste à écouter, et à voir à plus de deux.
 
 **Et ensuite, sur le circuit**
 - [ ] Des caisses surprises, à la façon des courses de karts : de quoi accélérer, de quoi embêter

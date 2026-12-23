@@ -368,7 +368,7 @@ fn fitting(party: &Party, hud: &Hud, gala: &Gala, hour: &Hour, at: Vec3) -> Opti
     let Some(state) = party.state.as_ref().filter(|_| party.ready()) else { return Some(Tune::Day) };
     Some(match state.stage {
         Stage::Ceremony(_) => return gala.feast().then_some(Tune::Party),
-        _ if state.flash.is_some() => Tune::Flash,
+        _ if state.flash.is_some() && !world::beyond::away(at) => Tune::Flash,
         _ if hud.hunted() => Tune::Chase,
         _ if at.y < DEEP => Tune::Cave,
         _ if hour.phase > 0.68 => Tune::Evening,
