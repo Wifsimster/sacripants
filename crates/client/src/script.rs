@@ -26,6 +26,7 @@ use world::island::CAVE;
 use world::signs::HOME;
 
 use crate::eye::Eye;
+use crate::hud::Hud;
 use crate::look::Land;
 use crate::pages::Press;
 use crate::party::Party;
@@ -65,6 +66,10 @@ enum Step {
     Reel,
     /// La prochaine touche sera de cette espèce, par son nom de modèle.
     Bait(String),
+    /// Se tourne, ou tourne ce que l'on conduit.
+    Turn(f32),
+    /// Attend que le jeu propose quelque chose dont le nom contient ceci, et le fait.
+    Offer(String),
     /// Demain matin, un coffre sera enterré là.
     Bury(Vec2),
     /// Attend que la partie soit prête.
@@ -185,6 +190,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "mord" => Step::Bite,
             "ramene" => Step::Reel,
             "appate" => Step::Bait(rest.into()),
+            "choisis" => Step::Offer(rest.into()),
+            "cap" => Step::Turn(rest.parse().ok()?),
             "coffre" => match numbers(rest)[..] {
                 [x, z] => Step::Bury(vec2(x, z)),
                 _ => return None,
@@ -280,7 +287,7 @@ fn play(
         MessageWriter<RawGamepadEvent>,
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
-    (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
+    (land, party, rod, hud): (Res<Land>, Res<Party>, Res<Rod>, Res<Hud>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     buttons: Query<(&Press, &UiGlobalTransform)>,
     (lit, photos): (Res<Lit>, Query<(), With<Screenshot>>),
@@ -435,6 +442,17 @@ fn play(
                 *next = FISH.iter().position(|k| k.model.ends_with(&name)).map(|k| k as u8);
             }
             true
+        }
+        Step::Turn(yaw) => {
+            hero.walker.yaw = yaw;
+            true
+        }
+        Step::Offer(word) => {
+            let found = hud.offers.iter().flatten().find(|o| o.label.contains(&word));
+            if let Some(offer) = found {
+                party.act(offer.act.clone());
+            }
+            found.is_some() || script.spent > 30.0
         }
         Step::Flash(kind) => {
             if let Ok(mut next) = REHEARSAL.lock() {

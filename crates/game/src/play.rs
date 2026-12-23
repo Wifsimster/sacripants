@@ -523,6 +523,11 @@ impl Game {
             (p.vel, p.pace, p.stance) = (Vec3::ZERO, 0.0, Stance::from_u8(m.stance).unwrap_or_default());
             return;
         }
+        if matches!(p.info.seat, Some(Seat::Cabin(..))) {
+            // Le téléphérique sait mieux que personne où sont ses passagers : voir `live`.
+            (p.pace, p.stance) = (0.0, Stance::from_u8(m.stance).unwrap_or_default());
+            return;
+        }
         let was = p.at;
         p.at = m.at();
         // Plus vite que le canon, personne ne va.
@@ -824,6 +829,14 @@ impl Game {
                     p.at = at;
                 }
             }
+            // En cabine : on va où elle va, même le menu ouvert.
+            if let Some(Seat::Cabin(k, place)) = self.player(id).and_then(|p| p.info.seat) {
+                let cabin = self.island.lift.cabin(k, now);
+                if let Some(p) = self.player_mut(id) {
+                    (p.at, p.yaw) = cabin.place(place);
+                    p.vel = cabin.vel;
+                }
+            }
             let (water, snow, ground) = {
                 let Some(p) = self.player(id) else { continue };
                 let deep = p.at.y < DEEP;
@@ -840,7 +853,7 @@ impl Game {
             let Some(p) = self.player_mut(id) else { continue };
             let body = p.body;
             let mut done = vec![];
-            if snow && p.info.snow < 5 && !p.airborne() {
+            if snow && p.info.snow < 5 && !p.airborne() && p.info.seat.is_none() {
                 // On fait provision en marchant ; sur place, une boule à la fois.
                 if p.pace > 0.05 {
                     p.info.snow = 5;

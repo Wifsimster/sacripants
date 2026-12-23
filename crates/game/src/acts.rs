@@ -1,10 +1,11 @@
 //! Ce qu'un joueur demande, et ce que la partie en fait. Tout est revérifié ici : distance, mains libres, tour de rôle.
 
 use world::glam::{Vec2, Vec3, vec3};
+use world::lift;
 use world::signs::HOME;
 
 use crate::folk::Who;
-use crate::offers::{ARM, seats};
+use crate::offers::{ARM, BOARD, seats};
 use crate::play::{Game, Later, flat};
 use crate::quiz::Topic;
 use crate::secrets::SECRETS;
@@ -14,6 +15,8 @@ use crate::*;
 const SLACK: f32 = 1.6;
 /// Temps au bout duquel quelqu'un passe derrière et remet la statue et l'épouvantail en ordre.
 const TIDY: f32 = 150.0;
+/// Descendre d'une cabine de plus haut que ça, c'est une bêtise.
+const PLUNGE: f32 = 9.0;
 
 fn aim(dir: [f32; 3]) -> Option<Vec3> {
     let d = Vec3::from(dir);
@@ -542,6 +545,11 @@ impl Game {
         if emote == Emote::Sit && near(self, "campement", 4.5) && self.fix.fire {
             self.wink(id, secret::BONFIRE);
         }
+        // En cas de panne, il est conseillé de rester gai.
+        let aboard = |i: &PlayerInfo| matches!(i.seat, Some(Seat::Cabin(..))) && i.secrets & (1 << secret::CHORUS) == 0;
+        if matches!(emote, Emote::Cheer | Emote::Dance) && self.player(id).is_some_and(|p| aboard(&p.info)) {
+            self.read(id, secret::CHORUS);
+        }
     }
 
     fn sit(&mut self, id: PlayerId, seat: Option<Seat>) {
@@ -552,10 +560,18 @@ impl Game {
             // Le toboggan se prend par le haut, ou par l'échelle.
             let here = match want {
                 Seat::Rack(body) => self.rack_near(id, body),
+                Seat::Cabin(k, place) => {
+                    let cabin = self.island.lift.cabin(k, now);
+                    // Qui demande la voyait encore à quai, un peu plus tôt.
+                    let docked = cabin.docked() || self.island.lift.cabin(k, now - 0.4).docked();
+                    k < lift::CABINS && place < lift::PLACES && docked && self.close(id, cabin.at, BOARD)
+                }
                 _ => seats(&self.island).into_iter().any(|(s, to, reach)| s == want && self.close(id, to, reach)),
             };
             let taken = want.single() && self.players.iter().any(|p| p.info.id != id && p.info.seat == Some(want));
-            if taken || p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some() || !here {
+            // On monte en cabine avec ses bagages.
+            let full = p.info.hold.is_some() && !matches!(want, Seat::Cabin(..));
+            if taken || full || p.info.carry.is_some() || p.info.ride.is_some() || !here {
                 return;
             }
         }
@@ -568,6 +584,9 @@ impl Game {
             Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some((at, now)),
             Some(Seat::Sled) if seat.is_none() => p.sledded = now,
             Some(Seat::Rest(_)) if seat.is_none() => self.get_up(id),
+            Some(Seat::Cabin(..)) if seat.is_none() && at.y - self.island.ground(at.x, at.z) > PLUNGE => {
+                self.crime(id, Prank::Plunge, at);
+            }
             _ => {}
         }
         // Ce banc-là a quelque chose à raconter.

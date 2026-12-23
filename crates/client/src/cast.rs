@@ -13,6 +13,7 @@ use world::rapier::prelude::{ColliderHandle, Pose as Place};
 use crate::effects::Dazed;
 use crate::eye::Eye;
 use crate::labels::Bubbles;
+use crate::lift;
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Land, Paints};
@@ -66,7 +67,7 @@ impl Plugin for CastPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crowd>()
             .init_resource::<Shown>()
-            .add_systems(PostUpdate, (muster, show, wheels::roll, walls).chain().before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (muster, show, wheels::roll, lift::glide, walls).chain().before(TransformSystems::Propagate));
     }
 }
 

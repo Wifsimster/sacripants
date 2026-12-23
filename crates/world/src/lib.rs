@@ -2,6 +2,7 @@
 
 pub mod drive;
 pub mod island;
+pub mod lift;
 pub mod models;
 pub mod noise;
 pub mod phys;

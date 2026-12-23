@@ -10,6 +10,7 @@ mod gala;
 mod holidays;
 mod hud;
 mod labels;
+mod lift;
 mod look;
 mod menu;
 mod pages;
@@ -68,6 +69,7 @@ fn main() {
         stroll::StrollPlugin,
         cast::CastPlugin,
         decor::DecorPlugin,
+        lift::LiftPlugin,
         effects::EffectsPlugin,
         rod::RodPlugin,
         labels::LabelsPlugin,

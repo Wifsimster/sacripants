@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
+use crate::lift::{self, Lift};
 use crate::noise::{Dice, mix, smooth, waves};
 use crate::secrets::{BLOCKS, PHONE_SPOTS, SECRETS, STARS, STONES, id};
 
@@ -154,6 +155,7 @@ pub struct Island {
     pub wild: Vec<Wild>,
     /// La gouttière du toboggan.
     pub chute: Vec<Vec3>,
+    pub lift: Lift,
 }
 
 const BLOBS: [(f32, f32, f32); 16] = [
@@ -678,7 +680,7 @@ fn plan() -> Plan {
     p.put("igloo", -112.0, -115.5, 0.1, 1.15);
     p.spot("igloo", -112.0, -115.5, 0.1, 0.0);
     for (x, z, yaw, s) in [
-        (-107.0, -89.0, 0.6, 1.1),
+        (-104.4, -92.6, 0.6, 1.1),
         (-120.5, -113.0, 0.9, 1.0),
         (-130.0, -97.0, 1.7, 0.9),
         (-103.0, -111.5, -0.9, 1.05),
@@ -688,9 +690,21 @@ fn plan() -> Plan {
     }
     p.small("crossSign", -101.5, -89.5, 0.8, 1.0).solid = Solid::Post(0.1, 2.0);
     p.spot("luge", -119.0, -91.8, facing(vec2(-119.0, -91.8), vec2(-125.0, -82.0)), 0.0);
-    for (x, z, yaw) in [(-116.6, -91.0, 0.4), (-117.2, -89.4, 0.7)] {
+    for (x, z, yaw) in [(-117.2, -93.4, 0.4), (-115.8, -94.2, 0.7)] {
         p.small("sled", x, z, yaw, 1.0).solid = Solid::None;
     }
+
+    // --------------------------------------------------- le téléphérique
+    let [valley, top, pass] = lift::STATIONS;
+    p.flats.push(Flat { at: valley, r: 7.0, blend: 5.0, y: None });
+    p.flats.push(Flat { at: top, r: 6.2, blend: 2.4, y: Some(38.0) });
+    p.flats.push(Flat { at: pass, r: 7.5, blend: 6.0, y: Some(22.0) });
+    // Rien ne pousse sous les cabines.
+    for (a, b) in [(valley, top), (top, pass)] {
+        let steps = (a.distance(b) / 2.5) as usize;
+        p.clear.extend((0..=steps).map(|k| (a.lerp(b, k as f32 / steps as f32), 5.0)));
+    }
+    p.clear.extend(lift::STATIONS.map(|s| (s, 8.0)));
 
     // ------------------------------------------------------ les clins d'œil
     for (k, s) in SECRETS.iter().enumerate() {
@@ -911,6 +925,7 @@ impl Island {
             stairs: [Vec3::ZERO; 2],
             rests: vec![],
             wild: vec![],
+            lift: Lift::default(),
         };
         for (name, at, yaw, up) in &plan.spots {
             // Ce qui est sous terre donne sa vraie hauteur.
@@ -929,11 +944,32 @@ impl Island {
         island.chute = CHUTE.iter().map(|(y, z)| slide.local(0.0, *y, *z)).collect();
         // Juste au-dessus du nez de chaque marche.
         island.stairs = [slide.local(0.0, 0.0, -4.47), slide.local(0.0, 3.72, -0.86)];
+        island.hoist();
         island.seat();
         island.freeze();
         let wood = island.plant(&plan);
         island.paint(&wood);
         island
+    }
+
+    /// Les gares et les pylônes : leur hauteur dépend du terrain.
+    fn hoist(&mut self) {
+        self.lift = Lift::new(|p| self.ground(p.x, p.y), |p| self.path_distance(p));
+        let mut put = |model: &str, at: Vec3, yaw: f32, scale: f32, solid: Solid| {
+            self.things.push(Thing { model: model.into(), at, yaw, scale, a: 0xffffff, b: 0xffffff, solid, far: 420.0 });
+        };
+        for (k, s) in lift::STATIONS.into_iter().enumerate() {
+            let (at, yaw) = (vec3(s.x, sample(&self.height, s.x, s.y), s.y), Lift::heading(k));
+            put("liftStation", at, yaw, 1.0, Solid::Mesh);
+            if k != 1 {
+                let hub = Spot { at, yaw }.local(0.0, lift::DECK, -lift::WHEEL);
+                put("liftDrive", hub, yaw, 1.0, Solid::Hull);
+            }
+        }
+        for p in &self.lift.pylons {
+            put("liftMast", p.at, p.yaw, p.tall / lift::MAST, Solid::Mesh);
+            put("liftHead", p.at + Vec3::Y * p.tall, p.yaw, 1.0, Solid::None);
+        }
     }
 
     /// Tout ce sur quoi on peut s'asseoir ou s'allonger.
