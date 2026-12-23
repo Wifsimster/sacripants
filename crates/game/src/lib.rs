@@ -17,6 +17,7 @@ pub mod play;
 pub mod pranks;
 mod props;
 mod quiz;
+pub mod radio;
 pub mod roads;
 pub mod robot;
 mod sane;
@@ -453,6 +454,8 @@ pub enum Act {
     Sculpt,
     /// Saute à pieds joints sur un château.
     Trample,
+    /// Tourne le bouton de l'autoradio, en main ou posé là.
+    Tune(BodyId),
     Looks(String, Looks),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
@@ -621,6 +624,8 @@ pub struct Fixtures {
     /// Baies et champignons déjà mangés, par leur numéro dans `Island::wild`.
     pub eaten: Vec<u16>,
     pub castles: Vec<Castle>,
+    /// La station de l'autoradio, à partir de 1 ; 0 s'il est éteint.
+    pub radio: u8,
 }
 
 impl Default for Fixtures {
@@ -649,6 +654,7 @@ impl Default for Fixtures {
             order: 0,
             eaten: vec![],
             castles: vec![],
+            radio: 0,
         }
     }
 }

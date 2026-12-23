@@ -157,6 +157,7 @@ impl Game {
             Act::Dig => self.dig(id),
             Act::Sculpt => self.sculpt(id),
             Act::Trample => self.trample(id),
+            Act::Tune(body) => self.tune(id, body),
             _ => {}
         }
     }

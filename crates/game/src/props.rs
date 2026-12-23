@@ -249,6 +249,7 @@ impl Game {
             (Item::Ball, -40.0, 33.0),
             (Item::Gnome, s("nain").at.x, s("nain").at.z),
             (Item::HeartCube, 12.8, -90.6),
+            (Item::Boombox, 9.0, 57.5),
             (Item::Pumpkin, -32.0, -96.0),
         ] {
             let at = on(self, x, z);
@@ -365,6 +366,9 @@ impl Game {
     }
 
     fn send_home(&mut self, k: usize) {
+        if self.props[k].item == Item::Boombox {
+            self.fix.radio = 0;
+        }
         let p = &mut self.props[k];
         (p.gone, p.at, p.was, p.flying, p.last, p.idle, p.stolen, p.awake) = (None, p.home, p.home, None, None, 0.0, false, true);
         (p.brain.goal, p.brain.after) = (flat(p.home), None);
@@ -445,6 +449,11 @@ impl Game {
         if under <= 0.0 {
             return;
         }
+        if p.item == Item::Boombox && self.fix.radio > 0 && under > foot {
+            self.play_station(0);
+            self.tell(To::All, Event::Notice("L'autoradio joue maintenant pour les poissons.".into()));
+        }
+        let p = &self.props[k];
         let floats = p.item.floats();
         let b = &mut self.scene.world.bodies[p.body];
         let mut v = b.linvel();
@@ -639,6 +648,10 @@ impl Game {
                 let ridden = self.players.iter().any(|q| q.info.ride == Some(id));
                 if jolt > 5.0 && !item.squashy() && !ridden {
                     self.tell(To::All, Event::Thud { at: at.to_array(), force: (jolt / 14.0).min(1.0) });
+                }
+                // Lancé, pas seulement posé.
+                if item == Item::Boombox && jolt > 5.0 && flying.is_some() {
+                    self.jolt_radio();
                 }
                 if let Some((by, when)) = last.filter(|l| now - l.1 < 14.0) {
                     if item == Item::Pumpkin && top - at.y > 11.0 {

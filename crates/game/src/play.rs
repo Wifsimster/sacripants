@@ -776,6 +776,7 @@ impl Game {
         self.live();
         self.mind_folk();
         self.mind_props();
+        self.mind_radio();
         self.scene.world.integration_parameters.dt = STEP;
         self.scene.world.step();
         self.after_physics();

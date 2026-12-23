@@ -41,6 +41,7 @@ numbered! {
         Boulder,
         /// Reste au fond de la poche, puis au bout de l'hameçon.
         Worm,
+        Boombox,
     }
 }
 
@@ -86,6 +87,7 @@ impl Item {
             Item::Idol => "l'idole dorée",
             Item::Boulder => "le rocher",
             Item::Worm => "le ver de terre",
+            Item::Boombox => "l'autoradio",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -123,6 +125,7 @@ impl Item {
             Item::Idol => ("idol", 1.3),
             Item::Boulder => ("boulder", 1.5),
             Item::Worm => ("worm", 1.0),
+            Item::Boombox => ("boombox", 0.55),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -160,6 +163,7 @@ impl Item {
             Item::Idol => Form::Drum(0.2, 0.32),
             Item::Boulder => Form::Ball(1.5),
             Item::Worm => Form::Ball(0.08),
+            Item::Boombox => Form::Box(0.41, 0.27, 0.13),
         }
     }
     /// Du centre de la forme jusqu'en bas.
@@ -196,7 +200,7 @@ impl Item {
             Item::Boulder => 200.0,
             Item::Sheep => 9.0,
             Item::Crate | Item::Keg | Item::Cheese | Item::Treasure => 8.0,
-            Item::Pumpkin | Item::Gnome => 4.0,
+            Item::Pumpkin | Item::Gnome | Item::Boombox => 4.0,
             Item::Ball => 0.7,
             _ => 1.0,
         }
@@ -220,7 +224,7 @@ impl Item {
         matches!(self, Item::Tomato | Item::Pie | Item::Apple)
     }
     pub fn floats(self) -> bool {
-        !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder)
+        !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox)
     }
     /// Fait du bruit quand on s'en sert.
     pub fn noisy(self) -> bool {

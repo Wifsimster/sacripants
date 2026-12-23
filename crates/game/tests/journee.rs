@@ -677,6 +677,9 @@ fn angle(t: &mut Table, id: u8, from: Vec3, to: Vec3, bait: Option<Item>) -> Fis
         let Some(fish) = fish else { continue };
         // Trop beau pour être vrai : on ne ramène pas un poisson en un clin d'œil.
         t.wait(Fight::quickest(fish) + 0.1);
+        if t.info(id).line.is_none() {
+            continue; // une épreuve éclair vient d'emmener tout le monde
+        }
         t.g.act(id, Act::Land(true));
         t.hear();
         assert!(t.heard.iter().any(|e| matches!(e.1, Event::Catch { fish: f, .. } if f == fish)));
@@ -1296,4 +1299,61 @@ fn namesakes_get_a_number() {
     assert_eq!((name(&g, 1), name(&g, 3)), ("Sacripant 2".into(), "léo 2".into()));
     g.act(3, Act::Looks("Lila".into(), Looks::default()));
     assert_eq!(name(&g, 3), "Lila");
+}
+
+#[test]
+fn the_boombox_plays_flies_and_drowns() {
+    let mut t = Table::new(2);
+    let (radio, at) = t.item(Item::Boombox);
+    // Posé, il s'allume si l'on est à côté, et seulement là.
+    t.g.act(0, Act::Tune(radio));
+    assert_eq!(t.g.fix.radio, 0);
+    t.go(0, at + vec3(1.0, 0.0, 0.0));
+    t.g.act(0, Act::Tune(radio));
+    assert!(t.g.fix.radio == 1 && t.found(0, secret::BOOMBOX));
+    t.hear();
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Say { who, text } if *who == radio && text.contains("FIP"))));
+    // En main, c'est le porteur qui tourne le bouton, et personne d'autre.
+    t.grab(0, Item::Boombox);
+    t.go(1, t.at[0] + vec3(1.0, 0.0, 0.0));
+    t.g.act(1, Act::Tune(radio));
+    assert_eq!(t.g.fix.radio, 1);
+    for k in (2..=radio::STATIONS.len() as u8).chain([0, 1]) {
+        t.g.act(0, Act::Tune(radio));
+        assert_eq!(t.g.fix.radio, k);
+    }
+    // Lancé, il joue toujours, mais le choc change la station.
+    t.at[1] = t.at[0] + vec3(-20.0, 0.0, 0.0);
+    t.g.act(0, Act::Throw { dir: [0.0, 0.5, -1.0], power: 1.0 });
+    assert_eq!(t.info(0).hold, None);
+    t.wait(3.0);
+    let landed = t.g.whereabouts(radio).unwrap();
+    assert!(landed.distance(t.at[0]) > 5.0 && t.g.fix.radio > 1, "{landed} {}", t.g.fix.radio);
+    // Au milieu du lac, il se tait.
+    t.grab(0, Item::Boombox);
+    t.go(0, vec3(world::island::LAKE.x, world::island::LAKE_Y, world::island::LAKE.y));
+    t.g.act(0, Act::Drop);
+    t.wait(3.0);
+    assert_eq!(t.g.fix.radio, 0);
+}
+
+#[test]
+fn the_village_cannot_resist_a_tune() {
+    let mut t = Table::new(1);
+    let radio = t.grab(0, Item::Boombox);
+    t.go(0, vec3(0.0, 3.5, 9.0));
+    let posts: Vec<Option<Vec3>> = (0..16).map(|k| t.g.whereabouts(FOLK + k)).collect();
+    t.g.act(0, Act::Tune(radio));
+    t.wait(20.0);
+    assert!(t.did(0, Prank::BlockParty));
+    let dancing = |t: &Table| t.g.snaps().iter().flat_map(|s| s.poses.clone()).filter(|p| p.stance() == Stance::Dance).count();
+    assert!(dancing(&t) >= 3, "{}", dancing(&t));
+    // Éteint, chacun retourne à ses affaires.
+    for _ in 0..radio::STATIONS.len() {
+        t.g.act(0, Act::Tune(radio));
+    }
+    t.wait(25.0);
+    assert_eq!((t.g.fix.radio, dancing(&t)), (0, 0));
+    let back = (0..16).filter(|k| posts[*k as usize].zip(t.g.whereabouts(FOLK + k)).is_some_and(|(a, b)| a.distance(b) < 2.0)).count();
+    assert!(back >= 10, "{back}");
 }
