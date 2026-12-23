@@ -81,10 +81,13 @@ pub(crate) struct Monolith {
 fn stone(g: &Game) -> Vec3 {
     g.island.spot("secret0").at
 }
-/// Ceux qui sont de l'autre côté, dans l'ordre d'arrivée des joueurs.
+/// De l'autre côté de la pierre.
+pub(super) fn beyond(at: Vec3) -> bool {
+    beyond::in_rush(at) || beyond::in_room(at)
+}
+/// Ceux qui y sont, dans l'ordre d'arrivée des joueurs.
 fn beyond_it(g: &Game) -> Vec<PlayerId> {
-    let there = |at| beyond::in_rush(at) || beyond::in_room(at);
-    g.players.iter().filter(|p| p.info.online && there(p.at)).map(|p| p.info.id).collect()
+    g.players.iter().filter(|p| p.info.online && beyond(p.at)).map(|p| p.info.id).collect()
 }
 /// La porte est-elle assez ouverte pour passer ? Le dernier mot de la chanson la fait céder.
 pub fn ajar(step: u8, age: f32) -> f32 {
@@ -395,7 +398,7 @@ mod tests {
         wait(&mut g, 0.5);
         assert!(step(&g).is_none() && at(&g, 1).distance(stone(&g)) < 9.0, "{}", at(&g, 1));
 
-        // Il se lasse avant nous, puis il ferme.
+        // Il se lasse avant nous, puis il ferme. Aucun défi ne vient nous chercher avant.
         let mut g = day(1);
         inside(&mut g);
         wait(&mut g, PATIENCE + 1.0);
@@ -428,24 +431,29 @@ mod tests {
         g.act(0, TOUCH);
         assert_eq!(step(&g), None);
 
-        // Depuis la chambre : le gardien retire sa question, et ne poursuit personne jusqu'au col.
-        let mut g = day(1);
-        inside(&mut g);
-        put(&mut g, 0, beyond::ROOM + DOOR - Vec3::Z * 1.0);
-        g.act(0, use_(1));
-        assert!(g.player(0).unwrap().question.is_some());
-        g.begin_flash(FlashKind::Snow);
-        wait(&mut g, 0.2);
-        let p = g.player(0).unwrap();
-        assert!(step(&g).is_none() && p.question.is_none() && p.info.fx.is_none());
-        assert!(p.at.y > world::island::DEEP && p.at.distance(g.island.spot("col").at) < 40.0);
+        // Depuis la chambre : le défi commence sans nous, et le gardien attend toujours sa réponse.
+        for kind in [FlashKind::Snow, FlashKind::Lights, FlashKind::Quiz] {
+            let mut g = day(2);
+            inside(&mut g);
+            put(&mut g, 0, beyond::ROOM + DOOR - Vec3::Z * 1.0);
+            g.act(0, use_(1));
+            g.begin_flash(kind);
+            wait(&mut g, 6.0);
+            let asked = g.player(0).unwrap().question.as_ref().map(|q| q.topic);
+            assert!(step(&g) == Some(ROOM) && beyond(at(&g, 0)) && matches!(asked, Some(Topic::Keeper(_))));
+            assert!(g.flash.is_some() && !beyond(at(&g, 1)));
+        }
+    }
 
-        // Mais la question du défi, elle, survit au retour de la chambre.
+    #[test]
+    fn a_challenge_waits_for_the_dawn_to_end() {
         let mut g = day(1);
-        inside(&mut g);
-        g.begin_flash(FlashKind::Quiz);
-        release(&mut g, 0);
-        assert!(g.player(0).unwrap().question.is_some());
+        g.next_flash = 0.0;
+        g.act(0, TOUCH);
+        wait(&mut g, SHOW + GATE - 1.0);
+        assert!(step(&g) == Some(OPEN) && g.flash.is_none() && g.herald.is_none());
+        wait(&mut g, 2.0);
+        assert!(step(&g).is_none() && g.herald.is_some());
     }
 
     #[test]

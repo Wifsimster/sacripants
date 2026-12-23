@@ -76,6 +76,15 @@ impl Egg {
         }
     }
 
+    /// À ce moment-là, elle se joue-t-elle loin de l'île ? Un défi éclair commence alors sans ceux qui y sont. Partout
+    /// ailleurs, il attend qu'elle finisse, et s'il était déjà annoncé il la coupe.
+    fn afar(self, step: u8) -> bool {
+        match self {
+            Egg::Shark => false,
+            Egg::Monolith => step >= monolith::TRIP,
+        }
+    }
+
     /// Son nom dans les vérifications.
     pub fn name(self) -> &'static str {
         match self {
@@ -121,8 +130,22 @@ impl Game {
     /// Un défi emmène tout le monde ailleurs : on coupe, et personne ne reste sonné pour une scène qui n'est plus.
     pub(crate) fn cut_eggs(&mut self) {
         for s in std::mem::take(&mut self.fix.scenes) {
-            self.wake(s.who);
+            if s.egg.afar(s.step) {
+                self.fix.scenes.push(s);
+            } else {
+                self.wake(s.who);
+            }
         }
+    }
+
+    /// Une scène se joue sur l'île : pas de nouveau défi avant qu'elle ne finisse.
+    pub(crate) fn on_stage(&self) -> bool {
+        self.fix.scenes.iter().any(|s| !s.egg.afar(s.step))
+    }
+
+    /// Ceux qui sont sur l'île, et non partis au loin avec une scène.
+    pub(crate) fn around(&self) -> Vec<PlayerId> {
+        self.players.iter().filter(|p| p.info.online && !monolith::beyond(p.at)).map(|p| p.info.id).collect()
     }
 
     /// Une scène garde cette personne pour elle.

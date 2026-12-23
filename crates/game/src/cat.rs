@@ -1299,7 +1299,9 @@ mod tests {
             put(&mut g, k, vec3(x, y + 0.4, z));
             stay(&mut g, away, 75.0);
             let f = feet(&g, k);
-            assert!(g.island.water(f.x, f.z).is_none_or(|w| f.y > w - 0.05), "toujours à l'eau, en {f}, lâché en {x} {z}");
+            // Six centimètres, c'est du sable mouillé : il s'y promène sans se croire à l'eau.
+            let ashore = g.island.water(f.x, f.z).is_none_or(|w| f.y > w - 0.07);
+            assert!(ashore && mind(&g, k).plan != Plan::Swim, "toujours à l'eau, en {f}, lâché en {x} {z}");
         }
     }
 
