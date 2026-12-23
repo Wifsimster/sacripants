@@ -151,13 +151,10 @@ pub struct View<'a> {
     pub bodies: &'a dyn Fn(BodyId) -> Option<Vec3>,
 }
 
-/// Ce que fait le bouton de l'autoradio.
-fn knob(station: u8) -> &'static str {
-    match station as usize {
-        0 => "Allumer l'autoradio",
-        k if k < radio::STATIONS.len() => "Changer de station",
-        _ => "Éteindre l'autoradio",
-    }
+/// Le bouton de l'autoradio : chez les joueurs, il ouvre le choix ; sinon, il passe au programme d'après, puis s'éteint.
+fn knob(radio: BodyId, on: u8) -> (String, Act) {
+    let text = if on == 0 { "Mettre de la musique" } else { "Changer de musique" };
+    (text.into(), Act::Tune(radio, (on + 1) % (radio::LAST + 1)))
 }
 
 /// Tout ce que l'on peut faire, le plus évident d'abord.
@@ -379,7 +376,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
             add(more, d, "Monter sur le mouton".into(), Act::Ride(p.id), at);
         }
         if p.item == Item::Boombox {
-            add(more, d, knob(fix.radio).into(), Act::Tune(p.id), at);
+            let (text, act) = knob(p.id, fix.radio);
+            add(more, d, text, act, at);
         }
     }
 
@@ -396,7 +394,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
         } else if item.as_hat().is_some() {
             add(more, 9.0, "Mettre sur sa tête".into(), Act::Wear, v.at);
         } else if let (Item::Boombox, Some(radio)) = (item, me.hold) {
-            add(more, 9.0, knob(fix.radio).into(), Act::Tune(radio), v.at);
+            let (text, act) = knob(radio, fix.radio);
+            add(more, 9.0, text, act, v.at);
         }
     } else if me.hat.is_some_and(|h| h.as_item().is_some()) {
         add(more, 9.5, "Enlever son chapeau".into(), Act::Wear, v.at);

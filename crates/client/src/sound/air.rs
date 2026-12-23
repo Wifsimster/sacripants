@@ -10,6 +10,7 @@ use world::Island;
 use world::island::DEEP;
 use world::noise::{Dice, smooth};
 
+use super::radio::Boombox;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::eye::Eye;
@@ -300,7 +301,7 @@ fn conduct(
     mut commands: Commands,
     time: Res<Time>,
     (party, hud, gala, hour, eye): (Res<Party>, Res<Hud>, Res<Gala>, Res<Hour>, Res<Eye>),
-    (bank, set, menu): (Res<Bank>, Res<Settings>, Res<Menu>),
+    (bank, set, menu, boombox): (Res<Bank>, Res<Settings>, Res<Menu>, Res<Boombox>),
     mut all: Query<(Entity, &mut Song, Option<&mut AudioSink>)>,
     mut stand: Local<Stand>,
 ) {
@@ -316,7 +317,8 @@ fn conduct(
         let calm = stand.tune.is_some() && strolling;
         (stand.tune, stand.playing, stand.rest) = (want, false, now + if calm { 2.5 } else { 0.0 });
     }
-    let master = gain(set.music) * 0.8;
+    // Près de l'autoradio, l'orchestre se tait.
+    let master = gain(set.music) * 0.8 * (1.0 - boombox.over);
     let mut playing = false;
     for (e, mut song, sink) in &mut all {
         let on = Some(song.tune) == want;

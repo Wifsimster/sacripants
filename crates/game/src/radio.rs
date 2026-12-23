@@ -15,7 +15,7 @@ const fn s(name: &'static str, url: &'static str) -> Station {
     Station { name, url }
 }
 
-/// De la musique et rien d'autre. `Fixtures::radio` compte à partir de 1 : 0, c'est éteint.
+/// De la musique et rien d'autre. `Fixtures::radio` compte à partir de 1, les cassettes après les stations ; 0, c'est éteint.
 pub const STATIONS: [Station; 6] = [
     s("FIP", "https://icecast.radiofrance.fr/fip-midfi.mp3"),
     s("FIP Pop", "https://icecast.radiofrance.fr/fippop-midfi.mp3"),
@@ -24,6 +24,25 @@ pub const STATIONS: [Station; 6] = [
     s("FIP Électro", "https://icecast.radiofrance.fr/fipelectro-midfi.mp3"),
     s("FIP Hip-Hop", "https://icecast.radiofrance.fr/fiphiphop-midfi.mp3"),
 ];
+
+/// Les cassettes de la boîte à gants. L'orchestre du client sait les jouer, dans cet ordre.
+pub const CASSETTES: [&str; 6] = [
+    "Nuits de néon",
+    "Huit bits de bonheur",
+    "Le slow de la boum",
+    "Le matin des sacripants",
+    "La valse des lampions",
+    "La fête au village",
+];
+
+/// Le dernier programme du bouton.
+pub const LAST: u8 = (STATIONS.len() + CASSETTES.len()) as u8;
+
+/// Ce qui est écrit sur le cadran, ou sur la cassette.
+pub fn program(k: u8) -> Option<&'static str> {
+    let k = (k as usize).checked_sub(1)?;
+    STATIONS.get(k).map(|s| s.name).or_else(|| CASSETTES.get(k - STATIONS.len()).copied())
+}
 
 /// Là où l'on danse, autour de l'autoradio.
 pub(crate) const FLOOR: f32 = 9.0;
@@ -40,38 +59,42 @@ impl Game {
         self.boombox().filter(|_| self.fix.radio > 0).map(|p| p.at)
     }
 
-    /// Tourne le bouton : allumé, la station d'après, puis éteint.
-    pub(crate) fn tune(&mut self, id: PlayerId, body: BodyId) {
-        let Some(p) = self.prop(body).filter(|p| p.item == Item::Boombox) else { return };
+    /// Choisit un programme, ou éteint.
+    pub(crate) fn tune(&mut self, id: PlayerId, body: BodyId, k: u8) {
+        let Some(p) = self.prop(body).filter(|p| p.item == Item::Boombox && k <= LAST) else { return };
         let (at, holder) = (p.at, p.holder);
         let mine = holder == Some(id) || holder.is_none() && self.close(id, at, ARM);
-        if !mine {
+        if !mine || k == self.fix.radio {
             return;
         }
         if let Some(p) = self.prop_mut(body) {
             p.last = Some((id, p.last.map_or(0.0, |l| l.1)));
         }
         let on = self.fix.radio == 0;
-        self.play_station((self.fix.radio + 1) % (STATIONS.len() as u8 + 1));
+        self.play(k);
         self.wink(id, secret::BOOMBOX);
         if on {
             self.racket(id, at);
         }
     }
 
-    /// Un choc fait sauter la station.
+    /// Un choc fait sauter le programme.
     pub(crate) fn jolt_radio(&mut self) {
         if self.fix.radio > 0 {
-            self.play_station(self.fix.radio % STATIONS.len() as u8 + 1);
+            self.play(self.fix.radio % LAST + 1);
         }
     }
 
-    pub(crate) fn play_station(&mut self, k: u8) {
+    pub(crate) fn play(&mut self, k: u8) {
         self.fix.radio = k;
         let Some(p) = self.boombox() else { return };
         // Porté, il n'a pas de place à lui : c'est au-dessus du porteur que cela se lit.
         let who = p.holder.map_or(p.id, |h| h as BodyId);
-        let text = STATIONS.get((k as usize).wrapping_sub(1)).map_or("Clic.".into(), |s| format!("♪ {} ♪", s.name));
+        let text = match program(k) {
+            None => "Clic.".into(),
+            Some(name) if k as usize <= STATIONS.len() => format!("Vous écoutez {name}, en direct."),
+            Some(name) => format!("« {name} », face A."),
+        };
         self.say(who, text);
     }
 

@@ -43,6 +43,7 @@ pub struct Radio {
 }
 
 /// Le robinet : ce qui en sort, dans l'ordre. Du silence quand la réserve est vide.
+#[derive(Clone)]
 pub struct Tap {
     tank: Arc<Tank>,
     /// Pris d'un coup dans la réserve, pour ne pas la verrouiller à chaque échantillon.
@@ -165,7 +166,8 @@ impl Read for Stream {
 
 fn receive(url: &str, https: bool, tank: &Arc<Tank>) -> Result<()> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let answer = rt.block_on(async { anyhow::Ok(crate::update::client("game-radio", https)?.get(url).send().await?.error_for_status()?) })?;
+    let answer =
+        rt.block_on(async { anyhow::Ok(crate::update::client("game-radio", https)?.get(url).send().await?.error_for_status()?) })?;
     let stream = Stream { rt, answer: Mutex::new(answer), rest: Bytes::new(), tank: tank.clone() };
     decode(MediaSourceStream::new(Box::new(ReadOnlySource::new(stream)), Default::default()), tank)
 }

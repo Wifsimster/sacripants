@@ -412,8 +412,8 @@ fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query
 /// Touches de l'interface, et ce qu'on peut faire là où l'on est.
 pub fn decide(
     keys: Res<ButtonInput<KeyCode>>,
-    (party, menu, land, hero): (Res<Party>, Res<Menu>, Res<Land>, Res<Hero>),
-    (mut hud, mut focus): (ResMut<Hud>, ResMut<Focus>),
+    (party, land, hero): (Res<Party>, Res<Land>, Res<Hero>),
+    (mut menu, mut hud, mut focus): (ResMut<Menu>, ResMut<Hud>, ResMut<Focus>),
 ) {
     let hud = &mut *hud;
     let on = shown(&menu, &party);
@@ -492,7 +492,10 @@ pub fn decide(
             } else if hit(KeyCode::KeyF)
                 && let Some(o) = &hud.offers[1]
             {
-                party.act(o.act.clone());
+                match &o.act {
+                    Act::Tune(radio, _) => menu.tune(*radio),
+                    act => party.act(act.clone()),
+                }
             }
         }
         // On ne compose rien à distance, ni une fois l'anneau en marche.

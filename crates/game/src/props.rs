@@ -450,7 +450,7 @@ impl Game {
             return;
         }
         if p.item == Item::Boombox && self.fix.radio > 0 && under > foot {
-            self.play_station(0);
+            self.play(0);
             self.tell(To::All, Event::Notice("L'autoradio joue maintenant pour les poissons.".into()));
         }
         let p = &self.props[k];

@@ -52,6 +52,8 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
 - **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.
 - **Ne rien faire** : s'asseoir sur un banc, s'allonger sur une serviette, bronzer (pas trop), bâtir des châteaux de sable.
+- **Mettre l'ambiance** : l'autoradio du port capte de vraies radios en direct, et lit six cassettes. Il se porte, se lance, et
+  fait danser le village.
 - **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
 - **La pêche** : 38 prises, du rivage à la grotte et sous la glace, avec appâts, bancs, records et légendes.
   La ligne attrape aussi les chapeaux, et les copains.
@@ -65,7 +67,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/world` | l'île : relief, décor, collisions, déplacement |
 | `crates/game` | la partie, côté hôte, sans fenêtre : règles, villageois, bêtises, score |
 | `crates/riddles` | énigmes fabriquées et banque de questions |
-| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), et la mise à jour |
+| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, et les radios |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
 | `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 

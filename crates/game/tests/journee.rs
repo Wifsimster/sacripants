@@ -1306,22 +1306,24 @@ fn the_boombox_plays_flies_and_drowns() {
     let mut t = Table::new(2);
     let (radio, at) = t.item(Item::Boombox);
     // Posé, il s'allume si l'on est à côté, et seulement là.
-    t.g.act(0, Act::Tune(radio));
+    t.g.act(0, Act::Tune(radio, 1));
     assert_eq!(t.g.fix.radio, 0);
     t.go(0, at + vec3(1.0, 0.0, 0.0));
-    t.g.act(0, Act::Tune(radio));
+    t.g.act(0, Act::Tune(radio, 1));
     assert!(t.g.fix.radio == 1 && t.found(0, secret::BOOMBOX));
     t.hear();
     assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Say { who, text } if *who == radio && text.contains("FIP"))));
     // En main, c'est le porteur qui tourne le bouton, et personne d'autre.
     t.grab(0, Item::Boombox);
     t.go(1, t.at[0] + vec3(1.0, 0.0, 0.0));
-    t.g.act(1, Act::Tune(radio));
+    t.g.act(1, Act::Tune(radio, 2));
     assert_eq!(t.g.fix.radio, 1);
-    for k in (2..=radio::STATIONS.len() as u8).chain([0, 1]) {
-        t.g.act(0, Act::Tune(radio));
-        assert_eq!(t.g.fix.radio, k);
+    for k in (0..=radio::LAST).chain([1]) {
+        t.g.act(0, Act::Tune(radio, k));
+        assert_eq!((t.g.fix.radio, program(k).is_some()), (k, k > 0));
     }
+    t.g.act(0, Act::Tune(radio, radio::LAST + 1));
+    assert_eq!(t.g.fix.radio, 1, "ce programme n'existe pas");
     // Lancé, il joue toujours, mais le choc change la station.
     t.at[1] = t.at[0] + vec3(-20.0, 0.0, 0.0);
     t.g.act(0, Act::Throw { dir: [0.0, 0.5, -1.0], power: 1.0 });
@@ -1343,15 +1345,13 @@ fn the_village_cannot_resist_a_tune() {
     let radio = t.grab(0, Item::Boombox);
     t.go(0, vec3(0.0, 3.5, 9.0));
     let posts: Vec<Option<Vec3>> = (0..16).map(|k| t.g.whereabouts(FOLK + k)).collect();
-    t.g.act(0, Act::Tune(radio));
+    t.g.act(0, Act::Tune(radio, radio::LAST));
     t.wait(20.0);
     assert!(t.did(0, Prank::BlockParty));
     let dancing = |t: &Table| t.g.snaps().iter().flat_map(|s| s.poses.clone()).filter(|p| p.stance() == Stance::Dance).count();
     assert!(dancing(&t) >= 3, "{}", dancing(&t));
     // Éteint, chacun retourne à ses affaires.
-    for _ in 0..radio::STATIONS.len() {
-        t.g.act(0, Act::Tune(radio));
-    }
+    t.g.act(0, Act::Tune(radio, 0));
     t.wait(25.0);
     assert_eq!((t.g.fix.radio, dancing(&t)), (0, 0));
     let back = (0..16).filter(|k| posts[*k as usize].zip(t.g.whereabouts(FOLK + k)).is_some_and(|(a, b)| a.distance(b) < 2.0)).count();

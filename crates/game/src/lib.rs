@@ -34,13 +34,13 @@ pub use holidays::{Castle, Find, Heat, STASH, sandy};
 pub use item::{Item, Make};
 pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
-pub use radio::{STATIONS, Station};
 pub use pranks::{PRANKS, Prank};
+pub use radio::{CASSETTES, STATIONS, Station, program};
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -455,8 +455,8 @@ pub enum Act {
     Sculpt,
     /// Saute à pieds joints sur un château.
     Trample,
-    /// Tourne le bouton de l'autoradio, en main ou posé là.
-    Tune(BodyId),
+    /// Règle l'autoradio, en main ou posé là, sur ce programme.
+    Tune(BodyId, u8),
     Looks(String, Looks),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
@@ -625,7 +625,7 @@ pub struct Fixtures {
     /// Baies et champignons déjà mangés, par leur numéro dans `Island::wild`.
     pub eaten: Vec<u16>,
     pub castles: Vec<Castle>,
-    /// La station de l'autoradio, à partir de 1 ; 0 s'il est éteint.
+    /// Le programme de l'autoradio, à partir de 1 ; 0 s'il est éteint.
     pub radio: u8,
 }
 
