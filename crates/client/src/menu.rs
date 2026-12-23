@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
+use game::MAX_NAME;
 use world::Walker;
 use world::noise::Dice;
 use world::secrets::{Kind, SECRETS};
@@ -16,8 +17,8 @@ use crate::look::library::Library;
 use crate::look::specks::Specks;
 use crate::look::{Hour, Land, Paints};
 use crate::party::Party;
-use crate::rig::{CLOTH, Figure, HAIR, HAIRS, Looks, SKIN, Stance, TORSOS, Wears};
-use crate::settings::{MAX_NAME, Settings};
+use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, TORSOS, Wears, anyone};
+use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
 use crate::ui::{Face, Fonts, GOLD, Motion, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, plural, row};
@@ -172,18 +173,7 @@ fn press(
         Act::Cloth(k) => set.looks.cloth = k,
         Act::Hair(d) => set.looks.hair = step(before.hair, d, HAIRS),
         Act::Torso(d) => set.looks.torso = step(before.torso, d, TORSOS),
-        Act::Random => {
-            let mut dice = Dice::new(time.elapsed().as_nanos() as u32);
-            let mut one = |n: usize| (dice.next() * n as f32) as u8 % n as u8;
-            set.looks = Looks {
-                skin: one(SKIN.len()),
-                hair: one(HAIRS as usize),
-                hair_color: one(HAIR.len()),
-                cloth: one(CLOTH.len()),
-                torso: one(TORSOS as usize),
-                ..before
-            };
-        }
+        Act::Random => set.looks = anyone(&mut Dice::new(time.elapsed().as_nanos() as u32)),
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
         Act::Image(d) => set.image = set.image.saturating_add_signed(d).min(2),

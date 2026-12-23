@@ -11,7 +11,7 @@ pour remplir leur carnet de bêtises. À la nuit tombée : remise de prix.
 - [x] Attraper les autres joueurs et les lancer
 - [x] Donner un coup de poing
 - [x] Anneau activable : iris, pupitre, signes à trouver sur l'île, grotte cachée derrière
-- [ ] semantic-release sur le dépôt privé `Wifsimster/sacripants` : la première version suit la fusion de la PR 4
+- [x] semantic-release sur le dépôt privé `Wifsimster/sacripants` : v1.0.0 publiée le 23 décembre 2026, téléchargée et jouée à deux
 - [x] Quatre images pour donner envie, et la jaquette (`presentation`, `tools/affiche`)
 - [x] Menu
 - [x] La pêche, à fond
@@ -51,3 +51,11 @@ avant d'avoir écrit ses photos. Et le stockage d'artefacts du compte, partagé 
 Le jeu attend maintenant ses photos, et le `.zip` passe d'une machine à l'autre par le cache du dépôt.
 Deuxième échec, après la PR 3 : la photo du menu était noire, prise avant la fin de la compilation des shaders. Le mode de
 vérification attend désormais qu'il n'en reste plus.
+
+## Après la première version
+
+Trouvé en jouant avec le `.zip` publié, sans rien régler, comme quelqu'un qui le découvre :
+
+- [x] Tous les nouveaux venus étaient jumeaux : une tête au hasard au premier lancement
+- [x] Tous s'appelaient « Sacripant » : les homonymes reçoivent un numéro
+- [x] Les noms et les bulles s'écrivaient par-dessus la fiche du salon

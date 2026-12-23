@@ -309,13 +309,26 @@ impl Game {
 
     // ------------------------------------------------------------- joueurs
 
+    /// Le nom sous lequel les autres le verront : un homonyme reçoit un numéro.
+    pub(crate) fn naming(&self, id: PlayerId, name: &str) -> String {
+        let plain = tidy(name);
+        let taken = |n: &str| self.players.iter().any(|p| p.info.id != id && p.info.name.to_lowercase() == n.to_lowercase());
+        if !taken(&plain) {
+            return plain;
+        }
+        let short: String = plain.chars().take(MAX_NAME - 2).collect();
+        (2..).map(|k| format!("{} {k}", short.trim_end())).find(|n| !taken(n)).expect("huit joueurs au plus")
+    }
+
     /// Entre dans la partie, ou y revient avec le même jeton.
     pub fn join(&mut self, name: &str, looks: Looks, token: [u8; 16]) -> Result<PlayerId, Refusal> {
-        if let Some(p) = self.players.iter_mut().find(|p| p.token == token) {
+        if let Some(id) = self.players.iter().find(|p| p.token == token).map(|p| p.info.id) {
+            let name = self.naming(id, name);
+            let p = self.player_mut(id).expect("trouvé à l'instant");
             p.info.online = true;
-            p.info.name = tidy(name);
+            p.info.name = name;
             p.info.looks = looks;
-            let (id, at, yaw) = (p.info.id, p.at, p.yaw);
+            let (at, yaw) = (p.at, p.yaw);
             // Un jeu relancé ne sait plus rien du combat en cours.
             self.stow(id);
             self.tell(To::All, Event::Joined(id));
@@ -335,10 +348,11 @@ impl Game {
             RigidBodyBuilder::kinematic_position_based().translation(at + Vec3::Y * TALL / 2.0),
             ColliderBuilder::capsule_y(TALL / 2.0 - 0.3, 0.3).friction(0.2).collision_groups(body_groups(Group::GROUP_2, Group::GROUP_3)),
         );
+        let name = self.naming(id, name);
         self.players.push(Player {
             info: PlayerInfo {
                 id,
-                name: tidy(name),
+                name,
                 looks,
                 online: true,
                 score: 0,

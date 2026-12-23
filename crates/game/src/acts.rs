@@ -30,8 +30,9 @@ impl Game {
         // Ce que l'on peut faire même porté, sonné ou changé en bonhomme de neige.
         match act {
             Act::Looks(name, looks) => {
+                let name = self.naming(id, &name);
                 if let Some(p) = self.player_mut(id) {
-                    (p.info.name, p.info.looks) = (tidy(&name), looks);
+                    (p.info.name, p.info.looks) = (name, looks);
                 }
                 return;
             }

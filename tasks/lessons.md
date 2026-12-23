@@ -22,3 +22,5 @@
   Et chercher **toutes** les durées du même essai d'un coup : « 4 s suffisent pour voir le menu » était la suivante.
 - **Simuler la machine de GitHub avant d'y envoyer 45 minutes de compilation** :
   `WGPU_BACKEND=dx12 WGPU_FORCE_FALLBACK_ADAPTER=1` puis `tools/publication/essai.ps1`.
+- **Essayer une version publiée avec un dossier de réglages vide.** Mes essais avaient tous un nom et une tenue : ils
+  cachaient ce que voit un nouveau joueur.
