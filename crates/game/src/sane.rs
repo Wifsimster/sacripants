@@ -47,9 +47,11 @@ impl State {
         stage
             && flash
             && self.players.len() <= MAX_PLAYERS
-            && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name))
+            && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name) && p.line.is_none_or(|l| point(&l.at)))
             && self.folk.len() <= Who::ALL.len()
             && self.props.len() < 500
+            && self.props.iter().filter_map(|p| p.fish).chain(self.best_fish.map(|b| b.1)).all(Fish::sane)
+            && (self.fixtures.order as usize) < FISH.len()
             && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
             && self.race.is_none_or(|r| r.1.is_finite())
     }
@@ -70,7 +72,9 @@ impl Event {
             | Event::Sneeze { at }
             | Event::Rocket { at, .. }
             | Event::Pet { at }
-            | Event::Dig { at } => point(at),
+            | Event::Dig { at }
+            | Event::Plop { at }
+            | Event::Slap { at, .. } => point(at),
             Event::Thud { at, force } | Event::Splash { at, force } => point(at) && within(*force, 4.0),
             Event::Shout { at, text } => point(at) && short(text),
             Event::Shot { from, vel, .. } => point(from) && point(vel),
@@ -80,6 +84,7 @@ impl Event {
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
             Event::Read { title, text } => short(title) && short(text),
             Event::Told { answer, why, .. } => short(answer) && short(why),
+            Event::Catch { fish, .. } | Event::Hooked { fish, .. } => fish.sane(),
             Event::Secret { k, .. } => (*k as usize) < secrets::SECRETS.len(),
             Event::FlashOver { ranking, text } => ranking.len() <= MAX_PLAYERS && short(text),
             Event::Ask(a) => {
@@ -105,10 +110,16 @@ mod tests {
         assert!(!event(Event::Teleport { player: 0, at: [0.0, f32::INFINITY, 0.0], yaw: 0.0 }));
         assert!(!event(Event::Notice("a".repeat(5000))));
         assert!(!event(Event::Secret { player: 0, k: 250, points: 0 }));
+        for (k, cm) in [(250, 20), (3, 65535)] {
+            assert!(!event(Event::Hooked { fish: Fish { k, cm }, seed: 0 }));
+        }
         assert!(!Snap { phase: f32::NAN, ..Snap::default() }.sane());
         assert!(!ServerMsg::Welcome { you: 200, code: "ABC234".into() }.sane());
         let mut state = Game::new(std::sync::Arc::new(world::Island::new()), 1).state();
         assert!(state.sane());
+        let mut rigged = state.clone();
+        rigged.best_fish = Some((0, Fish { k: 3, cm: 65535 }));
+        assert!(!rigged.sane());
         state.fixtures.address[0] = 200;
         assert!(!state.sane());
     }

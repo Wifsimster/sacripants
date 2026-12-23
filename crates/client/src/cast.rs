@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
-use game::{BodyId, Fx, Hat, Item, PlayerId, PlayerInfo, Seat, Stage, State};
+use game::{BodyId, Fish, Fx, Hat, Item, Make, PlayerId, PlayerInfo, PropInfo, Pull, Seat, Stage, State};
 use world::Island;
 use world::phys::RUN;
 use world::rapier::prelude::{ColliderHandle, Pose as Place};
@@ -25,7 +25,14 @@ use crate::stroll::{Hero, Solid, Toys, swing_angle};
 pub struct Body {
     pub id: BodyId,
     /// Ce qu'est cet objet, et ce qu'il a sur la tête : quand cela change, on le refait.
-    form: Option<(Item, Option<Hat>)>,
+    form: Option<Form>,
+}
+
+/// L'objet, son chapeau, et son espèce s'il vient de l'eau.
+type Form = (Item, Option<Hat>, Option<Fish>);
+
+fn form(p: &PropInfo) -> Form {
+    (p.item, p.hat, p.fish)
 }
 
 /// Ce qui accompagne un joueur : sa luge, ou le bonhomme de neige qu'il est devenu.
@@ -86,7 +93,7 @@ fn muster(
     crowd.turn = party.turn;
     let held: HashSet<BodyId> = state.players.iter().filter_map(|p| p.hold).collect();
     crowd.all.retain(|id, e| {
-        let same = state.prop(*id).is_none_or(|p| bodies.get(*e).is_ok_and(|b| b.form == Some((p.item, p.hat))));
+        let same = state.prop(*id).is_none_or(|p| bodies.get(*e).is_ok_and(|b| b.form == Some(form(p))));
         if !same {
             commands.entity(*e).despawn();
         }
@@ -94,13 +101,13 @@ fn muster(
     });
     let mut here: HashSet<BodyId> = HashSet::new();
     let hidden = (Transform::from_xyz(0.0, -500.0, 0.0), Visibility::Hidden);
-    let mut enter = |id: BodyId, form: Option<(Item, Option<Hat>)>, commands: &mut Commands| {
+    let mut enter = |id: BodyId, form: Option<Form>, commands: &mut Commands| {
         here.insert(id);
         crowd.all.entry(id).or_insert_with(|| {
             let mut e = commands.spawn((Body { id, form }, hidden));
             match form {
-                Some((item, hat)) => {
-                    let (model, scale) = item.look();
+                Some((item, hat, fish)) => {
+                    let (model, scale, _) = Make { item, fish }.look();
                     e.insert((piece(&library, &paints, model, tint(item), WHITE), hidden.0.with_scale(Vec3::splat(scale)), see(190.0)));
                     if let Some(hat) = hat {
                         e.with_children(|c| {
@@ -122,7 +129,7 @@ fn muster(
         enter(f.who.body(), None, &mut commands);
     }
     for p in state.props.iter().filter(|p| !held.contains(&p.id)) {
-        enter(p.id, Some((p.item, p.hat)), &mut commands);
+        enter(p.id, Some(form(p)), &mut commands);
     }
     crowd.all.retain(|id, e| {
         let stays = here.contains(id);
@@ -191,9 +198,12 @@ fn crest(item: Item, hat: Hat, scale: f32) -> Transform {
 /// Chapeau, objet, taille : ce que tout le monde voit d'un joueur.
 fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Vec3, toys: &Toys, dt: f32) {
     f.hat = p.hat.map(Hat::model);
-    let held = p.hold.and_then(|h| state.prop(h)).map(|p| p.item.look().0);
+    let held = p.hold.and_then(|h| state.prop(h)).map(|p| p.make().look());
     let best = matches!(&state.stage, Stage::Ceremony(c) if c.ranking.first().is_some_and(|r| r.0 == p.id));
-    f.hold = held.or((f.stance == Stance::Fish).then_some("tool:rod")).or(best.then_some("trophy"));
+    let bent = p.line.is_some_and(|l| matches!(l.pull, Pull::Bite | Pull::Fight));
+    let rod = p.rod.then_some(if bent { "rodBent" } else { "rod" });
+    f.hold = held.map(|h| h.0).or(rod).or(best.then_some("trophy"));
+    f.hold_size = held.map_or(1.0, |h| h.1);
     f.cape = p.fx == Some(Fx::Fast);
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
     let size = if p.fx == Some(Fx::Giant) { 3.2 } else { 1.25 };
@@ -245,7 +255,7 @@ fn show(
                 f.size = if sheet.looks.child { 1.25 } else { 1.7 };
                 let info = state.folk.iter().find(|f| f.who == k);
                 f.hat = info.and_then(|i| i.hat).map(Hat::model);
-                f.hold = (p.stance == Stance::Fish).then_some("tool:rod");
+                f.hold = (p.stance == Stance::Fish).then_some("rod");
                 f.sad = info.is_some_and(|i| i.angry);
                 f.scarf = sheet.looks.child && island.snow_at(p.at.x, p.at.z) > 0.35;
                 f.big_head = if toys.big_heads { 1.7 } else { 1.0 };
@@ -267,7 +277,7 @@ fn show(
                 to.y += k.sin().abs() * (0.09 * p.pace).min(0.14);
                 turn *= Quat::from_rotation_z(k.sin() * 0.09 * p.pace.min(1.2));
             }
-            at.translation = to - turn * Vec3::Y * item.sink();
+            at.translation = to - turn * Vec3::Y * prop.make().look().2;
             at.rotation = turn;
             at.scale = Vec3::splat(scale);
         }

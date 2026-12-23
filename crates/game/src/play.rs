@@ -11,6 +11,7 @@ use world::phys::TALL;
 use world::rapier::prelude::*;
 use world::{Island, Scene, Walker};
 
+use crate::angling::{Cast, shoal_spots};
 use crate::flash::Flash;
 use crate::folk::Folk;
 use crate::offers::Places;
@@ -48,6 +49,9 @@ pub struct Tally {
     pub riddles: u32,
     pub hats: u32,
     pub hidden: f32,
+    pub fish: u32,
+    /// La plus grosse prise, en centimètres.
+    pub biggest: f32,
 }
 
 pub struct Player {
@@ -89,8 +93,9 @@ pub struct Player {
     pub(crate) sledded: f32,
     /// A déjà vidé le coffre de la grotte.
     pub(crate) hoard: bool,
-    /// La touche, puis l'instant où le poisson s'en va.
-    pub(crate) fishing: Option<(f32, f32)>,
+    /// La ligne à l'eau, et combien de carpes sans talent ont déjà mordu.
+    pub(crate) cast: Option<Cast>,
+    pub(crate) carps: u32,
     /// Départ, et prochaine porte.
     pub(crate) race: Option<(f32, u8)>,
     pub(crate) on_pad: Option<u8>,
@@ -164,6 +169,10 @@ pub struct Game {
     /// Force le prochain défi, pour les essais.
     pub(crate) last_flash: Option<FlashKind>,
     pub(crate) race_best: Option<(PlayerId, f32)>,
+    pub(crate) best_fish: Option<(PlayerId, Fish)>,
+    /// Où un banc de poissons peut s'installer, et quand le prochain déménage.
+    pub(crate) shoal_spots: Vec<Vec2>,
+    pub(crate) shoal_next: f32,
     /// Premier à avoir fait chaque bêtise et trouvé chaque clin d'œil.
     pub(crate) firsts: u64,
     pub(crate) first_secrets: u64,
@@ -243,7 +252,7 @@ impl Game {
         let roads = Roads::new(&scene, &island);
         let buttons = buttons(&island);
         let bushes = island.things.iter().filter(|t| t.model.starts_with("bush")).map(|t| t.at).collect();
-        let (pads, places) = (pads(&island), Places::new(&island));
+        let (pads, places, shoal_spots) = (pads(&island), Places::new(&island), shoal_spots(&island));
         let mut game = Self {
             island,
             scene,
@@ -264,6 +273,9 @@ impl Game {
             next_flash: 60.0,
             last_flash: None,
             race_best: None,
+            best_fish: None,
+            shoal_spots,
+            shoal_next: 0.0,
             firsts: 0,
             first_secrets: 0,
             seen: HashSet::new(),
@@ -290,6 +302,7 @@ impl Game {
         game.settle_folk();
         game.scatter();
         game.draw_address();
+        game.stock_waters();
         game.set_gate(false);
         game
     }
@@ -303,6 +316,8 @@ impl Game {
             p.info.name = tidy(name);
             p.info.looks = looks;
             let (id, at, yaw) = (p.info.id, p.at, p.yaw);
+            // Un jeu relancé ne sait plus rien du combat en cours.
+            self.stow(id);
             self.tell(To::All, Event::Joined(id));
             self.teleport(id, at, yaw);
             return Ok(id);
@@ -339,6 +354,10 @@ impl Game {
                 seat: None,
                 snow: 0,
                 fx: None,
+                rod: false,
+                line: None,
+                bait: None,
+                fish: 0,
             },
             token,
             at,
@@ -369,7 +388,8 @@ impl Game {
             jab: 0.0,
             sledded: -99.0,
             hoard: false,
-            fishing: None,
+            cast: None,
+            carps: 0,
             race: None,
             on_pad: None,
             sphinx: 0,
@@ -448,7 +468,7 @@ impl Game {
         let mute = self.now + 0.35;
         if let Some(p) = self.player_mut(id) {
             (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
-            p.info.seat = None;
+            (p.info.seat, p.stance) = (None, Stance::Stand);
         }
         self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
     }
@@ -460,7 +480,7 @@ impl Game {
         let (carry, by) = (p.info.carry.take(), p.info.by.take());
         p.info.ride = None;
         p.info.seat = None;
-        p.fishing = None;
+        (p.info.rod, p.info.line, p.cast) = (false, None, None);
         if let Some(q) = carry.and_then(|c| self.player_mut(c)) {
             q.info.by = None;
         }
@@ -574,6 +594,7 @@ impl Game {
         self.scatter();
         self.settle_folk();
         self.draw_address();
+        self.stock_waters();
         self.set_gate(false);
         (self.speech_broken, self.gate_by, self.dialer, self.gnome_steps) = (false, None, None, 0);
         (self.boulder, self.ufo, self.simon) = (None, None, None);
@@ -598,12 +619,16 @@ impl Game {
                 snow: 0,
                 fx: None,
                 hat: None,
+                rod: false,
+                line: None,
+                bait: None,
+                fish: 0,
                 ..p.info.clone()
             };
             (p.own, p.over, p.riddled) = (None, None, [0.0; 2]);
-            (p.question, p.fishing, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
+            (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
-            (p.grace, p.hoard) = (0.0, false);
+            (p.grace, p.hoard, p.carps) = (0.0, false, 0);
             p.knocks.clear();
             p.tally = Tally::default();
             let a = id as f32 / 8.0 * TAU + 0.6;
@@ -800,10 +825,11 @@ impl Game {
             stage: self.stage.clone(),
             players: self.players.iter().map(|p| p.info.clone()).collect(),
             folk: self.folk.iter().map(|f| f.info()).collect(),
-            props: self.props.iter().filter(|p| p.there()).map(|p| PropInfo { id: p.id, item: p.item, hat: p.hat }).collect(),
+            props: self.props.iter().filter(|p| p.there()).map(|p| PropInfo { id: p.id, item: p.item, fish: p.fish, hat: p.hat }).collect(),
             fixtures: self.fix.clone(),
             flash: self.flash.as_ref().map(|f| self.flash_info(f)),
             race: self.race_best,
+            best_fish: self.best_fish,
         }
     }
 

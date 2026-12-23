@@ -31,6 +31,7 @@ Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même versi
 | ZQSD, Espace, Maj | courir (deux fois Z pour filer), sauter, marcher sur la pointe des pieds |
 | E, F | prendre, parler, se servir ; l'autre idée |
 | Clic, clic droit | cogner ou lancer ce qu'on porte ; boule de neige |
+| R | sortir la canne à pêche : garder le clic pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
 | 1 à 6 | gestes |
 | Tab, C | carnet, carte |
 | F11, F12 | plein écran, photo |
@@ -41,7 +42,9 @@ Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même versi
 - **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
 - **Des défis éclairs** toutes les quelques minutes, pour tout le monde à la fois.
 - **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
-- **L'aire de jeux, la luge, la course, la pêche, le canon, la barque**.
+- **La pêche** : 38 prises, du rivage à la grotte et sous la glace, avec appâts, bancs, records et légendes.
+  La ligne attrape aussi les chapeaux, et les copains.
+- **L'aire de jeux, la luge, la course, le canon, la barque**.
 - **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90.
 
 ## Sous le capot
@@ -53,7 +56,7 @@ Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même versi
 | `crates/riddles` | énigmes fabriquées et banque de questions |
 | `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)) |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
-| `tools` | modèles 3D (`node tools/models/export.ts`), jaquette et icône (`tools/affiche/faire.sh`), publication |
+| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 
 ```sh
 cargo run --release                         # jouer

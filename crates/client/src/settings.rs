@@ -1,6 +1,6 @@
 //! Ce que le jeu retient d'une fois sur l'autre, dans `%APPDATA%/sacripants/reglages.json`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -25,6 +25,8 @@ pub struct Settings {
     pub sounds: u8,
     /// Les clins d'œil déjà trouvés, toutes parties confondues.
     pub found: BTreeSet<u8>,
+    /// La plus belle prise de chaque espèce, en centimètres, toutes parties confondues.
+    pub catches: BTreeMap<u8, u16>,
     /// Ce qui permet de retrouver sa place après une coupure.
     pub token: [u8; 16],
     /// Un relais à soi, si celui par défaut ne convient pas.
@@ -42,6 +44,7 @@ impl Default for Settings {
             music: 6,
             sounds: 8,
             found: BTreeSet::new(),
+            catches: BTreeMap::new(),
             token: [0; 16],
             relay: String::new(),
         }

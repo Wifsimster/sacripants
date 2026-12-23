@@ -5,7 +5,9 @@
 //! et les événements (`Event`), qui déclenchent bulles, sons et effets.
 
 mod acts;
+mod angling;
 mod ceremony;
+pub mod fish;
 pub mod flash;
 pub mod folk;
 pub mod item;
@@ -22,9 +24,11 @@ mod wonders;
 use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
 
+pub use angling::LURED;
+pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
 pub use flash::{Flash, FlashInfo, FlashKind, REHEARSAL};
 pub use folk::Who;
-pub use item::Item;
+pub use item::{Item, Make};
 pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
 pub use pranks::{PRANKS, Prank};
@@ -32,7 +36,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -119,6 +123,8 @@ numbered! {
         Seat,
         /// Debout, à souffler dans une corne.
         Blow,
+        /// Arc-bouté sur la canne : ça tire fort.
+        Reel,
     }
 }
 
@@ -272,7 +278,7 @@ impl Motion {
     /// Rien d'absurde n'entre dans la simulation, même envoyé par un programme trafiqué.
     pub fn sane(&self) -> bool {
         let all = self.at.iter().chain(&self.vel).chain([&self.yaw, &self.pace]);
-        all.clone().all(|v| v.is_finite() && v.abs() < 1000.0) && self.at[0].abs() < 320.0 && self.at[2].abs() < 320.0
+        all.clone().all(|v| v.is_finite() && v.abs() < 1000.0) && self.at.iter().all(|v| v.abs() < 320.0)
     }
     pub fn at(&self) -> Vec3 {
         Vec3::from(self.at)
@@ -338,7 +344,8 @@ pub enum Place {
     Sword,
     Sphinx,
     Race,
-    Fishing(u8),
+    /// L'ardoise de Firmin : une devinette, et le record du jour.
+    Slate,
     Dig(u8),
     /// Un clin d'œil, par son numéro.
     Secret(u8),
@@ -406,8 +413,20 @@ pub enum Act {
     Ride(BodyId),
     Emote(Emote),
     Answer(u8),
-    /// Lâche la poule, descend du mouton, range la canne à pêche.
+    /// Lâche la poule, descend du mouton.
     Stop,
+    /// Sort la canne à pêche, ou la range.
+    Rod(bool),
+    /// Lance le bouchon vers un endroit.
+    Cast {
+        to: [f32; 3],
+    },
+    /// Tire d'un coup sec.
+    Strike,
+    /// Fin du combat : dans l'épuisette, ou perdu.
+    Land(bool),
+    /// Une gifle, avec le poisson que l'on tient.
+    Slap(BodyId),
     Looks(String, Looks),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
@@ -454,6 +473,24 @@ pub enum ServerMsg {
     Refused(Refusal),
 }
 
+/// Où en est une ligne.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Pull {
+    /// Le bouchon vole encore.
+    Fly,
+    Wait,
+    /// Il est dessous !
+    Bite,
+    Fight,
+}
+
+/// La ligne de quelqu'un : où est le bouchon, et ce qu'il lui arrive.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Line {
+    pub at: [f32; 3],
+    pub pull: Pull,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PlayerInfo {
     pub id: PlayerId,
@@ -481,6 +518,12 @@ pub struct PlayerInfo {
     /// Boules de neige en poche.
     pub snow: u8,
     pub fx: Option<Fx>,
+    /// La canne est sortie, la ligne est quelque part, et voilà ce qui pend au bout.
+    pub rod: bool,
+    pub line: Option<Line>,
+    pub bait: Option<Item>,
+    /// Un bit par espèce pêchée aujourd'hui.
+    pub fish: u64,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -494,7 +537,15 @@ pub struct FolkInfo {
 pub struct PropInfo {
     pub id: BodyId,
     pub item: Item,
+    /// Sorti de l'eau : l'espèce, et la taille.
+    pub fish: Option<Fish>,
     pub hat: Option<Hat>,
+}
+
+impl PropInfo {
+    pub fn make(&self) -> Make {
+        Make { item: self.item, fish: self.fish }
+    }
 }
 
 /// Le décor que l'on dérange.
@@ -529,6 +580,10 @@ pub struct Fixtures {
     pub ring: Ring,
     /// L'iris de la plage, puis celui de la grotte. Vrai : fermé.
     pub iris: [bool; 2],
+    /// Là où l'eau frétille, en mètres.
+    pub shoals: [[i16; 2]; 4],
+    /// Ce que Firmin a écrit sur son ardoise.
+    pub order: u8,
 }
 
 impl Default for Fixtures {
@@ -553,6 +608,8 @@ impl Default for Fixtures {
             known: false,
             ring: Ring::Shut,
             iris: [false; 2],
+            shoals: [[0; 2]; 4],
+            order: 0,
         }
     }
 }
@@ -593,6 +650,8 @@ pub struct State {
     pub flash: Option<FlashInfo>,
     /// Meilleur temps de la course du jour.
     pub race: Option<(PlayerId, f32)>,
+    /// Plus grosse prise du jour.
+    pub best_fish: Option<(PlayerId, Fish)>,
 }
 
 impl State {
@@ -624,6 +683,8 @@ pub struct Ask {
 pub enum Shot {
     Snow,
     Energy,
+    /// Un bouchon, au bout de sa ligne.
+    Lure,
 }
 
 impl Shot {
@@ -631,18 +692,20 @@ impl Shot {
         match self {
             Shot::Snow => 15.0,
             Shot::Energy => 0.0,
+            Shot::Lure => 18.0,
         }
     }
     pub fn speed(self) -> f32 {
         match self {
             Shot::Snow => 24.0,
             Shot::Energy => 21.0,
+            Shot::Lure => 20.0,
         }
     }
     /// Durée de vie, en secondes.
     pub fn life(self) -> f32 {
         match self {
-            Shot::Snow => 3.0,
+            Shot::Snow | Shot::Lure => 3.0,
             Shot::Energy => 2.2,
         }
     }
@@ -830,8 +893,35 @@ pub enum Event {
         player: PlayerId,
         emote: Emote,
     },
-    Bite,
-    Fishing(bool),
+    /// Le bouchon touche l'eau.
+    Plop {
+        at: [f32; 3],
+    },
+    /// Une petite touche, qui n'est rien.
+    Nibble {
+        player: PlayerId,
+    },
+    Bite {
+        player: PlayerId,
+    },
+    /// Ferré ! Le combat se joue chez celui qui tient la canne.
+    Hooked {
+        fish: Fish,
+        seed: u32,
+    },
+    Catch {
+        player: PlayerId,
+        fish: Fish,
+        points: u32,
+        /// Première fois aujourd'hui, et plus grosse prise du jour.
+        new: bool,
+        record: bool,
+    },
+    /// Un poisson en travers de la figure.
+    Slap {
+        by: PlayerId,
+        at: [f32; 3],
+    },
     Button {
         player: PlayerId,
         k: u8,
@@ -895,8 +985,6 @@ pub const GATES: [(f32, f32); 9] =
 pub const START: (f32, f32) = (5.0, 50.0);
 /// Où creuser : une croix de cailloux blancs marque la place.
 pub const DIGS: [(f32, f32); 3] = [(-72.0, 113.0), (-52.0, -90.0), (90.0, 62.0)];
-/// Où l'on pêche.
-pub const BANKS: [(f32, f32, f32); 2] = [(6.0, 101.4, 0.0), (-40.5, -2.5, 3.6)];
 
 /// Les quatre disques de pierre autour du temple.
 pub fn pads(island: &world::Island) -> [Vec3; 4] {

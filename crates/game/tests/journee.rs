@@ -556,7 +556,8 @@ fn every_flash_runs_to_its_end() {
         t.heard.clear();
         t.g.begin_flash(*kind);
         assert!(t.g.state().flash.is_some_and(|f| f.kind == *kind && !f.title.is_empty() && !f.text.is_empty()));
-        t.wait(52.0);
+        // Le plus long est le concours de pêche.
+        t.wait(88.0);
         let ended = t.heard.iter().filter(|e| matches!(e.1, Event::FlashOver { .. })).count();
         assert!(ended >= 1, "{kind:?} ne finit jamais");
     }
@@ -643,6 +644,220 @@ fn a_hat_is_never_lost_by_accident() {
     assert_eq!((t.info(0).hat, t.info(1).hat), (None, Some(Hat::Bucket)));
     t.g.act(1, Act::Wear);
     assert_eq!(t.info(1).hat, Some(Hat::Straw), "le chapeau acheté attendait dessous");
+}
+
+/// Un point d'eau, une ligne, et de la patience : renvoie ce qui a mordu.
+fn angle(t: &mut Table, id: u8, from: Vec3, to: Vec3, bait: Option<Item>) -> Fish {
+    for _ in 0..12 {
+        if let Some(item) = bait {
+            t.grab(id, item);
+        }
+        t.go(id, from);
+        t.g.act(id, Act::Rod(true));
+        assert!(t.info(id).rod && (bait.is_none() || t.info(id).bait == bait), "{:?}", t.info(id));
+        t.g.act(id, Act::Cast { to: to.to_array() });
+        assert_eq!(t.info(id).line.map(|l| l.pull), Some(Pull::Fly));
+        let mut fish = None;
+        for _ in 0..600 {
+            t.wait(0.05);
+            match t.info(id).line.map(|l| l.pull) {
+                Some(Pull::Bite) => {
+                    t.g.act(id, Act::Strike);
+                    t.hear();
+                    fish = t.heard.iter().rev().find_map(|e| if let Event::Hooked { fish, .. } = e.1 { Some(fish) } else { None });
+                    break;
+                }
+                None => break,
+                _ => {}
+            }
+        }
+        let Some(fish) = fish else { continue };
+        // Trop beau pour être vrai : on ne ramène pas un poisson en un clin d'œil.
+        t.wait(Fight::quickest(fish) + 0.1);
+        t.g.act(id, Act::Land(true));
+        t.hear();
+        assert!(t.heard.iter().any(|e| matches!(e.1, Event::Catch { fish: f, .. } if f == fish)));
+        assert!(t.info(id).fish & (1 << fish.k) != 0 && !t.info(id).rod);
+        let held = t.g.state().prop(t.info(id).hold.expect("en main")).cloned().unwrap();
+        assert_eq!(held.fish, Some(fish));
+        return fish;
+    }
+    panic!("rien n'a mordu en {to}");
+}
+
+#[test]
+fn a_flash_puts_everyone_on_solid_ground() {
+    let i = island();
+    let scene = world::phys::Scene::new(&i);
+    for &kind in FlashKind::ALL {
+        let mut t = Table::new(8);
+        t.heard.clear();
+        t.g.begin_flash(kind);
+        t.hear();
+        let moved: Vec<_> =
+            t.heard.iter().filter_map(|(_, e)| if let Event::Teleport { at, .. } = e { Some(Vec3::from(*at)) } else { None }).collect();
+        if kind == FlashKind::Fishing {
+            assert_eq!(moved.len(), 8);
+        }
+        for at in moved {
+            // Un seul rayon passerait entre deux planches.
+            let floor = [0.0, -0.3, 0.3].iter().filter_map(|z| scene.floor(at + Vec3::Z * z)).fold(f32::MIN, f32::max);
+            assert!((-0.05..0.6).contains(&(at.y - floor)), "{kind:?} : pieds en {at:?}, sol à {floor}");
+        }
+    }
+}
+
+#[test]
+fn every_water_has_its_fish() {
+    let mut t = Table::new(1);
+    let i = island();
+    let pier = i.spot("ponton").at;
+    let col = i.spot("etang").at;
+    for (from, to, water) in [
+        (pier, pier + vec3(4.0, -1.0, 1.0), Water::Shore),
+        (pier, pier + vec3(0.0, -1.0, 14.0), Water::Deep),
+        (vec3(-40.5, i.ground(-40.5, -2.5), -2.5), vec3(-45.0, 2.0, -11.0), Water::Lake),
+        (vec3(0.0, i.ground(0.0, 6.0), 6.0), vec3(0.0, i.ground(0.0, 0.0) + 0.46, 1.6), Water::Fountain),
+        // En plein sur les vasques : le bouchon finit quand même dans le bassin.
+        (vec3(0.0, i.ground(0.0, 6.0), 6.0), vec3(0.0, i.ground(0.0, 0.0) + 0.46, -0.3), Water::Fountain),
+        (col + vec3(1.5, 0.3, 1.0), vec3(world::island::POND.x - 2.2, col.y, world::island::POND.y + 1.2), Water::Ice),
+        (vec3(-62.0, -60.0, -48.5), vec3(-62.0, -60.0, -54.5), Water::Cave),
+    ] {
+        let fish = angle(&mut t, 0, from, to, None);
+        let at = Water::at(&i, to).unwrap();
+        assert_eq!(at.0, water, "{}", fish.kind().name);
+        t.g.act(0, Act::Drop);
+    }
+    let count = t.info(0).fish.count_ones();
+    assert!(count >= 4, "{count}");
+    // Une prise sert d'appât, et personne ne pêche dans l'herbe.
+    t.go(0, vec3(0.0, 1.0, 20.0));
+    t.g.act(0, Act::Rod(true));
+    t.g.act(0, Act::Cast { to: [6.0, 1.0, 26.0] });
+    t.wait(3.0);
+    assert_eq!(t.info(0).line, None);
+    // Et l'on ne garde pas la canne en nageant.
+    assert!(t.info(0).rod);
+    t.g.act(0, Act::Rod(false));
+    assert!(!t.info(0).rod);
+}
+
+#[test]
+fn a_line_does_not_cheat() {
+    let mut t = Table::new(3);
+    let i = island();
+    let pier = i.spot("ponton").at;
+    // Personne ne vit à mille mètres.
+    assert!(!Motion { at: [0.0, 999.5, 0.0], ..Default::default() }.sane());
+    // Ranger et ressortir la canne ne permet pas de lancer sans arrêt.
+    t.go(0, pier);
+    let casts = |t: &Table| t.heard.iter().filter(|(_, e)| matches!(e, Event::Shot { shot: Shot::Lure, .. })).count();
+    for _ in 0..5 {
+        t.g.act(0, Act::Rod(false));
+        t.g.act(0, Act::Rod(true));
+        t.g.act(0, Act::Cast { to: (pier + vec3(4.0, -1.0, 1.0)).to_array() });
+    }
+    t.hear();
+    assert_eq!(casts(&t), 1);
+    // Déplacé pendant le vol : le bouchon est perdu.
+    t.g.begin_flash(FlashKind::Lights);
+    t.wait(2.5);
+    assert_eq!(t.info(0).line, None);
+    // Revenir dans la partie range la canne.
+    assert!(t.info(0).rod);
+    t.g.join("Test 0", Looks::default(), [0; 16]).unwrap();
+    assert!(!t.info(0).rod);
+    // On ne gifle pas quelqu'un qui n'est plus là.
+    let mut fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    while fish.junk() {
+        fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    }
+    let here = t.g.player(0).unwrap().at;
+    t.go(1, here + vec3(0.9, 0.0, 0.0));
+    t.g.leave(1);
+    t.g.act(0, Act::Slap(1));
+    assert!(!t.did(0, Prank::FishSlap));
+    // Près de l'eau, poser ce que l'on tient passe avant l'appât ; et l'on ne pêche pas en nageant.
+    let places = Places::new(&i);
+    let state = t.g.state();
+    let bodies = |id: BodyId| t.g.whereabouts(id);
+    let see = |at: Vec3, me: u8| {
+        let all = offers(&View { island: &i, places: &places, state: &state, me, at, yaw: 0.0, bodies: &bodies });
+        all.into_iter().map(|o| (o.key, o.act)).collect::<Vec<_>>()
+    };
+    let held = see(here, 0);
+    assert_eq!(held.iter().find(|o| o.0 == Key::Use).map(|o| o.1.clone()), Some(Act::Drop), "{held:?}");
+    assert!(see(pier, 2).contains(&(Key::Use, Act::Rod(true))));
+    assert!(!see(vec3(6.0, -1.0, 112.0), 2).contains(&(Key::Use, Act::Rod(true))));
+}
+
+#[test]
+fn a_line_catches_more_than_fish() {
+    let mut t = Table::new(2);
+    let mayor = Who::Mayor.body();
+    let cast_at = |t: &mut Table, id: u8, to: Vec3| {
+        t.g.act(id, Act::Rod(true));
+        t.g.act(id, Act::Cast { to: to.to_array() });
+        t.wait(1.6);
+    };
+    // Le chapeau du maire, à dix pas.
+    for _ in 0..6 {
+        let at = t.g.whereabouts(mayor).unwrap();
+        t.go(0, at + vec3(7.0, 0.2, 2.0));
+        let at = t.g.whereabouts(mayor).unwrap();
+        cast_at(&mut t, 0, at + Vec3::Y);
+        if t.did(0, Prank::HookHat) {
+            break;
+        }
+        t.g.act(0, Act::Drop);
+        t.wait(12.0);
+    }
+    assert!(t.did(0, Prank::HookHat) && t.did(0, Prank::MayorHat), "{:?}", t.info(0));
+    // Un copain sans chapeau vient tout entier.
+    t.wait(20.0);
+    t.go(1, vec3(-3.0, 0.4, 24.0));
+    t.go(0, vec3(4.0, 0.4, 26.0));
+    t.g.act(0, Act::Drop);
+    cast_at(&mut t, 0, vec3(-3.0, 1.2, 24.0));
+    assert!(t.did(0, Prank::HookFriend), "{:?}", t.info(0));
+    // Une gifle avec un poisson.
+    let pier = island().spot("ponton").at;
+    let mut fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    while fish.junk() {
+        fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    }
+    let here = t.g.player(0).unwrap().at;
+    t.go(1, here + vec3(0.9, 0.0, 0.0));
+    t.g.act(0, Act::Slap(1));
+    t.hear();
+    assert!(t.did(0, Prank::FishSlap) && t.heard.iter().any(|e| matches!(e.1, Event::Slap { by: 0, .. })));
+    // Le record du jour, et l'ardoise de Firmin.
+    assert_eq!(t.g.state().best_fish.map(|b| b.0), Some(0));
+    t.place(0, Place::Slate);
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Read { text, .. } if text.contains("Record du jour"))));
+    t.g.fix.order = fish.k;
+    let (score, purse) = (t.info(0).score, t.info(0).purse);
+    t.place(0, Place::Slate);
+    assert_eq!((t.info(0).score, t.info(0).purse, t.info(0).hold), (score + 150, purse + 3, None));
+    assert_ne!(t.g.fix.order, fish.k);
+}
+
+#[test]
+fn the_old_glutton_likes_pie() {
+    let mut t = Table::new(1);
+    let i = island();
+    let from = vec3(-40.5, i.ground(-40.5, -2.5), -2.5);
+    for _ in 0..40 {
+        if angle(&mut t, 0, from, vec3(-45.0, 2.0, -11.0), Some(Item::Pie)).is(24) {
+            assert!(t.did(0, Prank::Glutton));
+            return;
+        }
+        // La tarte refroidit de nouveau devant chez Groseille.
+        t.g.act(0, Act::Drop);
+        t.go(0, vec3(60.0, 2.0, 60.0));
+        t.wait(50.0);
+    }
+    panic!("il boude");
 }
 
 fn call_the_dragon(players: usize) -> Table {

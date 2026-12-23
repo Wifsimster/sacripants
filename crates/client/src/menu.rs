@@ -574,6 +574,7 @@ fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
         ("F", "l'autre idée : manger, coiffer…"),
         ("Clic", "cogner, ou lancer ce qu'on porte"),
         ("Clic droit", "boule de neige"),
+        ("R", "canne à pêche"),
         ("1 à 6", "gestes"),
         ("Tab", "carnet"),
         ("C", "carte"),

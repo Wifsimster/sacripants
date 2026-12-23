@@ -18,6 +18,7 @@ use crate::look::{Hour, Land, sky};
 use crate::menu::{inside, playing};
 use crate::party::{Heard, Party};
 use crate::rig::{Figure, Looks, Stance, Wears};
+use crate::rod::{Rod, angle};
 use crate::settings::Settings;
 
 /// Le monde solide.
@@ -58,8 +59,6 @@ pub struct Hero {
     rail: Rail,
     /// On s'est levé, l'hôte ne le sait pas encore.
     leaving: bool,
-    /// La ligne est à l'eau ; vrai quand ça mord.
-    pub fishing: Option<bool>,
     /// Élan du lancer, de 0 à 1, tant que le bouton est tenu.
     pub power: Option<f32>,
     /// Charge de la boule d'énergie, de 0 à 1.
@@ -86,7 +85,7 @@ impl Hero {
     }
     /// Comme neuf, pour une nouvelle partie.
     pub fn reset(&mut self) {
-        (self.stun, self.does, self.seat, self.leaving, self.fishing) = (0.0, None, None, false, None);
+        (self.stun, self.does, self.seat, self.leaving) = (0.0, None, None, false);
         (self.power, self.glow, self.ninja, self.crossed) = (None, 0.0, false, false);
     }
 }
@@ -109,7 +108,7 @@ impl Plugin for StrollPlugin {
             // L'hôte peut nous déplacer pendant qu'on est en pause. Et l'on répond aux questions après s'être demandé
             // si ces mêmes touches étaient un geste.
             .add_systems(Update, listen.run_if(inside).before(look_around))
-            .add_systems(Update, (look_around, steer, hands).chain().run_if(playing).before(decide));
+            .add_systems(Update, (look_around, steer, hands, angle).chain().run_if(playing).before(decide));
     }
 }
 
@@ -127,7 +126,6 @@ fn arrive(mut commands: Commands, land: Res<Land>) {
         seat: None,
         rail: Rail::default(),
         leaving: false,
-        fishing: None,
         power: None,
         glow: 0.0,
         ready: 0.0,
@@ -253,7 +251,7 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
                     continue;
                 }
                 hero.walker = Walker::new(Vec3::from(*at), *yaw);
-                (hero.seat, hero.crossed, hero.does, hero.fishing) = (None, true, None, None);
+                (hero.seat, hero.crossed, hero.does) = (None, true, None);
                 if eye.target.distance(hero.walker.at) > 12.0 {
                     eye.yaw = yaw + PI;
                 }
@@ -264,8 +262,11 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
                 eye.shake = eye.shake.max((Vec3::from(*vel).length() / 24.0).min(1.0));
             }
             Event::Stun { player, seconds } if *player == me => hero.stun = *seconds,
-            Event::Fishing(on) => hero.fishing = on.then_some(false),
-            Event::Bite if hero.fishing.is_some() => hero.fishing = Some(true),
+            // Un poisson bien en main, on arme, et…
+            Event::Slap { by, .. } if *by == me => hero.does(Stance::Punch, now + 0.3),
+            Event::Catch { player, fish, .. } if *player == me => {
+                hero.does(if fish.junk() { Stance::Laugh } else { Stance::Cheer }, now + 2.2);
+            }
             Event::Emote { player, emote } if *player == me => {
                 let long = matches!(emote.stance(), Stance::Sit | Stance::Dance);
                 hero.does(emote.stance(), if long { f32::INFINITY } else { now + 2.1 });
@@ -314,7 +315,7 @@ fn steer(
     (time, keys): (Res<Time>, Res<ButtonInput<KeyCode>>),
     (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
     (mut hero, mut eye, mut specks, mut toys): (ResMut<Hero>, ResMut<Eye>, ResMut<Specks>, ResMut<Toys>),
-    mut hour: ResMut<Hour>,
+    (mut hour, rod): (ResMut<Hour>, Res<Rod>),
     mut bodies: Query<(&mut Transform, &mut Figure)>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
@@ -347,7 +348,8 @@ fn steer(
     hero.ninja &= held.y > 0.0;
     hero.stun = (hero.stun - dt).max(0.0);
 
-    let item = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.hold?)).map(|p| p.item);
+    let made = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.hold?)).map(|p| p.make());
+    let item = made.map(|m| m.item);
     let carrying = me.as_ref().is_some_and(|m| m.carry.is_some());
     let riding = me.as_ref().is_some_and(|m| m.ride.is_some());
     let fx = me.as_ref().and_then(|m| m.fx);
@@ -405,19 +407,16 @@ fn steer(
             spray(&mut specks, hero.walker.at, hero.walker.vel, dt);
         }
     } else {
-        if hero.fishing.is_some() && (held != Vec2::ZERO || jump) {
-            hero.fishing = None;
-            party.act(Act::Stop);
-        }
         let ahead = eye.ahead();
         let mut dir = (ahead * held.y + vec2(-ahead.y, ahead.x) * held.x).normalize_or_zero();
-        if hero.stun > 0.0 || frozen {
+        // Quand ça tire au bout de la ligne, on ne va nulle part.
+        if hero.stun > 0.0 || frozen || rod.fight.is_some() {
             (dir, jump) = (Vec2::ZERO, false);
         }
         let calm = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
         let speed = match () {
             _ if hero.glow > 0.0 => 0.35,
-            _ if carrying || item.is_some_and(|i| i.heavy()) => 0.72,
+            _ if carrying || made.is_some_and(|m| m.heavy()) => 0.72,
             _ if fx == Some(Fx::Fast) => 1.75,
             _ if fx == Some(Fx::Giant) => 1.45,
             _ if hero.ninja && !calm => 1.2,
@@ -433,7 +432,9 @@ fn steer(
         }
         stance = match () {
             _ if hero.stun > 0.0 || (w.loose > 0.4 && w.air > 0.1 && w.vel.length() > 14.0) => Stance::Dizzy,
-            _ if hero.fishing.is_some() => Stance::Fish,
+            _ if rod.fight.is_some() => Stance::Reel,
+            _ if rod.charge.is_some() => Stance::Throw,
+            _ if !moving && me.as_ref().is_some_and(|m| m.line.is_some()) => Stance::Fish,
             _ if w.climbing() => Stance::Climb,
             _ if w.swimming => Stance::Swim,
             _ if riding => Stance::Ride,
@@ -529,7 +530,9 @@ fn steer(
     // Un géant se regarde de plus loin.
     let (up, wide) = if fx == Some(Fx::Giant) { (3.4, 2.0) } else { (1.35, 1.0) };
     let far = eye.far * wide;
-    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up, far, sliding, dt);
+    // Canne en main, on regarde par-dessus l'épaule : sa propre tête cacherait le bouchon.
+    let aside = if me.as_ref().is_some_and(|m| m.rod) { vec3(-eye.ahead().y, 0.35, eye.ahead().x) * 1.15 } else { Vec3::ZERO };
+    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up + aside, far, sliding, dt);
 }
 
 /// L'œil suit avec souplesse, sans jamais passer à travers un mur.
@@ -641,7 +644,7 @@ fn hands(
         && me.by.is_none()
         && me.ride.is_none()
         && hero.seat.is_none()
-        && hero.fishing.is_none()
+        && !me.rod
         && me.fx != Some(Fx::Snowman);
     if !free {
         (hero.power, hero.glow) = (None, 0.0);

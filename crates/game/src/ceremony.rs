@@ -7,7 +7,7 @@ use crate::*;
 /// Un prix : son nom, ce qu'on mesure, le minimum pour l'obtenir, et la phrase qui va avec.
 type Prize = (&'static str, fn(&Tally) -> f32, f32, fn(f32) -> String);
 
-const PRIZES: [Prize; 15] = [
+const PRIZES: [Prize; 17] = [
     ("Poids plume", |t| t.punched as f32, 4.0, |v| format!("A encaissé {v} coups de poing sans jamais apprendre.")),
     ("Gant d'or", |t| t.punches as f32, 6.0, |v| format!("{v} coups de poing donnés. Avec amour.")),
     ("Abominable enfant des neiges", |t| t.snow as f32, 4.0, |v| format!("{v} boules de neige en plein dans le mille.")),
@@ -27,6 +27,8 @@ const PRIZES: [Prize; 15] = [
     ("Ami des bêtes", |t| t.petted as f32, 2.0, |v| format!("{v} caresses distribuées. La vache a rougi.")),
     ("Moulin à paroles", |t| t.talks as f32, 6.0, |v| format!("{v} conversations. Personne n'a pu en placer une.")),
     ("Tête bien pleine", |t| t.riddles as f32, 2.0, |v| format!("{v} énigmes résolues. C'est louche.")),
+    ("Capitaine d'eau douce", |t| t.fish as f32, 4.0, |v| format!("{v} poissons, tous convaincus de l'avoir laissé gagner.")),
+    ("Histoire de pêcheur", |t| t.biggest, 90.0, |v| format!("« Grand comme ça ! » Pour une fois, c'était vrai : {} cm.", v as u32)),
     ("Porte-chapeaux", |t| t.hats as f32, 2.0, |v| format!("{v} couvre-chefs essayés, une seule tête.")),
 ];
 

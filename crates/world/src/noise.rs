@@ -1,7 +1,7 @@
 //! Bruit et hasard reproductibles : la même île pour tout le monde, sans rien envoyer sur le réseau.
 
 /// Petit générateur à graine.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Dice(u32);
 
 impl Dice {

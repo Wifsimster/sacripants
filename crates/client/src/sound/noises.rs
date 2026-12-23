@@ -20,6 +20,8 @@ noises! {
     Grass, Stone, Wood, Snow, Sand, Wet, Jump, Land, Boing,
     // Les mains.
     Punch, Miss, Ko, Grab, Throw, Splat, Thud, Splash, Crunch, Puff, Whoosh, Knock, Dig,
+    // La canne à pêche.
+    Cast, Plop, Nibble, Bite, Zip, Reel, Snap, Slap, Catch,
     // Les bêtes et les gens.
     Bleat, Honk, Cluck, Moo, Meow, Quack, Snore, Sneeze, Whistle, Caught, Cheer,
     // Les objets.
@@ -129,6 +131,53 @@ impl Noise {
             }
             Noise::Dig => {
                 c(0.5).hiss(0.0, 0.2, 1.0, |u| (900.0 + 900.0 * u, 0.9), swell).grains(0.2, 0.26, 0.7, 20, 0.025, (500.0, 2200.0)).wav(0.5)
+            }
+
+            Noise::Cast => c(0.95)
+                .hiss(0.0, 0.26, 1.0, |u| (700.0 + 2600.0 * u, 1.6), swell)
+                .grains(0.16, 0.7, 0.55, 46, 0.012, (1800.0, 4200.0))
+                .wav(0.42),
+            Noise::Plop => c(0.42)
+                .tone(0.0, 0.1, 1.0, Sine, slide(330.0, 1250.0), swell)
+                .tone(0.09, 0.13, 0.5, Sine, slide(520.0, 1700.0), swell)
+                .hiss(0.0, 0.2, 0.3, |_| (1800.0, 0.9), ping)
+                .wav(0.42),
+            Noise::Nibble => c(0.2)
+                .tone(0.0, 0.07, 1.0, Sine, slide(480.0, 900.0), swell)
+                .tone(0.09, 0.07, 0.7, Sine, slide(560.0, 1050.0), swell)
+                .wav(0.26),
+            Noise::Bite => c(0.7)
+                .bell(0.0, 0.25, 0.8, hz(86.0), glock)
+                .bell(0.1, 0.25, 0.8, hz(86.0), glock)
+                .bell(0.2, 0.45, 1.0, hz(93.0), glock)
+                .hiss(0.0, 0.3, 0.6, |u| (1300.0 - 700.0 * u, 0.8), ping)
+                .wav(0.55),
+            Noise::Zip => c(0.8)
+                .grains(0.0, 0.7, 1.0, 95, 0.008, (2200.0, 5200.0))
+                .tone(0.0, 0.7, 0.3, Saw, slide(620.0, 330.0), |u| 1.0 - u)
+                .wav(0.36),
+            Noise::Reel => {
+                c(0.045).hiss(0.0, 0.012, 1.0, |_| (3200.0, 2.4), ping).tone(0.0, 0.035, 0.6, Tri, slide(980.0, 640.0), ping).wav(0.2)
+            }
+            Noise::Snap => c(0.7)
+                .hiss(0.0, 0.03, 1.4, |_| (3000.0, 0.7), ping)
+                .tone(0.0, 0.5, 0.9, Tri, |u| 420.0 * (1.0 + 0.5 * (-u * 14.0).exp()) * (1.0 + 0.05 * (u * 120.0).sin()), ping)
+                .wav(0.5),
+            // Mouillé, plat, et sans appel.
+            Noise::Slap => c(0.5)
+                .hiss(0.0, 0.035, 1.6, |_| (2100.0, 0.6), ping)
+                .hiss(0.0, 0.12, 0.9, |u| (1000.0 - 500.0 * u, 0.8), ping)
+                .tone(0.0, 0.09, 0.9, Sine, slide(290.0, 120.0), ping)
+                .grains(0.05, 0.3, 0.4, 16, 0.02, (900.0, 3200.0))
+                .crush(1.5)
+                .wav(0.75),
+            Noise::Catch => {
+                // Quatre notes qui montent, et l'eau qui dégouline.
+                let mut k = c(1.5).grains(0.0, 0.5, 0.3, 24, 0.025, (900.0, 3400.0));
+                for (at, note) in [(0.0, 72.0), (0.1, 76.0), (0.2, 79.0), (0.32, 84.0)] {
+                    k = k.pluck(at, 0.7, 0.8, note, 0.6).bell(at, 0.7, 0.4, hz(note + 12.0), glock);
+                }
+                k.room(0.25, 1.0).wav(0.5)
             }
 
             Noise::Bleat => {

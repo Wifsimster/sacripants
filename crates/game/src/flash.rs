@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use world::glam::{Vec3, vec2};
+use world::glam::{Vec3, vec2, vec3};
 use world::phys::TALL;
 
 use crate::folk::Who;
@@ -28,6 +28,8 @@ numbered! {
         Stage,
         Tomato,
         Snow,
+        /// Le plus gros poisson.
+        Fishing,
     }
 }
 
@@ -43,6 +45,7 @@ impl FlashKind {
             FlashKind::Stage => "Roi de l'estrade",
             FlashKind::Tomato => "Bataille de tomates",
             FlashKind::Snow => "Bataille de neige",
+            FlashKind::Fishing => "Concours de pêche",
         }
     }
     fn seconds(self) -> f32 {
@@ -50,6 +53,7 @@ impl FlashKind {
             FlashKind::Quiz => 16.0,
             FlashKind::Bring | FlashKind::Dash | FlashKind::GoldHen => 50.0,
             FlashKind::High | FlashKind::Stage => 40.0,
+            FlashKind::Fishing => 80.0,
             _ => 45.0,
         }
     }
@@ -236,6 +240,19 @@ impl Game {
                 f.target = Some(col);
                 "Tout le monde au col ! Une touche, un point. Clic droit pour lancer.".into()
             }
+            FlashKind::Fishing => {
+                let pier = self.island.spot("ponton").at;
+                for (k, id) in ids.into_iter().enumerate() {
+                    let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                    self.let_go(id);
+                    // Entre les caisses et les poteaux.
+                    let back = [0.0, 2.5, 5.0, 10.0][k / 2 % 4];
+                    self.teleport(id, pier + vec3(side * 0.8, 0.1, -back), side * std::f32::consts::FRAC_PI_2);
+                    self.rod(id, true);
+                }
+                f.target = Some(pier);
+                "Toutes les lignes à l'eau ! Le plus gros poisson l'emporte.".into()
+            }
         };
         self.say(Who::Basile.body(), format!("OYEZ, OYEZ ! {}", kind.title()));
         self.last_flash = Some(kind);
@@ -320,7 +337,8 @@ impl Game {
                 }
                 for id in ids.iter().copied() {
                     let Some(p) = self.player(id).filter(|p| p.at.distance(at) < 4.0) else { continue };
-                    let Some(prop) = p.info.hold.filter(|h| self.prop(*h).map(|p| p.item) == item) else { continue };
+                    let asked = |p: &crate::props::Prop| Some(p.item) == item && !p.fish.is_some_and(Fish::junk);
+                    let Some(prop) = p.info.hold.filter(|h| self.prop(*h).is_some_and(asked)) else { continue };
                     self.vanish(prop, 25.0);
                     self.say(Who::Basile.body(), "Parfait ! Ne me demande pas pourquoi.");
                     self.arrive(id);
