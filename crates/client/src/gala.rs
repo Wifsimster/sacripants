@@ -27,7 +27,7 @@ const SPEECH: f32 = 5.0;
 const STEP: f32 = 3.6;
 const CROWN: f32 = 6.5;
 /// Un prix de plus à l'écran toutes les tant de secondes.
-const AWARD: f32 = 1.5;
+const AWARD: f32 = 1.2;
 
 /// Quelle scène à cet instant, et depuis combien de temps.
 fn scene(t: f32, players: usize) -> (Scene, f32) {
@@ -47,7 +47,6 @@ fn scene(t: f32, players: usize) -> (Scene, f32) {
 
 #[derive(Resource, Default)]
 pub struct Gala {
-    since: Option<f32>,
     scene: Option<Scene>,
 }
 
@@ -68,22 +67,18 @@ impl Plugin for GalaPlugin {
 
 /// La caméra va de l'un à l'autre.
 fn film(
-    time: Res<Time>,
     (party, land): (Res<Party>, Res<Land>),
     (mut gala, mut eye, mut specks): (ResMut<Gala>, ResMut<Eye>, ResMut<Specks>),
     mut play: MessageWriter<Play>,
 ) {
     let Some(Stage::Ceremony(c)) = party.stage() else {
-        if gala.since.take().is_some() {
-            gala.scene = None;
+        if gala.scene.take().is_some() {
             eye.glide(1.2);
             eye.fixed = None;
         }
         return;
     };
-    let now = time.elapsed_secs();
-    let t = now - *gala.since.get_or_insert(now);
-    let (what, _) = scene(t, c.ranking.len());
+    let (what, _) = scene(party.since(c.since), c.ranking.len());
     if gala.scene == Some(what) {
         return;
     }
@@ -112,16 +107,11 @@ fn film(
     eye.fixed = Some((from, to));
 }
 
-fn board(
-    mut commands: Commands,
-    time: Res<Time>,
-    (party, menu, fonts, gala): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Gala>),
-    mut regions: ResMut<Regions>,
-) {
-    let live = if let (Some(Stage::Ceremony(c)), Some(since)) = (party.stage(), gala.since) { Some((c, since)) } else { None };
+fn board(mut commands: Commands, (party, menu, fonts, gala): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Gala>), mut regions: ResMut<Regions>) {
+    let live = if let Some(Stage::Ceremony(c)) = party.stage() { Some((c, party.since(c.since))) } else { None };
     let live = live.filter(|_| shown(&menu, &party));
     let f = &*fonts;
-    let now = live.map(|(c, since)| (c, scene(time.elapsed_secs() - since, c.ranking.len())));
+    let now = live.map(|(c, spent)| (c, scene(spent, c.ranking.len())));
     let prizes = now.map_or(0, |(_, (_, spent))| 1 + (spent / AWARD) as usize);
     let want = now.map(|(c, (s, _))| match s {
         Scene::Board => format!("tableau{}{}", prizes.min(c.awards.len()), c.ranking.len()),
@@ -151,19 +141,28 @@ fn board(
                 commands
                     .spawn((Node { align_items: AlignItems::FlexStart, ..node }, Pickable::IGNORE))
                     .with_children(|p| {
-                        ranking(p, f, c, party.me, &who);
+                        ranking(p, f, c, (party.me, party.state.as_ref().map_or(1, |s| s.day)), &who);
                         awards(p, f, c, prizes, &who);
-                        let foot = Node { position_type: PositionType::Absolute, bottom: px(34), left: px(60), ..row(14.0) };
-                        p.spawn(foot).with_children(|p| {
-                            if party.host {
-                                key(p, f, "Entrée");
-                                p.spawn((f.label("Remettre ça", 30.0, 0xffffff), TextShadow { offset: vec2(0.0, 3.0), color: hex(PLUM) }));
-                            }
-                        });
                     })
                     .id()
             }
         }
+    });
+    // La nuit porte conseil, mais elle est courte : une autre journée s'enchaîne aussitôt.
+    let left = live.filter(|_| gala.feast()).map(|(_, spent)| (game::play::CEREMONY - spent).max(0.0) as u32);
+    regions.keep(&mut commands, Slot::Next, left.map(|s| s.to_string()), |commands, _| {
+        let foot = Node { position_type: PositionType::Absolute, bottom: px(34), left: px(60), ..row(14.0) };
+        let shadow = || TextShadow { offset: vec2(0.0, 3.0), color: hex(PLUM) };
+        commands
+            .spawn((foot, Pickable::IGNORE))
+            .with_children(|p| {
+                p.spawn((f.label(&format!("Prochaine journée dans {} s", left.unwrap_or(0)), 30.0, 0xffffff), shadow()));
+                if party.host {
+                    key(p, f, "Entrée");
+                    p.spawn((f.label("Tout de suite !", 30.0, 0xffffff), shadow()));
+                }
+            })
+            .id()
     });
 }
 
@@ -175,10 +174,10 @@ fn caption(commands: &mut Commands, full: Node, fill: impl FnOnce(&mut ChildSpaw
 
 type Lookup<'a> = &'a dyn Fn(u8) -> Option<&'a PlayerInfo>;
 
-fn ranking(p: &mut ChildSpawnerCommands, f: &Fonts, c: &Ceremony, me: u8, who: Lookup) {
+fn ranking(p: &mut ChildSpawnerCommands, f: &Fonts, c: &Ceremony, (me, day): (u8, u16), who: Lookup) {
     let node = Node { width: px(560), padding: px(26).all(), ..column(8.0) };
     p.spawn((panel(node, PAPER, 32.0), Motion::settled(-0.6), UiTransform::IDENTITY)).with_children(|p| {
-        p.spawn(f.label("Le tableau", 42.0, RED));
+        p.spawn(f.label(&if day > 1 { format!("Journée {day}") } else { "Le tableau".into() }, 42.0, RED));
         for (k, (id, score)) in c.ranking.iter().enumerate() {
             let Some(i) = who(*id) else { continue };
             let node = Node {
@@ -197,7 +196,10 @@ fn ranking(p: &mut ChildSpawnerCommands, f: &Fonts, c: &Ceremony, me: u8, who: L
             });
             let many = |n: u32, one: &str, more: &str| format!("{n} {}", if n > 1 { more } else { one });
             let (pranks, winks) = (i.pranks.count_ones(), i.secrets.count_ones());
-            let line = format!("{}, {}", many(pranks, "bêtise", "bêtises"), many(winks, "clin d'œil", "clins d'œil"));
+            let mut line = format!("{}, {}", many(pranks, "bêtise", "bêtises"), many(winks, "clin d'œil", "clins d'œil"));
+            if i.crowns > 0 {
+                line += &format!(", {}", many(i.crowns.into(), "journée gagnée", "journées gagnées"));
+            }
             p.spawn(Node { padding: UiRect::left(px(76)), ..default() }).with_children(|p| {
                 p.spawn(f.text(&line, 19.0, 0x7a5c80));
             });
@@ -239,8 +241,8 @@ mod tests {
         }
         assert_eq!(seen, [Scene::Mayor, Scene::Rank(2), Scene::Rank(1), Scene::Rank(0), Scene::Board]);
         assert_eq!(scene(SPEECH + 0.1, 1).0, Scene::Rank(0), "seul, on monte quand même sur la première marche");
-        // Le tableau reste assez longtemps pour lire les seize prix possibles.
+        // Le tableau reste assez longtemps pour lire tous les prix, deux par personne au plus.
         let spent = SPEECH + 2.0 * STEP + CROWN;
-        assert!(game::play::CEREMONY - spent > 16.0 * AWARD + 3.0);
+        assert!(game::play::CEREMONY - spent > 2.0 * game::MAX_PLAYERS as f32 * AWARD + 3.0);
     }
 }

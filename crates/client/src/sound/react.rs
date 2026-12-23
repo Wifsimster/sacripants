@@ -3,7 +3,7 @@
 use bevy::audio::Volume;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use game::{BodyId, Emote, Event, FOLK, GATES, Item, Rank, Shot, secret};
+use game::{BodyId, Emote, Event, FOLK, Find, GATES, Item, Rank, Shot, secret};
 use world::island::DEEP;
 
 use super::{NEAR, Noise, Play, Voice, gain, noises, scale, speak};
@@ -186,7 +186,32 @@ fn listen(
             Event::Told { right, .. } => Play::new(if *right { Noise::Right } else { Noise::Wrong }),
             Event::FlashOver { .. } => Play::new(Noise::FlashOver),
             Event::Pet { at } => Play::at(Noise::Heart, Vec3::from(*at)),
-            Event::Dig { at } => Play::at(Noise::Dig, Vec3::from(*at)),
+            Event::Dig { at, find: Find::Stone, .. } => Play::at(Noise::Clang, Vec3::from(*at)),
+            Event::Dig { player: id, at, find, .. } => {
+                let at = Vec3::from(*at);
+                match find {
+                    Find::Chest | Find::Hoard => {
+                        play.write(Play::at(Noise::Latch, at).after(0.45));
+                        play.write(own(*id, Noise::Wish).after(0.6));
+                    }
+                    Find::Worm => {
+                        play.write(Play::at(Noise::Plop, at).speed(1.5).after(0.12));
+                    }
+                    Find::Button => {
+                        play.write(Play::at(Noise::Coin, at).after(0.12));
+                    }
+                    _ => {}
+                }
+                Play::at(Noise::Dig, at)
+            }
+            Event::Forage { player: id, .. } => Play::at(Noise::Crunch, player(*id)).loud(0.7).speed(1.15),
+            Event::Sand { at, crushed, .. } => {
+                let at = Vec3::from(*at);
+                if *crushed {
+                    play.write(Play::at(Noise::Land, at));
+                }
+                Play::at(Noise::Pat, at)
+            }
             Event::Joined(_) => Play::new(Noise::Joined),
             Event::Left(_) => Play::new(Noise::Joined).speed(0.7),
             _ => continue,
@@ -206,6 +231,8 @@ struct Was {
     gate: bool,
     /// Secondes affichées à la fin d'un défi.
     left: i32,
+    /// Secondes avant le prochain défi ; 0 quand rien ne s'annonce.
+    soon: i32,
 }
 
 fn changes((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), mut was: Local<Option<Was>>, mut play: MessageWriter<Play>) {
@@ -220,10 +247,19 @@ fn changes((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), mut was: Local
         iris: state.fixtures.iris,
         gate: state.fixtures.gate,
         left,
+        soon: state.herald.map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as i32),
     };
     let Some(old) = was.replace(is).filter(|old| *old != is) else { return };
     if is.flash && !old.flash {
         play.write(Play::new(Noise::Flash));
+    }
+    // Un coup de gong à l'annonce, un tic par seconde, et trois bips pour finir.
+    if is.soon > 0 && is.soon != old.soon {
+        play.write(match is.soon {
+            _ if old.soon == 0 => Play::new(Noise::Ask),
+            1..=3 => Play::new(Noise::Countdown).speed(if is.soon == 1 { 1.5 } else { 1.0 }),
+            _ => Play::new(Noise::Tick).speed(0.8),
+        });
     }
     if is.flash && old.flash && is.red != old.red {
         play.write(if is.red { Play::new(Noise::Whistle) } else { Play::new(Noise::Gate) });
@@ -294,7 +330,7 @@ fn modem(
     let calling = party.on() && !party.host && !party.ready();
     if calling
         && !*called
-        && let Some(source) = bank.ready.get(&super::Key::Noise(Noise::Modem))
+        && let Some(source) = bank.one(super::Key::Noise(Noise::Modem))
     {
         *called = true;
         commands.spawn((Modem, AudioPlayer(source.clone()), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain(set.sounds)))));

@@ -16,7 +16,7 @@ struct Sky {
     haze: vec4<f32>,      // couleur, densité
     zenith: vec4<f32>,    // le haut du ciel, étoiles
     wind: vec4<f32>,      // x, z, force, rafales
-    grass_a: vec4<f32>,
+    grass_a: vec4<f32>,   // couleur, recul de l'œil (1 d'ordinaire)
     grass_b: vec4<f32>,
     grass_c: vec4<f32>,
     sand: vec4<f32>,

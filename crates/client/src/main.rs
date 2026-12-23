@@ -5,6 +5,7 @@ mod decor;
 mod effects;
 mod eye;
 mod gala;
+mod holidays;
 mod hud;
 mod labels;
 mod look;
@@ -70,7 +71,7 @@ fn main() {
         ui::UiPlugin,
         menu::MenuPlugin,
     ));
-    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin, sound::SoundPlugin));
+    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin, holidays::HolidaysPlugin, sound::SoundPlugin));
     if photo {
         app.insert_resource(menu::Menu::photo());
     }

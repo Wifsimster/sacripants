@@ -1,11 +1,13 @@
 # Crédits
 
-**Sacripants !** est un jeu original. Personnages, décors, textes, musiques et bruitages ont été faits pour lui.
+**Sacripants !** est un jeu original. Personnages, décors, textes et musiques ont été faits pour lui.
 
 | Quoi | D'où |
 | --- | --- |
 | Modèles du village et de la nature | [Petit Peuple](https://github.com/Wifsimster/petit-peuple), complétés par `tools/models` |
-| Musiques et bruitages | calculés par le jeu au démarrage (`crates/client/src/sound`), aucun enregistrement |
+| Musiques et la plupart des bruitages | calculés par le jeu au démarrage (`crates/client/src/sound`) |
+| Bruits de pas, de sauts, de chutes et de pelle | montés à partir de [Impact Sounds](https://kenney.nl/assets/impact-sounds), Foley Sounds et [RPG Audio](https://kenney.nl/assets/rpg-audio) de [Kenney](https://kenney.nl), licence CC0 |
+| Le bruit de la mer | [Waves.ogg](https://commons.wikimedia.org/wiki/File:Waves.ogg), enregistré au bord du lac Ontario par Dsw4, domaine public |
 | Questions de culture | faits tirés de [Wikidata](https://www.wikidata.org), licence CC0 |
 | Police des titres | [Lilita One](https://fonts.google.com/specimen/Lilita+One), licence SIL OFL 1.1 (`OFL-LilitaOne.txt`) |
 | Police des textes | [Fredoka](https://fonts.google.com/specimen/Fredoka), licence SIL OFL 1.1 (`OFL-Fredoka.txt`) |

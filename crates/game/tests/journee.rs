@@ -28,6 +28,7 @@ impl Table {
             assert_eq!(g.join(&format!("Test {k}"), Looks::default(), [k as u8; 16]), Ok(k as u8));
         }
         g.act(0, Act::Start(15));
+        g.calm = true;
         let mut t = Self { g, heard: vec![], at: vec![Vec3::ZERO; players] };
         t.wait(0.5);
         for k in 0..players {
@@ -554,6 +555,8 @@ fn every_flash_runs_to_its_end() {
     let mut t = Table::new(2);
     for kind in FlashKind::ALL {
         t.heard.clear();
+        // Il est toujours assez tôt.
+        t.g.phase = play::MORNING;
         t.g.begin_flash(*kind);
         assert!(t.g.state().flash.is_some_and(|f| f.kind == *kind && !f.title.is_empty() && !f.text.is_empty()));
         // Le plus long est le concours de pêche.
@@ -731,9 +734,10 @@ fn every_water_has_its_fish() {
     let count = t.info(0).fish.count_ones();
     assert!(count >= 4, "{count}");
     // Une prise sert d'appât, et personne ne pêche dans l'herbe.
-    t.go(0, vec3(0.0, 1.0, 20.0));
+    let grass = |x: f32, z: f32| vec3(x, i.ground(x, z), z);
+    t.go(0, grass(0.0, 20.0));
     t.g.act(0, Act::Rod(true));
-    t.g.act(0, Act::Cast { to: [6.0, 1.0, 26.0] });
+    t.g.act(0, Act::Cast { to: grass(6.0, 26.0).to_array() });
     t.wait(3.0);
     assert_eq!(t.info(0).line, None);
     // Et l'on ne garde pas la canne en nageant.
@@ -880,7 +884,7 @@ fn the_dragon_never_overstays() {
     assert!(!t.g.fix.dragon && t.g.fix.stars == 0);
     // La journée se termine avant le vœu.
     let mut t = call_the_dragon(1);
-    t.g.act(0, Act::Skip);
+    t.g.act(0, Act::Skip(1));
     assert!(matches!(t.g.stage, Stage::Ceremony(_)) && !t.g.fix.dragon);
     // Et personne ne descend du podium avant la fin.
     t.wait(0.5);
@@ -1016,12 +1020,265 @@ fn eight_robots_play_a_whole_day() {
         secrets.count_ones()
     );
     assert!(biggest < 1100 && heaviest < 12_000);
-    // Et l'on revient au point de départ, prêts à recommencer.
+    let champions = g.players.iter().filter(|p| p.info.crowns == 1).count();
+    assert!(champions >= 1, "personne n'a gagné la journée");
+    // Et une nouvelle journée commence toute seule, avec les couronnes de la veille.
     for _ in 0..(50.0 / STEP) as u32 {
         g.step();
         g.drain();
     }
-    assert_eq!(g.stage, Stage::Lobby);
+    let s = g.state();
+    assert_eq!((&s.stage, s.day), (&Stage::Day { minutes: 12 }, 2));
+    assert!(s.players.iter().all(|p| p.score == 0 && p.pranks == 0));
+    assert_eq!(s.players.iter().filter(|p| p.crowns == 1).count(), champions);
+}
+
+#[test]
+fn days_follow_one_another_until_the_host_says_stop() {
+    let mut t = Table::new(2);
+    assert_eq!(t.g.state().day, 1);
+    t.go(0, buttons(&island())[0]);
+    t.g.act(0, Act::Skip(1));
+    assert!(matches!(t.g.stage, Stage::Ceremony(_)));
+    assert_eq!([0, 1].map(|k| t.info(k).crowns), [1, 0]);
+    // La remise des prix finie, on repart sans que personne n'ait rien demandé, même coupé un instant au mauvais moment.
+    t.wait(play::CEREMONY - 2.0);
+    t.g.leave(0);
+    t.wait(2.5);
+    assert_eq!((t.g.stage.clone(), t.g.state().day), (Stage::Day { minutes: 15 }, 2));
+    assert_eq!(t.g.join("Lulu", Looks::default(), [0; 16]), Ok(0));
+    assert_eq!((t.info(0).score, t.info(0).crowns), (0, 1));
+    // Entrée, tapée deux fois : la seconde ne termine pas la journée qui vient de se lever.
+    t.g.act(0, Act::Skip(2));
+    t.g.act(0, Act::Skip(2));
+    t.g.act(0, Act::Skip(2));
+    assert_eq!((t.g.stage.clone(), t.g.state().day), (Stage::Day { minutes: 15 }, 3));
+    // Qui ne revient pas finit par être oublié.
+    t.g.leave(1);
+    t.wait(95.0);
+    t.g.act(0, Act::Skip(3));
+    t.g.act(0, Act::Skip(3));
+    assert_eq!((t.g.state().players.len(), t.g.state().day), (1, 4));
+    t.g.act(1, Act::Lobby);
+    assert_ne!(t.g.stage, Stage::Lobby, "réservé à l'hôte");
+    // On arrête en pleine chasse au trésor : les pelles prêtées et son coffre s'en vont avec elle.
+    t.g.begin_flash(FlashKind::Treasure);
+    let lent = t.info(0).hold.unwrap();
+    t.g.fix.eaten.push(0);
+    t.g.act(0, Act::Lobby);
+    assert_eq!((t.g.stage.clone(), t.info(0).hold, t.g.fix.eaten.len()), (Stage::Lobby, None, 0));
+    assert!(t.g.whereabouts(lent).is_none(), "la pelle prêtée traîne encore");
+    // Une nouvelle série repart de zéro.
+    t.g.act(0, Act::Start(25));
+    assert_eq!((t.g.state().day, t.info(0).crowns), (1, 0));
+}
+
+#[test]
+fn every_contest_is_announced_and_none_comes_back_too_soon() {
+    let mut t = Table::new(2);
+    t.g.calm = false;
+    let (mut seen, mut warned) = (vec![], None);
+    while seen.len() < FlashKind::ALL.len() * 3 {
+        t.g.phase = play::MORNING;
+        t.wait(0.5);
+        let s = t.g.state();
+        if let Some(h) = s.herald {
+            assert!(s.flash.is_none() && h.at > t.g.tick - 1 && h.at <= t.g.tick + (flash::NOTICE / STEP) as u32 + 1, "{h:?}");
+            warned = Some(h.kind);
+        }
+        if let Some(f) = s.flash {
+            assert_eq!(warned.take(), Some(f.kind), "un défi sans préavis");
+            seen.push(f.kind);
+            while t.g.state().flash.is_some() {
+                t.wait(0.5);
+            }
+        }
+    }
+    // Trois tours : chacun passe une fois par tour, et jamais deux fois de suite.
+    for turn in seen.chunks(FlashKind::ALL.len()) {
+        let mut each = turn.to_vec();
+        each.sort();
+        each.dedup();
+        assert_eq!(each.len(), FlashKind::ALL.len(), "{seen:?}");
+    }
+    assert!(seen.windows(2).all(|w| w[0] != w[1]), "{seen:?}");
+}
+
+#[test]
+fn the_slide_starts_from_the_ground() {
+    let mut t = Table::new(1);
+    let isle = island();
+    let foot = isle.stairs[0];
+    t.go(0, foot);
+    let ground = Ground::new(isle.clone());
+    let state = t.g.state();
+    let view = View { island: &isle, places: &ground.places, state: &state, me: 0, at: foot, yaw: 0.0, bodies: &|_| None };
+    let first = &offers(&view)[0];
+    assert_eq!((first.label.as_str(), &first.act), ("Monter au toboggan", &Act::Sit(Some(Seat::Slide))));
+    t.g.act(0, Act::Sit(Some(Seat::Slide)));
+    assert_eq!(t.info(0).seat, Some(Seat::Slide));
+}
+
+/// Le numéro d'une place de cette sorte.
+fn rest(kind: world::Repose) -> (u8, Vec3) {
+    let isle = island();
+    let k = isle.rests.iter().position(|r| r.kind == kind).unwrap();
+    (k as u8, isle.rests[k].at)
+}
+
+#[test]
+fn lying_in_the_sun_has_its_limits() {
+    let mut t = Table::new(2);
+    let (k, at) = rest(world::Repose::Towel);
+    let seat = Seat::Rest(k);
+    t.go(0, at);
+    t.g.act(0, Act::Sit(Some(seat)));
+    // La serviette est prise.
+    t.go(1, at);
+    t.g.act(1, Act::Sit(Some(seat)));
+    assert_eq!((t.info(0).seat, t.info(1).seat), (Some(seat), None));
+    t.go(1, Vec3::new(0.0, 1.0, 9.0));
+    let before = t.info(0).score;
+    t.wait(33.0);
+    assert_eq!(t.info(0).tan, 3);
+    assert_eq!(t.info(0).score, before + 60);
+    // Se lever à temps donne de l'élan ; s'éterniser donne un coup de soleil.
+    t.g.act(0, Act::Sit(None));
+    assert_eq!(t.info(0).fx, Some(Fx::Pep));
+    t.g.act(0, Act::Sit(Some(seat)));
+    t.wait(30.0);
+    assert_eq!((t.info(0).tan, t.info(0).score), (4, before + 60));
+    t.g.act(0, Act::Sit(None));
+    t.wait(180.0);
+    assert!(t.info(0).tan < 4, "le coup de soleil finit par passer");
+}
+
+#[test]
+fn a_bench_is_for_sitting() {
+    let mut t = Table::new(1);
+    let isle = island();
+    let banc = isle.spot("banc").at;
+    let k = isle.rests.iter().position(|r| r.kind == world::Repose::Bench && r.at.distance(banc) < 1.2).expect("un banc à cet endroit");
+    t.go(0, isle.rests[k].at);
+    t.g.act(0, Act::Sit(Some(Seat::Rest(k as u8))));
+    assert!(t.found(0, secret::BENCH), "ce banc-là a une histoire");
+    t.g.act(0, Act::Sit(None));
+    // Un numéro inventé ne mène nulle part.
+    t.g.act(0, Act::Sit(Some(Seat::Rest(250))));
+    assert_eq!(t.info(0).seat, None);
+}
+
+#[test]
+fn the_spade_finds_worms_buttons_and_chests() {
+    let mut t = Table::new(1);
+    let spade = t.grab(0, Item::Shovel);
+    t.hear();
+    assert!(t.heard.iter().any(|e| matches!(&e.1, Event::Notice(n) if n.contains("Un coffre dort près"))));
+    // Sur les pavés, elle rebondit.
+    t.go(0, Vec3::new(0.0, island().ground(0.0, 8.0), 8.0));
+    t.g.act(0, Act::Dig);
+    t.hear();
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Dig { find: Find::Stone, .. })));
+    // Un pré retourné coup par coup finit par livrer de tout, et par mener au coffre.
+    let (mut worms, mut best) = (0, Heat::Cold);
+    'field: for r in 0..60 {
+        for c in 0..60 {
+            let (x, z) = (-60.0 + c as f32 * 3.4, -100.0 + r as f32 * 3.4);
+            if island().soil(x, z).is_none() {
+                continue;
+            }
+            t.heard.clear();
+            t.at[0] = Vec3::new(x, island().ground(x, z), z);
+            t.wait(0.6);
+            if t.info(0).hold != Some(spade) {
+                let at = t.at[0];
+                t.g.act(0, Act::Grab(spade));
+                t.at[0] = at;
+            }
+            t.g.act(0, Act::Dig);
+            t.hear();
+            worms = worms.max(t.info(0).worms);
+            for (_, e) in &t.heard {
+                if let Event::Dig { heat, find, .. } = e {
+                    best = best.max(*heat);
+                    if *find == Find::Chest && worms > 0 {
+                        break 'field;
+                    }
+                }
+            }
+        }
+    }
+    assert!(worms > 0 && best == Heat::Burning, "{worms} vers, au mieux {best:?}");
+    // Un ver en poche sert d'appât, sans y penser.
+    let worms = t.info(0).worms;
+    t.g.act(0, Act::Drop);
+    t.g.act(0, Act::Rod(true));
+    assert_eq!((t.info(0).bait, t.info(0).worms), (Some(Item::Worm), worms - 1));
+}
+
+#[test]
+fn berries_and_mushrooms_do_something() {
+    let mut t = Table::new(1);
+    let isle = island();
+    let mut felt = vec![];
+    let kinds = [world::Growth::Berries].into_iter().chain((0..world::island::SHROOMS as u8).map(world::Growth::Shroom));
+    for kind in kinds {
+        let k = isle.wild.iter().position(|w| w.kind == kind).unwrap();
+        t.go(0, isle.wild[k].at);
+        t.g.act(0, Act::Use(Place::Wild(k as u16)));
+        assert_eq!(t.g.fix.eaten.last(), Some(&(k as u16)), "{kind:?}");
+        felt.push(t.info(0).fx.unwrap());
+        // Déjà mangé : il faut attendre que ça repousse.
+        let eaten = t.g.fix.eaten.len();
+        t.g.act(0, Act::Use(Place::Wild(k as u16)));
+        assert_eq!(t.g.fix.eaten.len(), eaten);
+    }
+    assert_eq!(felt, [Fx::Pep, Fx::Giant, Fx::Tiny, Fx::Moon, Fx::Woozy, Fx::Fast]);
+    t.wait(112.0);
+    assert!(t.g.fix.eaten.is_empty() && t.info(0).fx.is_none());
+}
+
+#[test]
+fn a_castle_rises_and_falls() {
+    let mut t = Table::new(2);
+    let bac = island().spot("bac");
+    let feet = bac.local(0.0, 0.18, -0.4);
+    for id in [0, 1] {
+        t.go(id, feet);
+    }
+    let build = |t: &mut Table, id: u8| {
+        t.wait(0.5);
+        t.g.act(id, Act::Sculpt);
+    };
+    for _ in 0..3 {
+        build(&mut t, 0);
+    }
+    let castle = t.g.fix.castles[0];
+    assert_eq!((t.g.fix.castles.len(), castle.stage, castle.by), (1, 3, 0));
+    assert!(Vec3::from(castle.at).distance(bac.at) < 1.3, "en plein dans le bac");
+    // À deux, c'est mieux ; et l'un des deux finit toujours par craquer.
+    let before = [0, 1].map(|k| t.info(k).score);
+    build(&mut t, 1);
+    build(&mut t, 1);
+    assert_eq!(t.g.fix.castles[0].stage, Castle::DONE);
+    assert_eq!([0, 1].map(|k| t.info(k).score - before[k as usize]), [30, 60]);
+    t.g.act(1, Act::Trample);
+    t.hear();
+    assert!(t.g.fix.castles.is_empty());
+    assert!(t.heard.iter().any(|e| matches!(&e, (To::One(0), Event::Notice(n)) if n.contains("a piétiné votre château"))));
+    // Bâtir et piétiner à deux ne rapporte pas sans fin, ni à qui finit, ni à qui commence.
+    for _ in 0..6 {
+        build(&mut t, 0);
+        for _ in 0..4 {
+            build(&mut t, 1);
+        }
+        t.g.act(1, Act::Trample);
+    }
+    assert_eq!([0, 1].map(|k| t.info(k).score - before[k as usize]), [90, 180]);
+    // Pas de château sur les pavés.
+    t.go(0, Vec3::new(0.0, island().ground(0.0, 8.0), 8.0));
+    build(&mut t, 0);
+    assert!(t.g.fix.castles.is_empty());
 }
 
 #[test]

@@ -9,7 +9,7 @@ use game::{Act, BodyId, Event, FOLK, Fx, Item, Motion, Ring, STEP, Seat, Shot, S
 use world::island::DEEP;
 use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
-use world::{Did, Intent, Island, Scene, Walker};
+use world::{Did, Intent, Island, Repose, Scene, Walker};
 
 use crate::eye::Eye;
 use crate::hud::decide;
@@ -44,6 +44,10 @@ struct Rail {
     side: f32,
     hop: f32,
     hop_v: f32,
+    /// Ce qu'il reste à grimper avant la glissade.
+    climb: f32,
+    /// Plus aucune touche appuyée depuis qu'on est assis : la prochaine nous relèvera.
+    idle: bool,
 }
 
 /// Celui ou celle qu'on dirige.
@@ -65,6 +69,10 @@ pub struct Hero {
     pub glow: f32,
     /// Prochain coup de poing ou prochaine boule possible.
     ready: f32,
+    /// La pelle est en l'air : elle touchera terre à cet instant.
+    spade: Option<f32>,
+    /// Pas de nouvelle glissade avant cet instant.
+    slid: f32,
     ninja: bool,
     /// Dernier appui sur la touche avant.
     tap: f32,
@@ -86,7 +94,7 @@ impl Hero {
     /// Comme neuf, pour une nouvelle partie.
     pub fn reset(&mut self) {
         (self.stun, self.does, self.seat, self.leaving) = (0.0, None, None, false);
-        (self.power, self.glow, self.ninja, self.crossed) = (None, 0.0, false, false);
+        (self.power, self.glow, self.ninja, self.crossed, self.spade) = (None, 0.0, false, false, None);
     }
 }
 
@@ -130,6 +138,8 @@ fn arrive(mut commands: Commands, land: Res<Land>) {
         power: None,
         glow: 0.0,
         ready: 0.0,
+        spade: None,
+        slid: 0.0,
         ninja: false,
         tap: -1.0,
         crossed: false,
@@ -156,6 +166,16 @@ pub fn swing_angle(island: &Island, k: u8, at: Vec3) -> f32 {
     let (hook, yaw) = hook(island, k);
     let l = Quat::from_rotation_y(-yaw) * (at - hook);
     l.z.atan2(-l.y)
+}
+
+/// De quoi l'on s'allonge : un transat ou une serviette, et de combien le dos y est relevé.
+pub fn lounging(island: &Island, seat: Option<Seat>) -> Option<f32> {
+    let Some(Seat::Rest(k)) = seat else { return None };
+    match island.rests.get(k as usize)?.kind {
+        Repose::Deck => Some(0.72),
+        Repose::Towel => Some(0.0),
+        Repose::Bench | Repose::Ground => None,
+    }
 }
 
 /// À `s` mètres du départ : où, et vers où. `None` au bout.
@@ -192,6 +212,12 @@ impl Hero {
                 let out = flat(yaw) * way * full * 1.6 + Vec3::Y * (5.0 + full * 0.6);
                 (at, yaw, flat(yaw) * speed, jump.then_some(out))
             }
+            Seat::Slide if r.climb > 0.0 => {
+                let [foot, top] = island.stairs;
+                r.climb -= 3.1 * dt;
+                let up = (top - foot).normalize();
+                (top - up * r.climb.max(0.0), up.x.atan2(up.z), up * 3.1, None)
+            }
             Seat::Slide => {
                 r.s += r.v * dt;
                 match along(&island.chute, r.s) {
@@ -225,6 +251,12 @@ impl Hero {
                         (self.walker.at, self.walker.yaw, self.walker.vel, Some(dir * r.v + Vec3::Y * 5.0))
                     }
                 }
+            }
+            Seat::Rest(k) => {
+                let Some(rest) = island.rests.get(k as usize) else { return Some(Vec3::Y * 2.0) };
+                r.idle |= keys == Vec2::ZERO;
+                let up = jump || (r.idle && keys != Vec2::ZERO);
+                (rest.at, rest.yaw, Vec3::ZERO, up.then_some(flat(rest.yaw) * 2.6 + Vec3::Y * 4.2))
             }
             Seat::Roundabout => {
                 let a = toys.angle + r.s;
@@ -267,6 +299,14 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
             Event::Slap { by, .. } if *by == me => hero.does(Stance::Punch, now + 0.3),
             Event::Catch { player, fish, .. } if *player == me => {
                 hero.does(if fish.junk() { Stance::Laugh } else { Stance::Cheer }, now + 2.2);
+            }
+            // Se pencher pour cueillir ou pour tasser le sable ; sauter à pieds joints sur ce qui dépasse.
+            Event::Forage { player, .. } | Event::Sand { player, crushed: false, .. } if *player == me => {
+                hero.does(Stance::Sneak, now + 0.4);
+            }
+            Event::Sand { player, crushed: true, .. } if *player == me => {
+                let dir = vec3(hero.walker.yaw.sin() * 1.5, 6.4, hero.walker.yaw.cos() * 1.5);
+                hero.walker.launch(dir, 0.1);
             }
             Event::Emote { player, emote } if *player == me => {
                 let long = matches!(emote.stance(), Stance::Sit | Stance::Dance);
@@ -363,9 +403,16 @@ fn steer(
         (Some(s), None) if !hero.leaving => {
             hero.seat = Some(s);
             hero.rail = Rail { v: if matches!(s, Seat::Swing(_)) { 0.7 } else { 3.0 }, ..default() };
-            if s == Seat::Roundabout {
-                let from = hero.walker.at - land.0.spot("tourniquet").at;
-                hero.rail.s = from.x.atan2(from.z) - toys.angle;
+            match s {
+                Seat::Roundabout => {
+                    let from = hero.walker.at - land.0.spot("tourniquet").at;
+                    hero.rail.s = from.x.atan2(from.z) - toys.angle;
+                }
+                // Pris par le pied de l'échelle : d'abord, on monte.
+                Seat::Slide if hero.walker.at.y < land.0.chute[0].y - 1.5 => {
+                    hero.rail.climb = land.0.stairs[0].distance(land.0.stairs[1]);
+                }
+                _ => {}
             }
             hero.does = None;
         }
@@ -397,7 +444,12 @@ fn steer(
         }
         stance = Stance::Held;
     } else if let Some(seat) = hero.seat.filter(|_| hero.stun <= 0.0 && !frozen) {
-        stance = Stance::Seat;
+        stance = match seat {
+            Seat::Rest(_) if lounging(&land.0, Some(seat)).is_some() => Stance::Bask,
+            Seat::Rest(_) => Stance::Rest,
+            Seat::Slide if hero.rail.climb > 0.0 => Stance::Climb,
+            _ => Stance::Seat,
+        };
         if let Some(out) = hero.sit(seat, &land.0, &toys, held, jump, dt) {
             hero.walker.launch(out, 0.25);
             (hero.seat, hero.leaving) = (None, true);
@@ -410,6 +462,10 @@ fn steer(
     } else {
         let ahead = eye.ahead();
         let mut dir = (ahead * held.y + vec2(-ahead.y, ahead.x) * held.x).normalize_or_zero();
+        if fx == Some(Fx::Woozy) {
+            // Les jambes ont leur idée sur la question.
+            dir = Vec2::from_angle((now * 1.9).sin() * 0.75).rotate(dir);
+        }
         // Quand ça tire au bout de la ligne, on ne va nulle part.
         if hero.stun > 0.0 || frozen || rod.fight.is_some() {
             (dir, jump) = (Vec2::ZERO, false);
@@ -419,14 +475,28 @@ fn steer(
             _ if hero.glow > 0.0 => 0.35,
             _ if carrying || made.is_some_and(|m| m.heavy()) => 0.72,
             _ if fx == Some(Fx::Fast) => 1.75,
-            _ if fx == Some(Fx::Giant) => 1.45,
+            _ if matches!(fx, Some(Fx::Giant | Fx::Pep)) => 1.45,
+            _ if fx == Some(Fx::Woozy) => 0.8,
             _ if hero.ninja && !calm => 1.2,
             _ if riding => 1.15,
             _ => 1.0,
         };
-        let intent = Intent { dir, run: !calm, jump, held: keys.pressed(KeyCode::Space) && !focus.busy, glide: hen, speed };
+        let (spring, light) = match fx {
+            Some(Fx::Pep) => (0.28, 0.0),
+            Some(Fx::Moon) => (0.1, 0.62),
+            Some(Fx::Tiny) => (-0.12, 0.0),
+            _ => (0.0, 0.0),
+        };
+        let held = keys.pressed(KeyCode::Space) && !focus.busy;
+        let intent = Intent { dir, run: !calm, jump, held, glide: hen, speed, spring, light };
         hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
         let w = &hero.walker;
+        // Les pieds sur la glissière et les mains libres : la pente fait le reste.
+        let idle = item.is_none() && !carrying && !riding && me.as_ref().is_some_and(|m| !m.rod);
+        if idle && w.grounded && now > hero.slid && w.at.distance(land.0.chute[0]) < 0.75 {
+            hero.slid = now + 1.2;
+            party.act(Act::Sit(Some(Seat::Slide)));
+        }
         let moving = vec2(w.vel.x, w.vel.z).length() > 0.4;
         if dir != Vec2::ZERO && hero.does.is_some_and(|d| d.1 > now + 0.35) {
             hero.does = None;
@@ -528,9 +598,17 @@ fn steer(
         let gap = (w.yaw + PI - eye.yaw + PI).rem_euclid(TAU) - PI;
         eye.yaw += gap * (1.0 - (-2.6 * dt).exp());
     }
-    // Un géant se regarde de plus loin.
-    let (up, wide) = if fx == Some(Fx::Giant) { (3.4, 2.0) } else { (1.35, 1.0) };
+    // Un géant se regarde de plus loin, un lutin de plus près.
+    let (up, wide) = match fx {
+        Some(Fx::Giant) => (3.4, 2.0),
+        Some(Fx::Tiny) => (0.75, 0.62),
+        _ if matches!(stance, Stance::Bask | Stance::Rest) => (0.75, 1.0),
+        _ => (1.35, 1.0),
+    };
     let far = eye.far * wide;
+    eye.wide = wide.max(1.0);
+    let sway = if fx == Some(Fx::Woozy) { (now * 1.4).sin() * 0.2 } else { 0.0 };
+    eye.roll += (sway - eye.roll) * (1.0 - (-3.0 * dt).exp());
     // Canne en main, on regarde par-dessus l'épaule : sa propre tête cacherait le bouchon.
     let aside = if me.as_ref().is_some_and(|m| m.rod) { vec3(-eye.ahead().y, 0.35, eye.ahead().x) * 1.15 } else { Vec3::ZERO };
     follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up + aside, far, sliding, dt);
@@ -648,23 +726,42 @@ fn hands(
         && !me.rod
         && me.fx != Some(Fx::Snowman);
     if !free {
-        (hero.power, hero.glow) = (None, 0.0);
+        (hero.power, hero.glow, hero.spade) = (None, 0.0, None);
         return;
     }
     let look = eye.look();
+    let held = me.hold.and_then(|h| party.state.as_ref()?.prop(h)).map(|p| p.item);
+    let tool = held.filter(|i| i.tool().is_some());
     let full = me.hold.is_some() || me.carry.is_some();
     let ahead = eye.ahead();
     let face = ahead.x.atan2(ahead.y);
+    // Le fer touche terre à la fin du geste, quand l'hôte sait déjà vers où l'on s'est tourné.
+    if hero.spade.take_if(|at| now >= *at).is_some() && tool == Some(Item::Shovel) {
+        party.act(Act::Dig);
+    }
+    if let Some(tool) = tool.filter(|_| hero.power.is_none() && now > hero.ready) {
+        // Un outil sert au clic gauche. La pelle continue tant que l'on tient le bouton.
+        if tool == Item::Shovel && mouse.pressed(MouseButton::Left) && hero.walker.grounded {
+            (hero.ready, hero.spade) = (now + 0.66, Some(now + 0.24));
+            hero.walker.yaw = face;
+            hero.does(Stance::Dig, now + 0.52);
+        } else if tool != Item::Shovel && mouse.just_pressed(MouseButton::Left) {
+            hero.ready = now + 0.4;
+            party.act(Act::Eat);
+        }
+    }
     if full {
-        // Plus on tient, plus ça part loin.
-        if mouse.just_pressed(MouseButton::Left) {
+        // Le reste se lance, avec l'un ou l'autre bouton. Plus on tient, plus ça part loin.
+        let throws = |b: MouseButton| b == MouseButton::Right || tool.is_none();
+        let both = [MouseButton::Left, MouseButton::Right];
+        if both.into_iter().any(|b| throws(b) && mouse.just_pressed(b)) {
             hero.power = Some(0.0);
         }
         if let Some(p) = hero.power {
             hero.walker.yaw = face;
             let p = (p + dt / 0.8).min(1.0);
             hero.power = Some(p);
-            if !mouse.pressed(MouseButton::Left) {
+            if !both.into_iter().any(|b| throws(b) && mouse.pressed(b)) {
                 hero.power = None;
                 let dir = (look + Vec3::Y * 0.3).normalize();
                 party.act(Act::Throw { dir: dir.to_array(), power: p });

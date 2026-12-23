@@ -304,7 +304,8 @@ fn beacon(
         return;
     };
     let eye = lens.at.translation();
-    let (half, mid) = (lens.size / 2.0 - vec2(110.0, 150.0), lens.size / 2.0);
+    // Ni sous le panneau du défi, en haut, ni sous les bulles, en bas.
+    let (half, mid) = (lens.size / 2.0 - vec2(110.0, 236.0), lens.size / 2.0);
     let local = lens.at.affine().inverse().transform_point3(goal);
     let spot = lens.see(goal).filter(|_| local.z < -0.5).map(|p| p - mid);
     let p = match spot {

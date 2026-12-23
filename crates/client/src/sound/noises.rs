@@ -19,7 +19,7 @@ noises! {
     // Les pieds.
     Grass, Stone, Wood, Snow, Sand, Wet, Jump, Land, Boing,
     // Les mains.
-    Punch, Miss, Ko, Grab, Throw, Splat, Thud, Splash, Crunch, Puff, Whoosh, Knock, Dig,
+    Punch, Miss, Ko, Grab, Throw, Splat, Thud, Splash, Crunch, Puff, Whoosh, Knock, Dig, Clang, Pat,
     // La canne à pêche.
     Cast, Plop, Nibble, Bite, Zip, Reel, Snap, Slap, Catch,
     // Les bêtes et les gens.
@@ -43,7 +43,15 @@ impl Noise {
     pub const LOOPS: [Noise; 8] =
         [Noise::Sea, Noise::Wind, Noise::Crickets, Noise::Fire, Noise::Ring, Noise::Track, Noise::Sled, Noise::Glow];
 
-    pub fn make(self) -> Vec<u8> {
+    /// Ce bruit, en une ou plusieurs prises.
+    pub fn takes(self) -> Vec<Vec<u8>> {
+        match super::takes::recorded(self) {
+            [] => vec![self.make()],
+            real => real.iter().map(|b| b.to_vec()).collect(),
+        }
+    }
+
+    fn make(self) -> Vec<u8> {
         let seed = self as u32 * 7 + 1;
         let c = |seconds: f32| Clip::new(seconds, seed);
         let flat = |f: f32| move |_: f32| f;
@@ -51,30 +59,9 @@ impl Noise {
         let slide = |a: f32, b: f32| move |u: f32| a * (b / a).powf(u);
         let glock: &[(f32, f32, f32)] = &[(1.0, 1.0, 1.0), (2.76, 0.4, 0.35), (5.4, 0.2, 0.15)];
         match self {
-            Noise::Grass => {
-                c(0.13).hiss(0.0, 0.12, 1.0, |u| (2600.0 - 900.0 * u, 0.9), swell).hiss(0.0, 0.05, 0.7, |_| (240.0, 1.0), ping).wav(0.22)
-            }
-            Noise::Stone => c(0.09)
-                .hiss(0.0, 0.03, 1.0, |_| (1900.0, 1.6), ping)
-                .tone(0.0, 0.07, 0.9, Sine, slide(230.0, 120.0), ping)
-                .hiss(0.02, 0.05, 0.4, |_| (3800.0, 1.0), ping)
-                .wav(0.3),
-            Noise::Wood => {
-                c(0.12).tone(0.0, 0.11, 1.0, Tri, slide(210.0, 130.0), ping).hiss(0.0, 0.03, 0.6, |_| (900.0, 2.0), ping).wav(0.34)
-            }
-            Noise::Snow => {
-                c(0.19).hiss(0.0, 0.17, 0.6, |_| (1500.0, 0.7), swell).grains(0.01, 0.13, 0.9, 16, 0.02, (900.0, 3400.0)).wav(0.32)
-            }
-            Noise::Sand => c(0.15).hiss(0.0, 0.14, 1.0, |u| (1700.0 + 900.0 * u, 0.6), swell).wav(0.2),
-            Noise::Wet => c(0.24)
-                .hiss(0.0, 0.2, 0.8, |u| (900.0 + 1300.0 * u, 1.2), swell)
-                .tone(0.04, 0.09, 0.4, Sine, slide(420.0, 900.0), swell)
-                .tone(0.11, 0.07, 0.3, Sine, slide(600.0, 1300.0), swell)
-                .wav(0.32),
-            Noise::Jump => c(0.17).tone(0.0, 0.16, 1.0, Sine, slide(250.0, 560.0), |u| (1.0 - u).powi(2)).wav(0.24),
-            Noise::Land => {
-                c(0.2).tone(0.0, 0.16, 1.0, Sine, slide(150.0, 60.0), ping).hiss(0.0, 0.1, 0.5, |_| (700.0, 0.8), ping).wav(0.42)
-            }
+            // Ceux-là sont enregistrés : voir `takes.rs`.
+            Noise::Grass | Noise::Stone | Noise::Wood | Noise::Snow | Noise::Sand | Noise::Wet | Noise::Jump | Noise::Land => vec![],
+            Noise::Dig | Noise::Clang | Noise::Pat | Noise::Sea => vec![],
             Noise::Boing => c(0.5)
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),
@@ -128,9 +115,6 @@ impl Noise {
                     k = k.tone(at, 0.12, 1.0, Tri, slide(260.0, 170.0), ping).hiss(at, 0.03, 0.8, |_| (1300.0, 1.5), ping);
                 }
                 k.room(0.15, 0.4).wav(0.55)
-            }
-            Noise::Dig => {
-                c(0.5).hiss(0.0, 0.2, 1.0, |u| (900.0 + 900.0 * u, 0.9), swell).grains(0.2, 0.26, 0.7, 20, 0.025, (500.0, 2200.0)).wav(0.5)
             }
 
             Noise::Cast => c(0.95)
@@ -569,17 +553,6 @@ impl Noise {
             .hiss(1.05, 1.9, 0.5, |_| (5200.0, 0.6), |u| (1.0 - u).powi(2))
             .wav(0.72),
 
-            Noise::Sea => c(17.0)
-                .hiss(
-                    0.0,
-                    17.0,
-                    1.0,
-                    |u| (420.0 + 260.0 * (u * 17.0 / 5.3 * TAU).sin(), 0.5),
-                    |u| 0.45 + 0.4 * (u * 17.0 / 5.3 * TAU).sin(),
-                )
-                .hiss(0.0, 17.0, 0.35, |_| (2600.0, 0.5), |u| (0.5 + 0.5 * (u * 17.0 / 5.3 * TAU - 0.9).sin()).powi(3))
-                .looped(1.5)
-                .wav(0.5),
             Noise::Wind => c(15.0)
                 .hiss(
                     0.0,
@@ -727,7 +700,7 @@ mod tests {
 
     #[test]
     fn every_noise_is_heard_and_clean() {
-        for n in Noise::ALL {
+        for n in Noise::ALL.iter().filter(|n| super::super::takes::recorded(**n).is_empty()) {
             let s = samples(&n.make());
             let peak = s.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
             assert!(s.iter().all(|v| v.is_finite()) && (0.05..1.0).contains(&peak), "{n:?} : crête {peak}");

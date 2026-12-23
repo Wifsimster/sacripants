@@ -53,6 +53,9 @@ impl State {
             && self.props.iter().filter_map(|p| p.fish).chain(self.best_fish.map(|b| b.1)).all(Fish::sane)
             && (self.fixtures.order as usize) < FISH.len()
             && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
+            && self.fixtures.eaten.len() < 1000
+            && self.fixtures.castles.len() <= holidays::MOST_CASTLES
+            && self.fixtures.castles.iter().all(|c| point(&c.at) && c.yaw.is_finite() && (1..=Castle::DONE).contains(&c.stage))
             && self.race.is_none_or(|r| r.1.is_finite())
     }
 }
@@ -72,7 +75,8 @@ impl Event {
             | Event::Sneeze { at }
             | Event::Rocket { at, .. }
             | Event::Pet { at }
-            | Event::Dig { at }
+            | Event::Dig { at, .. }
+            | Event::Sand { at, .. }
             | Event::Plop { at }
             | Event::Slap { at, .. } => point(at),
             Event::Thud { at, force } | Event::Splash { at, force } => point(at) && within(*force, 4.0),

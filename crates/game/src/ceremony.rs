@@ -7,7 +7,7 @@ use crate::*;
 /// Un prix : son nom, ce qu'on mesure, le minimum pour l'obtenir, et la phrase qui va avec.
 type Prize = (&'static str, fn(&Tally) -> f32, f32, fn(f32) -> String);
 
-const PRIZES: [Prize; 17] = [
+const PRIZES: [Prize; 20] = [
     ("Poids plume", |t| t.punched as f32, 4.0, |v| format!("A encaissé {v} coups de poing sans jamais apprendre.")),
     ("Gant d'or", |t| t.punches as f32, 6.0, |v| format!("{v} coups de poing donnés. Avec amour.")),
     ("Abominable enfant des neiges", |t| t.snow as f32, 4.0, |v| format!("{v} boules de neige en plein dans le mille.")),
@@ -30,7 +30,19 @@ const PRIZES: [Prize; 17] = [
     ("Capitaine d'eau douce", |t| t.fish as f32, 4.0, |v| format!("{v} poissons, tous convaincus de l'avoir laissé gagner.")),
     ("Histoire de pêcheur", |t| t.biggest, 90.0, |v| format!("« Grand comme ça ! » Pour une fois, c'était vrai : {} cm.", v as u32)),
     ("Porte-chapeaux", |t| t.hats as f32, 2.0, |v| format!("{v} couvre-chefs essayés, une seule tête.")),
+    ("Taupe d'honneur", |t| t.holes as f32, 12.0, |v| format!("{v} trous. On ne marche plus tranquille nulle part.")),
+    (
+        "Maçon des sables",
+        |t| t.castles as f32,
+        1.0,
+        |v| format!("{v} château{} fini{}, sans permis de construire.", s(v), s(v)).replace("châteaus", "châteaux"),
+    ),
+    ("Vacancier modèle", |t| t.rested, 45.0, |v| format!("{} secondes à ne rien faire. Un travail d'artiste.", v as u32)),
 ];
+
+fn s(n: f32) -> &'static str {
+    if n > 1.0 { "s" } else { "" }
+}
 
 fn prizes(players: &[Player]) -> Vec<Award> {
     // Pour chaque prix, le meilleur ; puis on distribue du plus mérité au moins mérité, deux par personne au plus.
@@ -67,7 +79,13 @@ impl Game {
         let mut ranking: Vec<_> = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id, p.info.score)).collect();
         ranking.sort_by_key(|r| std::cmp::Reverse(r.1));
         let awards = prizes(&self.players);
-        (self.flash, self.stage_since, self.phase) = (None, self.now, self.phase.clamp(0.70, 0.78));
+        // La première marche, à égalité, se partage. Avec zéro point, elle ne vaut rien.
+        let top = ranking.first().map_or(0, |r| r.1);
+        for p in self.players.iter_mut().filter(|p| top > 0 && p.info.online && p.info.score == top) {
+            p.info.crowns = p.info.crowns.saturating_add(1);
+        }
+        self.drop_flash();
+        (self.stage_since, self.phase) = (self.now, self.phase.clamp(0.70, 0.78));
         self.later.retain(|l| matches!(l.1, Later::FireAgain | Later::GiantSleeps));
         if self.fix.dragon {
             self.happen(Later::DragonLeaves);
@@ -97,7 +115,7 @@ impl Game {
             let when = 9.0 + k as f32 * 1.3 + self.dice.next();
             self.soon(when, Later::Rocket { at, color: k % 6 });
         }
-        self.stage = Stage::Ceremony(Ceremony { ranking, awards });
+        self.stage = Stage::Ceremony(Ceremony { ranking, awards, since: self.tick });
     }
 }
 
@@ -108,5 +126,7 @@ mod tests {
     #[test]
     fn prizes_read_well() {
         assert_eq!(PRIZES[6].3(2345.0), "2,3 km à pied. Et ça use, ça use.");
+        assert_eq!(PRIZES[18].3(1.0), "1 château fini, sans permis de construire.");
+        assert_eq!(PRIZES[18].3(3.0), "3 châteaux finis, sans permis de construire.");
     }
 }

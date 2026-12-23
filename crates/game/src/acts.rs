@@ -43,9 +43,15 @@ impl Game {
                 }
                 return;
             }
-            Act::Skip => {
-                if id == 0 {
+            Act::Skip(day) => {
+                if id == 0 && day == self.day {
                     self.skip();
+                }
+                return;
+            }
+            Act::Lobby => {
+                if id == 0 && self.stage != Stage::Lobby {
+                    self.back_to_lobby();
                 }
                 return;
             }
@@ -148,6 +154,9 @@ impl Game {
             Act::Strike => self.strike(id),
             Act::Land(won) => self.land(id, won),
             Act::Slap(body) => self.slap(id, body),
+            Act::Dig => self.dig(id),
+            Act::Sculpt => self.sculpt(id),
+            Act::Trample => self.trample(id),
             _ => {}
         }
     }
@@ -361,6 +370,9 @@ impl Game {
         }
         self.take(id, body);
         self.pinch(id, body, at);
+        if item == Item::Shovel {
+            self.whisper(id);
+        }
     }
 
     /// Ce qu'il en coûte de prendre ceci là où c'était, à la main ou à l'hameçon.
@@ -538,9 +550,10 @@ impl Game {
         let Some(p) = self.player(id) else { return };
         let (at, was) = (p.at, p.info.seat);
         if let Some(want) = seat {
-            let Some((_, to, reach)) = seats(&self.island).into_iter().find(|s| s.0 == want) else { return };
-            let taken = matches!(want, Seat::Swing(_)) && self.players.iter().any(|p| p.info.id != id && p.info.seat == Some(want));
-            if taken || p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some() || !self.close(id, to, reach) {
+            // Le toboggan se prend par le haut, ou par l'échelle.
+            let here = seats(&self.island).into_iter().any(|(s, to, reach)| s == want && self.close(id, to, reach));
+            let taken = want.single() && self.players.iter().any(|p| p.info.id != id && p.info.seat == Some(want));
+            if taken || p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some() || !here {
                 return;
             }
         }
@@ -549,7 +562,15 @@ impl Game {
         match was {
             Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some((at, now)),
             Some(Seat::Sled) if seat.is_none() => p.sledded = now,
+            Some(Seat::Rest(_)) if seat.is_none() => self.get_up(id),
             _ => {}
+        }
+        // Ce banc-là a quelque chose à raconter.
+        if let Some(Seat::Rest(k)) = seat
+            && let Some(rest) = self.island.rests.get(k as usize)
+            && flat(rest.at).distance(flat(self.island.spot("banc").at)) < 1.2
+        {
+            self.read(id, secret::BENCH);
         }
     }
 
@@ -563,11 +584,14 @@ impl Game {
         self.wink(id, k);
     }
 
-    fn use_place(&mut self, id: PlayerId, place: Place) {
+    pub(crate) fn use_place(&mut self, id: PlayerId, place: Place) {
         let now = self.now;
         let Some((spot, reach)) = self.places.at(place, &self.island, self.fix.phone) else { return };
         if !self.close(id, spot, reach) {
             return;
+        }
+        if let Place::Wild(k) = place {
+            return self.forage(id, k);
         }
         let held = self.player(id).and_then(|p| p.info.hold).and_then(|h| Some((h, self.prop(h)?.item)));
         let free = held.is_none() && self.player(id).is_some_and(|p| p.info.carry.is_none());
@@ -695,7 +719,7 @@ impl Game {
             Place::Slate => self.slate(id),
             Place::Dig(k) if held.is_some_and(|h| h.1 == Item::Shovel) && self.fix.dug & (1 << k) == 0 => {
                 self.fix.dug |= 1 << k;
-                self.tell(To::All, Event::Dig { at: spot.to_array() });
+                self.tell(To::All, Event::Dig { player: id, at: spot.to_array(), find: Find::Hoard, heat: Heat::Burning });
                 self.soon(160.0, Later::DigAgain(k));
                 self.gild(id, 3);
                 self.reward(id, 60, "Un trésor enfoui");
@@ -710,7 +734,6 @@ impl Game {
                         let away = self.player(id).map_or(Vec2::Y, |p| (flat(p.at) - flat(spot)).normalize_or(Vec2::Y));
                         self.fling(id, vec3(away.x * 12.0, 9.0, away.y * 12.0), 0.8, None);
                     }
-                    secret::BENCH => self.tell(To::All, Event::Emote { player: id, emote: Emote::Sit }),
                     _ => {}
                 }
             }

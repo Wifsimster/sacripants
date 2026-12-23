@@ -8,6 +8,6 @@ pub mod secrets;
 pub mod signs;
 
 pub use glam;
-pub use island::{Island, Solid, Spot, Thing, facing};
+pub use island::{Growth, Island, Repose, Rest, Soil, Solid, Spot, Thing, Wild, facing};
 pub use phys::{Did, Intent, Scene, Walker, turn};
 pub use rapier3d as rapier;

@@ -1,0 +1,129 @@
+"""Prépare les sons enregistrés du jeu : coupe, filtre, mélange et met tout au même niveau.
+
+    python tools/sounds/make.py <dossier des sources>
+
+Il faut numpy et ffmpeg. Les sources ne sont pas dans le dépôt :
+  <sources>/impact   le contenu de « Impact Sounds » de Kenney (https://kenney.nl/assets/impact-sounds), CC0
+  <sources>/foley    le contenu de « Foley Sounds » de Kenney, CC0
+  <sources>/rpg      le contenu de « RPG Audio » de Kenney (https://kenney.nl/assets/rpg-audio), CC0
+  <sources>/waves.ogg  https://commons.wikimedia.org/wiki/File:Waves.ogg, domaine public
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+RATE = 44100
+SRC = Path(sys.argv[1])
+OUT = Path(__file__).resolve().parents[2] / "crates" / "client" / "sounds"
+
+
+def load(path, extra="", channels=1):
+    chain = f"aresample={RATE}" + (f",{extra}" if extra else "")
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-af", chain, "-ac", str(channels), "-ar", str(RATE), "-f", "f32le", "-"],
+        check=True, capture_output=True).stdout
+    return np.frombuffer(raw, np.float32).reshape(-1, channels).astype(np.float64)
+
+
+def save(name, x, quality):
+    OUT.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(x.shape[1]), "-i", "-",
+         "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", str(quality), str(OUT / name)],
+        input=x.astype(np.float32).tobytes(), check=True)
+
+
+def loudest(x, window=0.08):
+    """La plus forte puissance sur un court instant : ce que l'oreille retient d'un choc."""
+    n = max(1, int(window * RATE))
+    total = np.cumsum(np.concatenate([np.zeros(n), (x ** 2).mean(axis=1)]))
+    return float(np.sqrt((total[n:] - total[:-n]).max() / n))
+
+
+def mix(layers, seconds, level, tone):
+    """`layers` : (fichier, force, vitesse, retard, début). `tone` : filtres ffmpeg appliqués à chaque couche."""
+    n = int(seconds * RATE)
+    out = np.zeros((n, 1))
+    for path, force, speed, delay, start in layers:
+        x = load(path, f"asetrate={int(RATE * speed)},aresample={RATE},{tone}")
+        if start is None:
+            # Commence au premier vrai bruit.
+            loud = np.abs(x[:, 0]) > 0.04 * np.abs(x).max()
+            x = x[max(0, int(loud.argmax()) - int(0.002 * RATE)):]
+        else:
+            x = x[int(start * RATE):]
+        x = x / max(1e-6, loudest(x)) * force
+        at = int(delay * RATE)
+        x = x[: n - at].copy()
+        # Une source coupée net claquerait.
+        end = min(len(x), int(0.008 * RATE))
+        x[-end:] *= np.linspace(1, 0, end)[:, None]
+        out[at:at + len(x)] += x
+    ramp = np.ones(n)
+    rise, fall = int(0.003 * RATE), int(seconds * 0.45 * RATE)
+    ramp[:rise] = np.linspace(0, 1, rise)
+    ramp[-fall:] = np.cos(np.linspace(0, np.pi / 2, fall)) ** 2
+    out *= ramp[:, None]
+    out *= level / loudest(out)
+    return np.tanh(out / 0.9) * 0.9
+
+
+def sea():
+    """Cinquante secondes de vagues, dont la fin se fond dans le début."""
+    first, long, cross = 46.0, 52.0, 5.0
+    x = load(SRC / "waves.ogg", "highpass=f=110,highpass=f=110,lowpass=f=9500", 2)
+    x = x[int(first * RATE): int((first + long + cross) * RATE)]
+    # La grosse vague ne couvre pas les autres.
+    step = RATE // 4
+    blocks = np.sqrt((x[: len(x) // step * step] ** 2).mean(axis=1).reshape(-1, step).mean(axis=1))
+    bell = np.hanning(9) / np.hanning(9).sum()
+    slow = np.convolve(np.pad(blocks, 4, mode="edge"), bell, mode="valid")
+    slow = np.interp(np.arange(len(x)), (np.arange(len(slow)) + 0.5) * step, slow)
+    x = x * ((np.median(slow) / slow) ** 0.45)[:, None]
+    n, k = int(long * RATE), int(cross * RATE)
+    f = np.linspace(0, np.pi / 2, k)[:, None]
+    loop = x[k: n + k].copy()
+    loop[-k:] = loop[-k:] * np.cos(f) + x[:k] * np.sin(f)
+    loop *= 0.1 / np.sqrt((loop ** 2).mean())
+    return np.tanh(loop / 0.8) * 0.8
+
+
+def main():
+    impact, foley, rpg = SRC / "impact", SRC / "foley", SRC / "rpg"
+    foot = lambda what, k: impact / f"footstep_{what}_{k:03}.ogg"
+    soft = lambda k: impact / f"impactSoft_medium_{k:03}.ogg"
+    for k in range(5):
+        n = k + 1
+        save(f"herbe{n}.ogg", mix([(foot("grass", k), 1, 1, 0, None)], 0.3, 0.05, "highpass=f=130,lowpass=f=5200"), 4)
+        save(f"pierre{n}.ogg", mix([(foot("concrete", k), 1, 0.94, 0, None)], 0.16, 0.055, "highpass=f=90,lowpass=f=4600"), 4)
+        save(f"bois{n}.ogg", mix([(foot("wood", k), 1, 1, 0, None)], 0.24, 0.065, "highpass=f=70,lowpass=f=4200"), 4)
+        save(f"neige{n}.ogg", mix([(foot("snow", k), 1, 0.95, 0, None)], 0.32, 0.055, "highpass=f=160,lowpass=f=6000"), 4)
+        save(f"sable{n}.ogg", mix(
+            [(foot("carpet", k), 1, 0.9, 0, None), (foot("grass", (k + 2) % 5), 0.5, 0.8, 0.01, None)], 0.24, 0.045,
+            "highpass=f=110,lowpass=f=2800"), 4)
+    for k in range(4):
+        n = k + 1
+        save(f"eau{n}.ogg", mix(
+            [(foley / "Water" / f"sinkWater{n}.ogg", 1, 0.92, 0, 0.12 + 0.1 * k), (foot("grass", k), 0.35, 0.7, 0, None)], 0.34, 0.06,
+            "highpass=f=180,lowpass=f=5000"), 4)
+        save(f"chute{n}.ogg", mix(
+            [(soft(k), 1, 0.72, 0, None), (foot("carpet", k), 0.5, 0.8, 0.012, None)], 0.26, 0.11, "lowpass=f=2400"), 4)
+        save(f"creuse{n}.ogg", mix(
+            [(soft(k), 0.7, 0.8, 0, None), (foot("snow", k), 1, 0.6, 0.02, None), (foot("grass", k), 0.8, 0.62, 0.2, None)], 0.62, 0.1,
+            "highpass=f=70,lowpass=f=4200"), 4)
+        save(f"tape{n}.ogg", mix(
+            [(soft(k), 1, 1.05, 0, None), (foot("grass", k), 0.6, 0.85, 0.02, None)], 0.24, 0.07, "highpass=f=90,lowpass=f=2600"), 4)
+    for k in range(3):
+        n = k + 1
+        save(f"saut{n}.ogg", mix(
+            [(rpg / f"cloth{k + 2}.ogg", 1, 1.1, 0, None), (soft(k), 0.6, 1.1, 0, None)], 0.22, 0.045, "highpass=f=100,lowpass=f=3600"), 4)
+        save(f"tinte{n}.ogg", mix([(impact / f"impactMining_{k:03}.ogg", 1, 1, 0, None)], 0.5, 0.1, "highpass=f=200,lowpass=f=7000"), 4)
+    save("mer.ogg", sea(), 3)
+    for f in sorted(OUT.glob("*.ogg")):
+        print(f.name, f.stat().st_size)
+
+
+main()

@@ -18,7 +18,7 @@ use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Land, Paints};
 use crate::party::{Party, folk};
 use crate::rig::{Figure, Stance, Wears, hat_fit};
-use crate::stroll::{Hero, Solid, Toys, swing_angle};
+use crate::stroll::{Hero, Solid, Toys, lounging, swing_angle};
 
 /// Un corps de l'instantané, et son double dans la scène.
 #[derive(Component)]
@@ -207,7 +207,13 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
     f.cape = p.fx == Some(Fx::Fast);
     f.pack = true;
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
-    let size = if p.fx == Some(Fx::Giant) { 3.2 } else { 1.25 };
+    let bed = lounging(island, p.seat);
+    (f.shades, f.recline, f.tan) = (bed.is_some(), bed.unwrap_or(f.recline), p.tan);
+    let size = match p.fx {
+        Some(Fx::Giant) => 3.2,
+        Some(Fx::Tiny) => 0.6,
+        _ => 1.25,
+    };
     f.size += (size - f.size) * (1.0 - (-5.0 * dt).exp());
     f.big_head = if toys.big_heads { 1.9 } else { 1.0 };
 }

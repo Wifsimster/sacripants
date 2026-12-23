@@ -152,8 +152,9 @@ impl Robot {
         if let Some(seat) = info.seat {
             stance = Stance::Seat;
             let rail = match seat {
-                Seat::Slide => &g.island.chute,
-                Seat::Sled => &g.island.run,
+                // L'échelle d'abord, et la descente ensuite.
+                Seat::Slide => g.island.stairs.iter().chain(&g.island.chute).copied().collect(),
+                Seat::Sled => g.island.run.clone(),
                 _ => {
                     if self.seat < -3.0 {
                         acts.push(Act::Sit(None));

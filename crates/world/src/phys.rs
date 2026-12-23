@@ -75,6 +75,12 @@ impl Scene {
             let tag = if t.solid == Solid::Bounce { BOUNCE } else { 0 };
             world.insert_collider(collider.friction(0.8).user_data(tag), None);
         }
+        // Les marches du toboggan sont trop serrées pour un pied : une rampe invisible les recouvre.
+        let side = (island.stairs[1] - island.stairs[0]).cross(Vec3::Y).normalize() * 0.6;
+        let ramp = island.stairs.iter().flat_map(|p| [*p - side, *p + side]).collect();
+        if let Ok(ramp) = ColliderBuilder::trimesh(ramp, vec![[0, 1, 2], [1, 3, 2]]) {
+            world.insert_collider(ramp.friction(0.8), None);
+        }
         // Un pas à vide range tout dans l'arbre de recherche.
         world.step();
         Self { world }
@@ -124,6 +130,10 @@ pub struct Intent {
     pub glide: bool,
     /// 1 d'ordinaire, moins quand on porte quelque chose de lourd.
     pub speed: f32,
+    /// Ressort dans les jambes : 0 d'ordinaire, 0,2 pour sauter un cinquième plus fort.
+    pub spring: f32,
+    /// La part du poids qui s'est envolée, de 0 à 1.
+    pub light: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -277,13 +287,13 @@ impl Walker {
             } else {
                 1.0
             };
-            self.vel.y -= GRAVITY * gentle * dt;
+            self.vel.y -= GRAVITY * gentle * (1.0 - intent.light) * dt;
             if intent.glide {
                 self.vel.y = self.vel.y.max(-1.7);
             }
             self.vel.y = self.vel.y.max(-32.0);
             if self.buffer > 0.0 && self.coyote > 0.0 && self.loose <= 0.0 {
-                self.vel.y = JUMP;
+                self.vel.y = JUMP * (1.0 + intent.spring);
                 self.buffer = 0.0;
                 self.coyote = 0.0;
                 self.grounded = false;
@@ -429,18 +439,39 @@ mod tests {
 
         // Un saut dépasse le mètre.
         let y = w.at.y;
-        let mut top = y;
-        let mut did = vec![];
-        for k in 0..40 {
-            w.step(&scene, &island, Intent { jump: k == 0, held: true, ..still }, QueryFilter::default(), 1.0 / 60.0, &mut did);
-            top = top.max(w.at.y);
-        }
-        assert!(top - y > 1.2 && top - y < 2.6, "saut de {} m", top - y);
+        let hop = |spring: f32, light: f32| {
+            let (mut w, mut top, mut did) = (w.clone(), y, vec![]);
+            for k in 0..90 {
+                let i = Intent { jump: k == 0, held: true, spring, light, ..still };
+                w.step(&scene, &island, i, QueryFilter::default(), 1.0 / 60.0, &mut did);
+                top = top.max(w.at.y);
+            }
+            top - y
+        };
+        let (plain, fit, moon) = (hop(0.0, 0.0), hop(0.25, 0.0), hop(0.1, 0.62));
+        assert!(plain > 1.2 && plain < 2.6, "saut de {plain} m");
+        assert!(fit > plain * 1.3 && moon > plain * 2.0, "en forme {fit} m, sur la Lune {moon} m");
 
         // Au large, on flotte.
         let mut w = Walker::new(vec3(0.0, 2.0, 130.0), 0.0);
         run(&scene, &island, &mut w, still, 3.0);
         assert!(w.swimming && w.at.y > -1.3, "{:?}", w.at);
+
+        // On monte au toboggan sur ses deux jambes.
+        let [foot, top] = island.stairs;
+        let up = top - foot;
+        let ahead = vec2(up.x, up.z).normalize();
+        // Sans s'arrêter ou en soufflant entre deux marches, au milieu ou de travers, à toutes les cadences.
+        for (fps, side, stops) in [(60.0, 0.0, false), (60.0, 0.35, true), (144.0, -0.35, false), (144.0, 0.0, true), (24.0, 0.35, false)] {
+            let start = foot - vec3(ahead.x, 0.0, ahead.y) * 1.5 + vec3(-ahead.y, 0.0, ahead.x) * side + Vec3::Y * 0.2;
+            let (mut w, mut did) = (Walker::new(start, 0.0), vec![]);
+            for k in 0..(6.0 * fps) as usize {
+                let dir = if stops && k % fps as usize > fps as usize / 2 { Vec2::ZERO } else { ahead };
+                w.step(&scene, &island, Intent { dir, run: true, ..still }, QueryFilter::default(), 1.0 / fps, &mut did);
+            }
+            let past = (w.at - island.chute[0]).dot(vec3(ahead.x, 0.0, ahead.y));
+            assert!(past > 0.0, "resté sur l'échelle du toboggan : {:?} ({fps} images/s, {side} m, arrêts : {stops})", w.at);
+        }
 
         // Le champignon géant fait trampoline.
         let m = island.things.iter().find(|t| t.solid == Solid::Bounce).unwrap();

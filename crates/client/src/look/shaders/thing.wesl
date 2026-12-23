@@ -71,7 +71,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let fine = noise((in.own.xy + in.own.z) * 2.1).b;
     let leaf = clamp(in.sway_glow.x * 8.0, 0.0, 1.0);
     // Un feuillage collé à l'œil s'efface : il ne cache jamais ce qu'on fait.
-    if (leaf > 0.0 && dots(in.clip.xy) > smoothstep(2.6, 7.0, distance(view.world_position.xyz, in.pos))) { discard; }
+    if (leaf > 0.0 && dots(in.clip.xy) > smoothstep(2.6, 7.0, distance(view.world_position.xyz, in.pos) / max(sky.grass_a.w, 1.0))) { discard; }
     albedo *= mix(0.78 + 0.36 * n + 0.08 * fine, 1.0, leaf * 0.7);
     if (in.snow > 0.0) {
         albedo = mix(albedo, vec3(0.88, 0.93, 1.0), smoothstep(0.28, 0.62, N.y + (n - 0.5) * 0.35) * in.snow);

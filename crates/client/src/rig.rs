@@ -3,12 +3,13 @@
 use std::f32::consts::{PI, TAU};
 
 use bevy::camera::visibility::VisibilityRange;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 pub use game::{Looks, Stance};
 use world::noise::Dice;
 
 use crate::look::Paints;
-use crate::look::library::{Library, WHITE, piece};
+use crate::look::library::{Library, WHITE, piece, repaint};
 
 pub const SKIN: [u32; 6] = [0xffd9b8, 0xf3c29b, 0xd9a074, 0xb9835a, 0x8f5f41, 0x6b4430];
 pub const HAIR: [u32; 9] = [0x5a3a22, 0x2e2a28, 0xc98a3a, 0xe8c66a, 0xa14a2a, 0x8d8d99, 0xf1f1ee, 0xe06aa0, 0x4f9ad0];
@@ -54,6 +55,11 @@ pub struct Figure {
     pub cape: bool,
     /// Le sac des garnements, avec le carnet qui dépasse.
     pub pack: bool,
+    pub shades: bool,
+    /// Ce que le soleil a fait de la peau : 0 rien, 3 doré, 4 écrevisse.
+    pub tan: u8,
+    /// Allongé, de combien le dos est relevé.
+    pub recline: f32,
     pub size: f32,
     /// Tête énorme : un code secret y pense.
     pub big_head: f32,
@@ -61,6 +67,8 @@ pub struct Figure {
     pub squash: f32,
     pub seed: f32,
     joints: Joints,
+    /// La pose d'avant, et l'instant où l'on en a changé.
+    was: (Stance, f32),
 }
 
 impl Figure {
@@ -79,11 +87,15 @@ impl Figure {
             scarf: false,
             cape: false,
             pack: false,
+            shades: false,
+            tan: 0,
+            recline: 0.0,
             size: if child { 1.25 } else { 1.7 },
             big_head: 1.0,
             squash: 0.0,
             seed,
             joints: Joints::default(),
+            was: (Stance::Stand, 0.0),
         }
     }
     /// Avance le pas de la distance parcourue.
@@ -152,6 +164,7 @@ enum Part {
     Scarf,
     Cape,
     Pack,
+    Shades,
     Hold,
 }
 
@@ -163,6 +176,27 @@ struct Worn {
     scarf: bool,
     cape: bool,
     pack: bool,
+    shades: bool,
+    tan: u8,
+}
+
+/// La peau, après quelques heures de soleil.
+fn tanned(skin: u32, tan: u8) -> u32 {
+    let mix = |c: [f32; 3]| {
+        let [_, r, g, b] = skin.to_be_bytes().map(f32::from);
+        [r * c[0], g * c[1], b * c[2]]
+    };
+    let [r, g, b] = match tan {
+        0 => return skin,
+        1 => mix([0.96, 0.89, 0.82]),
+        2 => mix([0.91, 0.78, 0.66]),
+        3 => mix([0.85, 0.67, 0.52]),
+        _ => {
+            let [r, g, b] = mix([0.55, 0.45, 0.45]);
+            [r + 0.45 * 240.0, g + 0.45 * 84.0, b + 0.45 * 66.0]
+        }
+    };
+    u32::from_be_bytes([0, r as u8, g as u8, b as u8])
 }
 
 /// Où se pose un chapeau, dans le repère de la tête.
@@ -304,25 +338,29 @@ fn accessorize(
     library: Res<Library>,
     paints: Res<Paints>,
     mut all: Query<(Entity, &Figure, &Wears, &mut Worn, &Children)>,
-    parts: Query<&Part>,
+    mut parts: Query<(&Part, &mut MeshTag)>,
 ) {
     for (who, f, Wears(l), mut worn, children) in &mut all {
-        let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape, pack: f.pack && !f.cape };
+        let pack = f.pack && !f.cape && !f.shades;
+        let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape, pack, shades: f.shades, tan: f.tan };
         if *worn == now {
             continue;
         }
+        let (skin, cloth) = (tanned(SKIN[l.skin as usize % SKIN.len()], f.tan), CLOTH[l.cloth as usize % CLOTH.len()]);
         for c in children {
-            if matches!(parts.get(*c), Ok(Part::Hat | Part::Hold | Part::Scarf | Part::Cape | Part::Pack)) {
-                commands.entity(*c).despawn();
+            match parts.get_mut(*c) {
+                Ok((Part::Hat | Part::Hold | Part::Scarf | Part::Cape | Part::Pack | Part::Shades, _)) => commands.entity(*c).despawn(),
+                Ok((_, mut tag)) if worn.tan != now.tan => repaint(&mut tag, skin),
+                _ => {}
             }
         }
-        let (skin, cloth) = (SKIN[l.skin as usize % SKIN.len()], CLOTH[l.cloth as usize % CLOTH.len()]);
         let set = [
             now.hat.map(|m| (Part::Hat, m, cloth, skin)),
             now.hold.map(|m| (Part::Hold, m, WHITE, WHITE)),
             now.scarf.then_some((Part::Scarf, "hat:scarf", cloth, skin)),
             now.cape.then_some((Part::Cape, "cape", 0xd8303a, skin)),
             now.pack.then_some((Part::Pack, "pack", cloth, skin)),
+            now.shades.then_some((Part::Shades, "sunglasses", cloth, skin)),
         ];
         commands.entity(who).with_children(|c| {
             for (part, model, a, b) in set.into_iter().flatten() {
@@ -418,6 +456,38 @@ fn aim(f: &Figure, t: f32) -> Joints {
             j.legs = [1.35, 1.25];
             j.arms = [0.9, 0.8];
             j.outs = [0.05; 2];
+        }
+        Stance::Rest => {
+            // Sur un siège, les jambes pendent et se balancent.
+            j.hip = 0.05;
+            j.legs = [1.3 + wave(2.3) * 0.13, 1.3 - wave(2.3) * 0.13];
+            j.arms = [0.42, 0.42];
+            j.outs = [0.12; 2];
+            j.lean = -0.04;
+            j.twist = 0.0;
+        }
+        Stance::Bask => {
+            // Le dos à plat ou relevé, les jambes à l'horizontale, les mains sous la nuque.
+            j.pitch = f.recline - PI / 2.0;
+            j.hip = 0.08;
+            j.legs = [f.recline + 0.1, f.recline - 0.02];
+            j.arms = [2.75, 2.75];
+            j.outs = [0.7; 2];
+            j.look *= 0.5;
+            j.nod = 0.12 + breath * 0.02;
+        }
+        Stance::Dig => {
+            // On lève, on plante, on retourne la motte par-dessus l'épaule.
+            let k = (t - f.was.1) / 0.5;
+            let step = world::noise::smooth;
+            let (up, down, back) = (step(0.0, 0.32, k), step(0.32, 0.5, k), step(0.6, 1.0, k));
+            j.hip = HIP - 0.045 * down + 0.03 * back;
+            j.lean = 0.12 - 0.24 * up + 0.72 * down - 0.46 * back;
+            j.arms = [0.95 + 0.95 * up - 1.35 * down + 1.0 * back, 0.8 + 0.9 * up - 1.2 * down + 0.9 * back];
+            j.outs = [-0.1, -0.38];
+            j.twist = -0.15 + 0.55 * back;
+            j.legs = [0.42, -0.34];
+            j.nod += 0.2 * down;
         }
         Stance::Ride => {
             j.hip = 0.2;
@@ -578,9 +648,12 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     let turned = |x: f32| Quat::from_rotation_x(x);
     for (mut f, children, looks) in &mut all {
+        if f.was.0 != f.stance {
+            f.was = (f.stance, t);
+        }
         let want = aim(&f, t);
         // Le pas reste précis ; tout le reste s'enchaîne en douceur.
-        let rate = if f.stance == Stance::Walk && f.pace > 0.3 { 26.0 } else { 15.0 };
+        let rate = if f.stance == Stance::Dig || f.stance == Stance::Walk && f.pace > 0.3 { 26.0 } else { 15.0 };
         f.joints.towards(&want, 1.0 - (-rate * dt).exp());
         f.squash *= (-9.0 * dt).exp();
         let j = f.joints;
@@ -603,7 +676,7 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
                 .with_rotation(Quat::from_rotation_y(j.look) * turned(j.nod - j.lean * 0.6))
                 .with_scale(Vec3::splat(big));
 
-        let shut = matches!(f.stance, Stance::Lie | Stance::Laugh) || blinks(t, f.seed);
+        let shut = matches!(f.stance, Stance::Lie | Stance::Laugh | Stance::Bask) || blinks(t, f.seed);
         let speaking = (f.talking && (t * 15.0 + f.seed * 9.0).sin() > -0.2)
             || matches!(f.stance, Stance::Laugh | Stance::Fall | Stance::Cheer | Stance::Dizzy | Stance::Held | Stance::Throw);
         for c in children {
@@ -622,7 +695,15 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
                 Part::LegL => leg(-1.0, j.legs[1]),
                 Part::ArmR => right,
                 Part::ArmL => arm(-1.0, j.arms[1], j.outs[1]),
-                Part::Head | Part::Hair | Part::Beard | Part::Eyes | Part::EyesShut | Part::Talk | Part::Smile | Part::Sad => head,
+                Part::Head
+                | Part::Hair
+                | Part::Beard
+                | Part::Eyes
+                | Part::EyesShut
+                | Part::Talk
+                | Part::Smile
+                | Part::Sad
+                | Part::Shades => head,
                 Part::Hat => head * hat_fit(f.hat.unwrap_or("")),
                 Part::Scarf => trunk * Transform::from_xyz(0.0, NECK, 0.0),
                 // Il ballotte à chaque pas.

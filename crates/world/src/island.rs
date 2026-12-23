@@ -23,6 +23,8 @@ pub const P: f32 = 3.0;
 pub const LAKE: Vec2 = vec2(-46.0, -13.0);
 const LAKE_R: f32 = 12.5;
 pub const LAKE_Y: f32 = 2.2;
+/// Une berge fait le tour du lac : son eau s'arrête toujours avant.
+pub const LAKE_EDGE: f32 = 18.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Solid {
@@ -50,6 +52,54 @@ pub struct Thing {
     /// Au-delà, on ne le dessine plus.
     pub far: f32,
 }
+
+/// Une place où souffler un peu.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rest {
+    /// Là où se pose le derrière.
+    pub at: Vec3,
+    pub yaw: f32,
+    pub kind: Repose,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repose {
+    /// Un banc, une chaise.
+    Bench,
+    /// À même la nappe.
+    Ground,
+    /// Un transat : à demi allongé, au soleil.
+    Deck,
+    /// Une serviette de plage.
+    Towel,
+}
+
+/// Ce qui se mange sur place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Growth {
+    Berries,
+    /// Le champignon, par son espèce.
+    Shroom(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wild {
+    pub at: Vec3,
+    pub kind: Growth,
+    /// Son numéro dans `things`, pour le faire disparaître une fois cueilli.
+    pub thing: usize,
+}
+
+/// Une terre où la pelle s'enfonce.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Soil {
+    Grass,
+    Sand,
+    Snow,
+}
+
+/// Espèces de champignons.
+pub const SHROOMS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spot {
@@ -98,6 +148,10 @@ pub struct Island {
     pub snow: Vec<f32>,
     /// La piste de luge, du haut en bas.
     pub run: Vec<Vec3>,
+    /// L'échelle du toboggan, du pied à la plateforme.
+    pub stairs: [Vec3; 2],
+    pub rests: Vec<Rest>,
+    pub wild: Vec<Wild>,
     /// La gouttière du toboggan.
     pub chute: Vec<Vec3>,
 }
@@ -301,6 +355,15 @@ fn plan() -> Plan {
             p.small("bench", (a + 0.28).sin() * 11.0, (a + 0.28).cos() * 11.0, a + 0.28 + PI, 3.4).solid = Solid::Hull;
         }
     }
+    // Deux tables à l'ombre des fanions, pour qui a le temps.
+    for (x, z, turn) in [(-0.4, -12.6, 0.3), (3.6, -13.4, -0.5)] {
+        p.small("cafeTable", x, z, turn, 1.0).solid = Solid::Hull;
+        for side in [0.0, PI] {
+            let a = turn + side;
+            p.small("chair", x + a.sin() * 0.95, z + a.cos() * 0.95, a + PI, 1.0).solid = Solid::Hull;
+        }
+        p.clear.push((vec2(x, z), 2.0));
+    }
     // Des fanions d'un réverbère à l'autre : c'est jour de fête.
     for (a, b) in [(0.5_f32, 1.35_f32), (1.35, 2.1), (3.95, 4.7), (4.7, 5.6), (5.6, 0.5)] {
         let (from, to) = (vec2(a.sin(), a.cos()) * 13.5, vec2(b.sin(), b.cos()) * 13.5);
@@ -418,6 +481,14 @@ fn plan() -> Plan {
         p.clear.push((vec2(x, z), 2.6));
         // Le sable est en pente : chacun a tassé le sien.
         p.flats.push(Flat { at: vec2(x, z), r: 2.2, blend: 2.6, y: None });
+    }
+    for (x, z, yaw, stripes) in
+        [(-43.4, 58.2, 0.2, 0xe4572e), (-36.0, 57.6, -0.2, 0x3f9fc4), (21.4, 68.8, -0.1, 0xf3c74d), (28.6, 67.4, 0.5, 0x5fae5a)]
+    {
+        let chair = p.small("deckchair", x, z, yaw, 1.0);
+        (chair.solid, chair.a) = (Solid::None, stripes);
+        p.clear.push((vec2(x, z), 1.4));
+        p.flats.push(Flat { at: vec2(x, z), r: 1.0, blend: 1.6, y: None });
     }
 
     // ------------------------------------------------------- le phare
@@ -747,11 +818,13 @@ impl Island {
                 height[k] = mix(height[k], y, w * smooth(-2.0, 2.0, coast[k]));
             });
         }
-        // Le lac, creusé une fois le terrain aplani.
+        // Le lac, creusé une fois le terrain aplani. Côté mer, une berge le retient : la plage est plus basse que lui.
         for k in 0..n * n {
-            let d = LAKE_R - place(k).distance(LAKE) + (waves(place(k).x / 7.0, place(k).y / 7.0, 2, 5) - 0.5) * 5.0;
+            let far = place(k).distance(LAKE);
+            let d = LAKE_R - far + (waves(place(k).x / 7.0, place(k).y / 7.0, 2, 5) - 0.5) * 5.0;
             let bank = 1.0 - smooth(2.0, 14.0, -d);
             height[k] = mix(height[k], height[k].min(LAKE_Y + 0.45), bank);
+            height[k] = height[k].max(LAKE_Y + 0.55 - 0.5 * (far - LAKE_EDGE - 1.5).max(0.0));
             height[k] = mix(height[k], LAKE_Y - 3.0, smooth(-1.5, 5.0, d));
         }
         // Les chemins suivent une pente douce, et le terrain suit les chemins.
@@ -815,6 +888,9 @@ impl Island {
             snow: vec![],
             run: vec![],
             chute: vec![],
+            stairs: [Vec3::ZERO; 2],
+            rests: vec![],
+            wild: vec![],
         };
         for (name, at, yaw, up) in &plan.spots {
             // Ce qui est sous terre donne sa vraie hauteur.
@@ -831,10 +907,37 @@ impl Island {
         }
         let slide = island.spot("toboggan");
         island.chute = CHUTE.iter().map(|(y, z)| slide.local(0.0, *y, *z)).collect();
+        // Juste au-dessus du nez de chaque marche.
+        island.stairs = [slide.local(0.0, 0.0, -4.47), slide.local(0.0, 3.72, -0.86)];
+        island.seat();
         island.freeze();
         let wood = island.plant(&plan);
         island.paint(&wood);
         island
+    }
+
+    /// Tout ce sur quoi on peut s'asseoir ou s'allonger.
+    fn seat(&mut self) {
+        for t in &self.things {
+            let spot = Spot { at: t.at, yaw: t.yaw };
+            let mut rest = |x: f32, y: f32, z: f32, turn: f32, kind: Repose| {
+                self.rests.push(Rest { at: spot.local(x, y, z), yaw: t.yaw + turn, kind });
+            };
+            match t.model.as_str() {
+                "bench" => [-0.32, 0.32].into_iter().for_each(|x| rest(x, 0.13 * t.scale, 0.02, 0.0, Repose::Bench)),
+                "chair" => rest(0.0, 0.45, 0.02, 0.0, Repose::Bench),
+                "deckchair" => rest(0.0, 0.42, 0.1, 0.0, Repose::Deck),
+                "beachNest" => {
+                    rest(1.25, 0.04, 0.35, 0.2, Repose::Towel);
+                    rest(-1.3, 0.04, 0.5, -0.14, Repose::Towel);
+                }
+                "picnic" => {
+                    rest(-0.55, 0.05, 0.75, PI * 0.8, Repose::Ground);
+                    rest(0.75, 0.05, -0.65, -0.6, Repose::Ground);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// La hauteur du sol.
@@ -853,10 +956,28 @@ impl Island {
     /// Le niveau de l'eau à cet endroit, s'il y en a.
     pub fn water(&self, x: f32, z: f32) -> Option<f32> {
         let y = self.ground(x, z);
-        if vec2(x, z).distance(LAKE) < LAKE_R + 7.0 {
+        if vec2(x, z).distance(LAKE) < LAKE_EDGE {
             return (y < LAKE_Y).then_some(LAKE_Y);
         }
         (y < 0.0).then_some(0.0)
+    }
+    /// Ni pente, ni neige, ni eau : quelque chose peut y pousser.
+    fn soil_like(&self, p: Vec2) -> bool {
+        self.normal(p.x, p.y).y > 0.86 && self.snow_at(p.x, p.y) < 0.2 && self.water(p.x, p.y).is_none()
+    }
+    /// Ce que l'on retourne en creusant ici ; rien sur un chemin, dans l'eau ou dans la roche.
+    pub fn soil(&self, x: f32, z: f32) -> Option<Soil> {
+        if x.abs().max(z.abs()) > HALF - 2.0 || self.water(x, z).is_some() || self.normal(x, z).y < 0.8 {
+            return None;
+        }
+        let k = map_index(vec2(x, z));
+        let ([road, _, rock, cobbles], [_, sand, ..]) = (self.ways[k], self.shape[k]);
+        match () {
+            _ if road > 0.45 || cobbles > 0.45 || rock > 0.5 => None,
+            _ if self.snow[k] > 0.35 => Some(Soil::Snow),
+            _ if sand > 0.5 => Some(Soil::Sand),
+            _ => Some(Soil::Grass),
+        }
     }
     pub fn heights(&self) -> &[f32] {
         &self.height
@@ -1037,7 +1158,7 @@ impl Island {
                     match (kind * 100.0) as u32 {
                         _ if roll > 0.34 => continue,
                         0..38 => put("fern".into(), 3.4 + size * 1.6, Solid::None, 60.0, 0.0),
-                        38..52 => put("mushrooms".into(), 3.0 + size * 1.6, Solid::None, 60.0, 0.0),
+                        38..52 => put(format!("shroom{}", (size * SHROOMS as f32) as usize), 1.0 + roll, Solid::None, 70.0, 0.0),
                         52..68 => put(format!("bush{}", (size * 2.0) as usize), 3.0 + size, Solid::None, 160.0, 0.1),
                         68..76 => put("stump".into(), 3.4, Solid::Hull, 80.0, 0.0),
                         76..88 => put(format!("rock{}", (size * 3.0) as usize), 1.8 + size * 2.4, Solid::Hull, 160.0, 0.2),
@@ -1061,11 +1182,30 @@ impl Island {
                 if near_path(self, p) < room || !free(p, 0.4) {
                     continue;
                 }
-                if thing.model.starts_with("bush") && size > 0.4 {
+                if thing.model.starts_with("bush") && size > 0.08 {
+                    self.wild.push(Wild { at: thing.at, kind: Growth::Berries, thing: self.things.len() });
                     self.things.push(Thing { model: format!("berries{}", (size * 4.0) as usize), a: 0xffffff, ..thing.clone() });
+                } else if let Some(k) = thing.model.strip_prefix("shroom").and_then(|k| k.parse().ok()) {
+                    self.wild.push(Wild { at: thing.at, kind: Growth::Shroom(k), thing: self.things.len() });
                 }
                 self.things.push(thing);
             }
+        }
+        // Le hasard est chiche en champignons : chaque espèce a ses coins, plutôt à l'ombre.
+        let mut dice = Dice::new(71);
+        let mut left = [9_u32; SHROOMS];
+        for _ in 0..6000 {
+            let p = vec2(dice.range(-HALF, HALF), dice.range(-HALF, HALF));
+            let (k, turn, size) = (dice.index(SHROOMS), dice.next() * TAU, dice.range(1.0, 1.35));
+            let dry = self.inland(p.x, p.y) > 7.0 && self.soil_like(p);
+            if left[k] == 0 || !dry || sample_map(&wood, p) < 0.12 || near_path(self, p) < 0.8 || !free(p, 0.5) {
+                continue;
+            }
+            left[k] -= 1;
+            let at = vec3(p.x, self.ground(p.x, p.y), p.y);
+            self.wild.push(Wild { at, kind: Growth::Shroom(k as u8), thing: self.things.len() });
+            let model = format!("shroom{k}");
+            self.things.push(Thing { model, at, yaw: turn, scale: size, a: 0xffffff, b: 0xffffff, solid: Solid::None, far: 70.0 });
         }
         // Les roseaux et les nénuphars du lac.
         for k in 0..26 {
@@ -1110,7 +1250,7 @@ impl Island {
                 let d = self.inland(p.x, p.y);
                 let y = self.ground(p.x, p.y);
                 // Le lac : combien de mètres d'eau devant la rive, à peu près.
-                let lake = if p.distance(LAKE) < LAKE_R + 7.0 { (LAKE_Y - y) * 1.6 } else { -9.0 };
+                let lake = if p.distance(LAKE) < LAKE_EDGE { (LAKE_Y - y) * 1.6 } else { -9.0 };
                 let sand = (1.0 - smooth(4.0, 10.0, d)) * (1.0 - smooth(4.0, 7.0, y));
                 [d, sand.max(smooth(-0.9, 0.4, lake)), lake, wood[k].min(1.0)]
             })
@@ -1170,10 +1310,14 @@ fn map_point(k: usize) -> Vec2 {
     vec2(((k % MAP) as f32 + 0.5) * s - HALF, ((k / MAP) as f32 + 0.5) * s - HALF)
 }
 
-fn sample_map(map: &[f32], p: Vec2) -> f32 {
+fn map_index(p: Vec2) -> usize {
     let q = (p + HALF) * MAP as f32 / (2.0 * HALF);
     let (i, j) = ((q.x as usize).min(MAP - 1), (q.y as usize).min(MAP - 1));
-    map[j * MAP + i]
+    j * MAP + i
+}
+
+fn sample_map(map: &[f32], p: Vec2) -> f32 {
+    map[map_index(p)]
 }
 
 fn splat(map: &mut [f32], p: Vec2, r: f32, k: f32) {
@@ -1258,6 +1402,50 @@ mod tests {
         bad.sort();
         assert!(bad.is_empty(), "{}", bad.join("\n"));
         assert!(island.water(LAKE.x, LAKE.y).is_some());
+    }
+
+    #[test]
+    fn the_lake_stays_in_its_bed() {
+        let island = Island::new();
+        for k in 0..360 {
+            let a = (k as f32).to_radians();
+            for r in [LAKE_EDGE - 1.0, LAKE_EDGE, LAKE_EDGE + 1.0] {
+                let p = LAKE + vec2(a.sin(), a.cos()) * r;
+                assert!(island.ground(p.x, p.y) > LAKE_Y + 0.1, "le lac déborde en {p} : {}", island.ground(p.x, p.y));
+            }
+        }
+    }
+
+    #[test]
+    fn there_is_somewhere_to_sit_and_something_to_nibble() {
+        let island = Island::new();
+        for kind in [Repose::Bench, Repose::Ground, Repose::Deck, Repose::Towel] {
+            assert!(island.rests.iter().any(|r| r.kind == kind), "{kind:?}");
+        }
+        assert!(island.rests.len() < 256);
+        for r in &island.rests {
+            assert!(island.water(r.at.x, r.at.z).is_none(), "{r:?} est dans l'eau");
+        }
+        let count = |kind| island.wild.iter().filter(|w| w.kind == kind).count();
+        assert!(count(Growth::Berries) > 40, "{} buissons à baies", count(Growth::Berries));
+        for k in 0..SHROOMS as u8 {
+            assert!(count(Growth::Shroom(k)) > 4, "champignon {k} : {}", count(Growth::Shroom(k)));
+        }
+        assert!(island.wild.len() < 1000);
+        for w in &island.wild {
+            let model = &island.things[w.thing].model;
+            assert!(model.starts_with("berries") || model.starts_with("shroom"), "{model}");
+        }
+    }
+
+    #[test]
+    fn the_spade_knows_soft_ground() {
+        let island = Island::new();
+        assert_eq!(island.soil(0.0, 8.0), None, "on ne creuse pas la place");
+        assert_eq!(island.soil(LAKE.x, LAKE.y), None);
+        assert_eq!(island.soil(-25.0, 25.0), Some(Soil::Grass));
+        assert_eq!(island.soil(-41.0, 60.0), Some(Soil::Sand));
+        assert_eq!(island.soil(PASS.x + 8.0, PASS.y), Some(Soil::Snow));
     }
 
     #[test]

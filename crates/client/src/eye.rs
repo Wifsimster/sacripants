@@ -28,6 +28,10 @@ pub struct Eye {
     pub now: f32,
     /// Secousse, qui s'éteint seule.
     pub shake: f32,
+    /// Penche la tête, en radians : le monde tangue.
+    pub roll: f32,
+    /// De combien l'œil a reculé pour voir un géant : les feuillages s'effacent d'autant plus loin.
+    pub wide: f32,
     /// Position imposée : cérémonie, menu, plan de présentation.
     pub fixed: Option<(Vec3, Vec3)>,
     /// Ouverture verticale, en degrés.
@@ -48,6 +52,8 @@ impl Default for Eye {
             target: Vec3::Y * 5.0,
             now: 6.2,
             shake: 0.0,
+            roll: 0.0,
+            wide: 1.0,
             fixed: None,
             fov: 52.0,
             gliding: None,
@@ -223,7 +229,8 @@ fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<(&mut Transform, 
         let from = eye.target + eye.back() * eye.now;
         let t = time.elapsed_secs() * 37.0;
         let jolt = vec3(t.sin(), (t * 1.3).cos(), (t * 0.7).sin()) * eye.shake * 0.12;
-        Transform::from_translation(from + jolt).looking_at(eye.target + jolt * 0.4, Vec3::Y)
+        let at = Transform::from_translation(from + jolt).looking_at(eye.target + jolt * 0.4, Vec3::Y);
+        at.with_rotation(at.rotation * Quat::from_rotation_z(eye.roll))
     };
     let mut wide = eye.fov;
     if let Some((spent, whole)) = eye.gliding {
