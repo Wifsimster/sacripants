@@ -257,11 +257,12 @@ impl Game {
                 self.racket(id, at);
             }
             Item::Flute => {
-                // La poule aux œufs d'or et l'oie n'écoutent personne.
-                let hears = |i: Item| i.alive() && !matches!(i, Item::GoldHen | Item::Goose);
+                // La poule aux œufs d'or et l'oie n'écoutent personne. Les chats, eux, ont leur réponse.
+                let hears = |i: Item| i.alive() && !i.cat() && !matches!(i, Item::GoldHen | Item::Goose);
                 for q in self.props.iter_mut().filter(|q| hears(q.item) && q.holder.is_none() && q.at.distance(at) < 22.0) {
                     q.brain.after = Some((id, now + 14.0));
                 }
+                self.snub(at);
             }
             Item::Teddy => self.tell(To::All, Event::Pet { at: chest.to_array() }),
             Item::Disco => self.house.disco = Some((prop, id, now + 25.0)),

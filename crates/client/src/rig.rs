@@ -338,7 +338,8 @@ fn accessorize(
                 _ => {}
             }
         }
-        if let Some(model) = now.hold {
+        // Un chat ne se tient pas : il pend. `cat::prowl` s'en charge.
+        if let Some(model) = now.hold.filter(|m| *m != "cat") {
             commands.entity(who).with_children(|c| wear(c, &library, &paints, Part::Hold, model, WHITE, WHITE));
         }
         *worn = now;

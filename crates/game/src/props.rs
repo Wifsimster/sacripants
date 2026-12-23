@@ -5,6 +5,7 @@ use world::island::{DEEP, LAKE};
 use world::rapier::prelude::*;
 use world::turn;
 
+use crate::cat::Cat;
 use crate::play::{Game, body_groups, flat};
 use crate::*;
 
@@ -55,6 +56,7 @@ pub struct Brain {
     pub after: Option<(PlayerId, f32)>,
     pub scared: f32,
     pub rest: f32,
+    pub(crate) cat: Cat,
 }
 
 impl Prop {
@@ -87,13 +89,14 @@ const MOST_FLEETING: usize = 120;
 const MOST_KEPT: usize = 24;
 
 /// Allure et rayon de promenade de chaque bête.
-fn habits(item: Item) -> (f32, f32) {
+pub(crate) fn habits(item: Item) -> (f32, f32) {
     match item {
         Item::Sheep => (1.5, 9.0),
         Item::Hen | Item::GoldHen => (1.6, 7.0),
         Item::Goose => (2.0, 9.0),
         Item::Duck => (1.0, 7.0),
-        Item::Cat => (1.8, 14.0),
+        Item::GreyCat => (1.8, 8.0),
+        i if i.cat() => (1.8, 14.0),
         Item::Cow => (0.7, 8.0),
         _ => (0.0, 0.0),
     }
@@ -313,8 +316,11 @@ impl Game {
         for k in 0..3 {
             self.spawn(Item::Duck, vec3(LAKE.x + 3.0 * k as f32 - 3.0, world::island::LAKE_Y, LAKE.y - 4.0), k as f32);
         }
-        let at = on(self, -4.0, 11.0);
-        self.spawn(Item::Cat, at, 0.0);
+        // Le roux sur la place, le noir au port, le gris dans la cour de la ferme, là où l'herbe est rase.
+        for (item, x, z) in [(Item::Cat, -4.0, 11.0), (Item::BlackCat, 6.0, 60.5), (Item::GreyCat, 62.0, 7.6)] {
+            let at = on(self, x, z);
+            self.spawn(item, at, 0.0);
+        }
         let pre = s("pre").at;
         self.spawn(Item::Cow, pre, 2.0);
         for k in 0..world::island::BIKES.len() {
@@ -383,6 +389,7 @@ impl Game {
             p.flying = (vel != Vec3::ZERO).then_some((by, now));
         }
         (p.brain.yaw, p.brain.wait) = (yaw, now + calm);
+        p.brain.cat.let_go(now, vel.length() > 3.0);
         let (body, alive) = (p.body, p.item.alive());
         let b = &mut self.scene.world.bodies[body];
         b.set_enabled(true);
@@ -410,13 +417,15 @@ impl Game {
         self.scene.world.bodies[body].set_enabled(false);
     }
 
-    fn send_home(&mut self, k: usize) {
+    pub(crate) fn send_home(&mut self, k: usize) {
         if self.props[k].item == Item::Boombox {
             self.fix.radio = 0;
         }
+        let now = self.now;
         let p = &mut self.props[k];
         (p.gone, p.at, p.was, p.flying, p.last, p.idle, p.stolen, p.awake) = (None, p.home, p.home, None, None, 0.0, false, true);
         (p.brain.goal, p.brain.after) = (flat(p.home), None);
+        p.brain.cat.let_go(now, false);
         p.pinned = p.item == Item::Underpants;
         let (body, home, pinned) = (p.body, p.home, p.pinned);
         let b = &mut self.scene.world.bodies[body];
@@ -515,6 +524,9 @@ impl Game {
     /// Le petit caractère des bêtes.
     fn think(&mut self, k: usize, crowd: &[(PlayerId, Vec3, Vec3)]) {
         let now = self.now;
+        if self.props[k].item.cat() {
+            return self.prowl(k, crowd);
+        }
         let p = &self.props[k];
         let (at, item, id) = (p.at, p.item, p.id);
         let (speed, range) = habits(item);
@@ -684,7 +696,7 @@ impl Game {
             let jolt = (v - p.vel + Vec3::Y * 23.0 * STEP).length();
             let before = p.vel;
             p.vel = v;
-            p.awake = !b.is_sleeping() && (v.length() > 0.04 || b.angvel().length() > 0.06);
+            p.awake = !b.is_sleeping() && (v.length() > 0.04 || b.angvel().length() > 0.06) || p.item.cat() && p.brain.cat.news(now);
             p.top = p.top.max(p.at.y);
             let (id, item, at, last) = (p.id, p.item, p.at, p.last);
             let flying = p.flying;
@@ -693,7 +705,7 @@ impl Game {
                 p.top = p.at.y;
                 // Une bête que l'on monte suit son cavalier : elle ne tombe pas à chaque pas.
                 let ridden = self.players.iter().any(|q| q.info.ride == Some(id));
-                if jolt > 5.0 && !item.squashy() && !ridden {
+                if jolt > 5.0 && !item.squashy() && !item.cat() && !ridden {
                     self.tell(To::All, Event::Thud { at: at.to_array(), force: (jolt / 14.0).min(1.0) });
                 }
                 // Lancé, pas seulement posé.
@@ -790,7 +802,9 @@ impl Game {
             self.tell(To::All, Event::Splat { at: at.to_array(), item });
             self.vanish(id, 22.0);
         } else {
-            self.tell(To::All, Event::Thud { at: at.to_array(), force: 0.6 });
+            if !item.cat() {
+                self.tell(To::All, Event::Thud { at: at.to_array(), force: 0.6 });
+            }
             let body = self.prop(id).map(|p| p.body);
             if let Some(b) = body {
                 self.scene.world.bodies[b].set_linvel(vec3(-vel.x * 0.2, 2.0, -vel.z * 0.2), true);

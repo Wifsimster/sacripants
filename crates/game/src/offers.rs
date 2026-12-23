@@ -253,7 +253,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 None => Some("Se glisser dans le canon".into()),
                 _ => None,
             },
-            Place::Well => made.map(|m| format!("Jeter {} au fond du puits", m.name())),
+            Place::Well => made.filter(|m| !m.item.cat()).map(|m| format!("Jeter {} au fond du puits", m.name())),
             Place::Door(_) => Some("Toquer, et filer".into()),
             Place::Fire => match held {
                 Some(Item::Bucket) if fix.fire => Some("Éteindre le feu".into()),
@@ -410,9 +410,11 @@ pub fn offers(v: &View) -> Vec<Offer> {
             add(use_, d - 0.5, format!("Coiffer {who}"), Act::Dress(p.id), at);
         }
         if free && p.item.portable() {
-            add(use_, d, format!("Prendre {}", p.make().name()), Act::Grab(p.id), at);
+            // Un chat se caresse d'abord ; on le prend seulement si l'on insiste.
+            let (key, what) = if p.item.cat() { (more, " dans ses bras") } else { (use_, "") };
+            add(key, d, format!("Prendre {}{what}", p.make().name()), Act::Grab(p.id), at);
         }
-        if free && matches!(p.item, Item::Cat | Item::Cow | Item::Duck) {
+        if free && (p.item.cat() || matches!(p.item, Item::Cow | Item::Duck)) {
             let verb = if p.item == Item::Cow { "Interroger" } else { "Caresser" };
             add(use_, d, format!("{verb} {}", p.item.name()), Act::Pet(p.id), at);
         }

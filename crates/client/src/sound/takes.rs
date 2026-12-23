@@ -1,4 +1,4 @@
-//! Les vrais enregistrements : les pas, la pelle, le vélo, la mer, les jetons et les machines du casino. Préparés par
+//! Les vrais enregistrements : les pas, la pelle, le vélo, les chats, la mer, les jetons et les machines du casino. Préparés par
 //! `tools/sounds/make.py`, tous libres de droits.
 
 use super::Noise;
@@ -31,6 +31,11 @@ pub fn recorded(noise: Noise) -> &'static [&'static [u8]] {
         Noise::Stop => takes!("rouleau1", "rouleau2", "rouleau3"),
         Noise::Lever => takes!("levier1", "levier2"),
         Noise::Bag => takes!("sac1", "sac2"),
+        Noise::Meow => takes!("miaou1", "miaou2", "miaou3", "miaou4", "miaou5", "miaou6"),
+        Noise::Chirp => takes!("roucoule1", "roucoule2"),
+        Noise::Hiss => takes!("feule"),
+        Noise::Yawn => takes!("baille"),
+        Noise::Purr => takes!("ronron"),
         _ => &[],
     }
 }
@@ -52,9 +57,11 @@ mod tests {
                     // Deux voies, une cinquantaine de secondes, et aucun saut là où la fin rejoint le début.
                     assert!(s.len() > 2 * 44_100 * 45, "{} valeurs", s.len());
                     assert!((s[0] - s[s.len() - 2]).abs() < 0.08, "{} puis {}", s[s.len() - 2], s[0]);
+                } else if *n == Noise::Purr {
+                    assert!(s.len() > 44_100 * 4 && (s[0] - s[s.len() - 1]).abs() < 0.08, "{} puis {}", s[s.len() - 1], s[0]);
                 } else {
                     assert!(top(&s[s.len() - 60..]) < top(&s) * 0.12, "{n:?} {k} finit sec");
-                    assert!(s.len() < 44_100, "{n:?} {k} traîne");
+                    assert!(s.len() < 2 * 44_100, "{n:?} {k} traîne");
                 }
             }
         }

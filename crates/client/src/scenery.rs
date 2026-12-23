@@ -45,6 +45,10 @@ impl Default for Fixtures {
     }
 }
 
+/// Une mouette : les chats la suivent des yeux.
+#[derive(Component)]
+pub struct Gull;
+
 #[derive(Component)]
 enum Moving {
     Sails(Quat),
@@ -166,7 +170,7 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
             seed: h(6) * TAU,
         };
         commands
-            .spawn((piece(&library, &paints, "gull", WHITE, WHITE), Transform::from_scale(Vec3::splat(3.4)), gull, far(260.0)))
+            .spawn((piece(&library, &paints, "gull", WHITE, WHITE), Transform::from_scale(Vec3::splat(3.4)), gull, Gull, far(260.0)))
             .with_children(|c| {
                 for side in [1.0, -1.0] {
                     c.spawn((

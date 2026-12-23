@@ -1000,6 +1000,7 @@ impl Game {
 
     /// Un gros bruit : réveille, interrompt.
     pub(crate) fn racket(&mut self, by: PlayerId, at: Vec3) {
+        self.spook(at, 9.0);
         if self.folk[Who::Firmin as usize].walker.at.distance(at) < 16.0 {
             self.wake_if(Who::Firmin as usize, by);
         }

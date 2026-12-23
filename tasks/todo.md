@@ -155,6 +155,31 @@ la difficulté des villageois reste à juger par de vrais joueurs.
 cabine. Un essai mesure l'écart entre le pied et la pédale, et entre la main et la poignée, sur les cinq modèles de vélo. Reste à voir
 en mouvement continu, et les pieds posés sur une vraie pente.
 
+**Lot « chat »** (branche `chat`)
+- [x] Un vrai corps : trente-sept pièces, pattes à trois os, queue en six maillons, pupilles qui se fendent au soleil
+- [x] Trois chats : Caramel sur la place, Réglisse au port, Biscotte à la ferme
+- [x] Seize humeurs animées : marche, trot, galop, bond, toilette, étirement, sieste, pétrissage, gros dos, et le reste
+- [x] Du caractère : il réclame le poisson, le mange, se frotte à qui l'a caressé, mord si l'on insiste, se perche, chasse
+- [x] De vrais chats enregistrés (six miaous, roucoulades, feulement, bâillement, ronron de près) ; croquettes calculées
+- [x] Une bêtise (« C'est pas moi, c'est le chat ») et deux clins d'œil
+- [x] À sa place parmi les bolides et le casino : il quitte la piste, saute devant les roues, n'entre ni dans la besace ni dans une mise
+- [x] À la flûte du berger il répond « Non. » ; sous la boule à facettes, il chasse les taches de lumière
+- [x] Les douze points de la relecture, dont dix ont leur essai
+
+*Bilan du chat.* Vu dans le vrai jeu, photo par photo : la marche, la toilette, la sieste au soleil, la chasse au papillon le jour et à la
+luciole la nuit, Réglisse qui suit la sardine et la mange, les caresses jusqu'à la morsure, le chat dans les bras, lancé et retombé sur ses
+pattes, Caramel roulé en boule sur la table de roulette, Biscotte sur la ligne de départ, le « Non. » à la flûte, les trois chats autour de
+la boule à facettes, le chat noir qui passe deux fois, et un chat porté vu par un second joueur. Biscotte attend maintenant sur le chemin de
+la ferme, où l'herbe est rase, et Caramel est dans le cadre de l'écran titre.
+
+Prouvé par des essais seulement : l'objet poussé du bord d'un étal, la fuite devant la luge, le vélo, l'oie, le vacarme et l'eau, le saut
+devant un bolide, un chat qui se calme quand il n'a pas d'issue, et un chat qui ne sort jamais du monde. Il n'y a pas de chien dans le jeu.
+
+Mesuré sur ce PC, trois chats autour du joueur : de 0 à 0,1 ms par image sur 3,2 à 4,4 ms, moins que l'écart d'un essai à l'autre, dont
+0,015 ms de calcul. Chez l'hôte, 1 µs par chat et par pas en moyenne, 0,5 ms au pire sur un pas de 25 ms : rien à étaler.
+
+Reste à entendre les sons, choisis sur leur licence et leur spectre, jamais écoutés ; à voir les allures en mouvement continu.
+
 **Lot « casino »** (branche `casino`)
 - [x] Une besace : garder plusieurs objets sur soi, et pouvoir les miser
 - [x] Un casino à visiter : roulette à plusieurs, machines à sous en plein écran

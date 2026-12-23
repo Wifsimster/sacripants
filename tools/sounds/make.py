@@ -8,6 +8,15 @@ Il faut numpy et ffmpeg. Les sources ne sont pas dans le dépôt :
   <sources>/rpg      le contenu de « RPG Audio » de Kenney (https://kenney.nl/assets/rpg-audio), CC0
   <sources>/casino   le contenu de « Casino Audio » de Kenney (https://kenney.nl/assets/casino-audio), CC0
   <sources>/waves.ogg  https://commons.wikimedia.org/wiki/File:Waves.ogg, domaine public
+  <sources>/chat     de vrais chats, sur https://commons.wikimedia.org/wiki/File:…
+    siamois.wav   Meow of a Siamese cat - freemaster2.wav, CC0
+    chatte.ogg    Maullido de gata hembra.ogg, de George Miquilena, CC0
+    niaou.flac    2015-11-24.νιαούρισμα.Νιάου.noise reduced.flac, de Tsester, CC0
+    prie.oga      Meow of a pleading cat.oga, de Heismark, domaine public
+    sortir.ogg    GettingOutImpatient.ogg, de Heismark, domaine public
+    roucoule.ogg  Gurren einer Katze.ogg, de Mattes, domaine public
+    feule.wav     Cat hissing - Zabuhailo.wav, CC0
+    ronron.ogg    Whiskers' purr edit.ogg, d'Adam Cuerden et X!, domaine public
 """
 
 import subprocess
@@ -119,6 +128,52 @@ def house(rpg, impact, casino):
             [(rpg / f"handleSmallLeather{['', '2'][k]}.ogg", 1, 1, 0, None), (rpg / f"clothBelt{['', '2'][k]}.ogg", 0.6, 1.2, 0.04, None)], 0.42, 0.07, "highpass=f=120,lowpass=f=6000"), 4)
 
 
+def voice(name, start, end, level, tone, speed=1.0):
+    """Un cri, du début à la fin : il s'éteint tout seul, on n'adoucit que les coupures."""
+    x = load(SRC / "chat" / name, f"{tone},asetrate={int(RATE * speed)},aresample={RATE}")
+    x = x[int(start / speed * RATE): int(end / speed * RATE)].copy()
+    rise, fall = int(0.012 * RATE), int(0.09 * RATE)
+    x[:rise] *= np.linspace(0, 1, rise)[:, None]
+    x[-fall:] *= (np.cos(np.linspace(0, np.pi / 2, fall)) ** 2)[:, None]
+    x *= level / loudest(x)
+    return np.tanh(x / 0.9) * 0.9
+
+
+def purr():
+    """Un ronron de cinq secondes, inspirations et expirations ramenées au même niveau, qui tourne sans couture."""
+    first, long, cross = 3.75, 5.0, 0.5
+    # Les petits haut-parleurs n'ont pas de graves : on remonte le ventre du son.
+    x = load(SRC / "chat" / "ronron.ogg", "highpass=f=80,highpass=f=80,equalizer=f=420:t=q:w=0.7:g=6,lowpass=f=2400,lowpass=f=2400")
+    x = x[int(first * RATE): int((first + long + cross) * RATE)]
+    step = RATE // 10
+    blocks = np.sqrt((x[: len(x) // step * step] ** 2).mean(axis=1).reshape(-1, step).mean(axis=1)) + 1e-5
+    slow = np.convolve(np.pad(blocks, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    slow = np.interp(np.arange(len(x)), (np.arange(len(slow)) + 0.5) * step, slow)
+    x = x * ((np.median(slow) / slow) ** 0.7)[:, None]
+    n, k = int(long * RATE), int(cross * RATE)
+    f = np.linspace(0, np.pi / 2, k)[:, None]
+    loop = x[k: n + k].copy()
+    loop[-k:] = loop[-k:] * np.cos(f) + x[:k] * np.sin(f)
+    loop *= 0.12 / np.sqrt((loop ** 2).mean())
+    return np.tanh(loop / 0.8) * 0.8
+
+
+def cats():
+    """Six miaous, deux roucoulades, un feulement, un bâillement et le ronron."""
+    wide = "highpass=f=380,highpass=f=380,lowpass=f=9000"
+    phone = "highpass=f=420,lowpass=f=3400"
+    for n, (name, start, end, tone) in enumerate([
+            ("siamois.wav", 0.12, 1.12, wide), ("chatte.ogg", 0.0, 0.96, wide), ("niaou.flac", 0.17, 0.93, wide),
+            ("prie.oga", 3.55, 4.75, phone), ("sortir.ogg", 4.62, 5.52, phone), ("prie.oga", 6.6, 7.55, phone)], 1):
+        save(f"miaou{n}.ogg", voice(name, start, end, 0.13, tone), 4)
+    for n, (start, end) in enumerate([(19.5, 20.0), (22.38, 23.05)], 1):
+        save(f"roucoule{n}.ogg", voice("roucoule.ogg", start, end, 0.1, "highpass=f=250,lowpass=f=5000"), 4)
+    save("feule.ogg", voice("feule.wav", 1.28, 2.1, 0.1, "highpass=f=700,highpass=f=700,lowpass=f=12000"), 4)
+    # Un bâillement n'est qu'un miaou qui n'en finit pas.
+    save("baille.ogg", voice("prie.oga", 0.2, 1.4, 0.06, phone, 0.7), 4)
+    save("ronron.ogg", purr(), 4)
+
+
 def main():
     impact, foley, rpg = SRC / "impact", SRC / "foley", SRC / "rpg"
     foot = lambda what, k: impact / f"footstep_{what}_{k:03}.ogg"
@@ -166,6 +221,7 @@ def main():
     house(rpg, impact, SRC / "casino")
     if "mer".startswith(ONLY):
         save("mer.ogg", sea(), 3)
+    cats()
     for f in sorted(OUT.glob("*.ogg")):
         print(f.name, f.stat().st_size)
 

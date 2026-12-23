@@ -14,10 +14,11 @@ const REFILL: f32 = 120.0;
 const RUMMAGE: f32 = 0.2;
 
 impl Make {
-    /// Tient dans une case : ni ce qui pèse, ni ce qui bêle, ni ce qui n'existe qu'une fois.
+    /// Tient dans une case : ni ce qui pèse, ni ce qui bêle ou griffe, ni ce qui n'existe qu'une fois.
     pub fn stows(self) -> bool {
         self.item.portable()
             && !self.heavy()
+            && !self.item.cat()
             && !matches!(
                 self.item,
                 Item::GoldHen | Item::HeartCube | Item::Idol | Item::Boombox | Item::Gnome | Item::Teddy | Item::BigButton

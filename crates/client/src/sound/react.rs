@@ -30,7 +30,7 @@ fn cry(item: Item) -> Option<Noise> {
         Item::Goose => Noise::Honk,
         Item::Hen | Item::GoldHen => Noise::Cluck,
         Item::Cow => Noise::Moo,
-        Item::Cat => Noise::Meow,
+        Item::Cat | Item::BlackCat | Item::GreyCat => Noise::Meow,
         Item::Duck => Noise::Quack,
         Item::Cowbell => Noise::Cowbell,
         Item::Horn => Noise::Horn,
@@ -38,6 +38,15 @@ fn cry(item: Item) -> Option<Noise> {
         i if i.bike() => Noise::Dring,
         _ => return None,
     })
+}
+
+/// Réglisse a la voix grave, Biscotte la voix d'un chaton.
+fn timbre(item: Item) -> f32 {
+    match item {
+        Item::BlackCat => 0.82,
+        Item::GreyCat => 1.18,
+        _ => 1.0,
+    }
 }
 
 /// Chacun a sa voix, toujours la même.
@@ -107,7 +116,7 @@ fn listen(
             }
             Event::Grab { player: id, item } => {
                 if let Some(cry) = cry(*item) {
-                    play.write(Play::at(cry, player(*id)).speed(1.1));
+                    play.write(Play::at(cry, player(*id)).speed(1.1 * timbre(*item)));
                 }
                 Play::at(Noise::Grab, player(*id))
             }
@@ -133,7 +142,7 @@ fn listen(
                         Play::at(Noise::Coins, at)
                     }
                     _ => match cry(*item) {
-                        Some(cry) => Play::at(cry, at),
+                        Some(cry) => Play::at(cry, at).speed(timbre(*item)),
                         None => continue,
                     },
                 }

@@ -41,12 +41,16 @@ enum Moving {
     Lot(usize),
 }
 
+/// Où brille une boule à facettes, s'il y en a une.
+#[derive(Resource, Default)]
+pub struct Shining(pub Option<Vec3>);
+
 /// Une mise posée sur le tapis.
 #[derive(Component)]
 struct Laid;
 
 pub fn plug(app: &mut App) {
-    app.add_systems(Startup, build).add_systems(Update, (lay, stock, turn, shine, disco).after(super::listen));
+    app.init_resource::<Shining>().add_systems(Startup, build).add_systems(Update, (lay, stock, turn, shine, disco).after(super::listen));
 }
 
 fn facing(s: &Spot) -> Quat {
@@ -350,10 +354,11 @@ fn disco(
     time: Res<Time>,
     (party, land): (Res<Party>, Res<Land>),
     mut heard: MessageReader<Heard>,
-    mut specks: ResMut<Specks>,
+    (mut specks, mut shining): (ResMut<Specks>, ResMut<Shining>),
     mut on: Local<Option<(u16, f32)>>,
 ) {
     let now = time.elapsed_secs();
+    shining.0 = None;
     let Some(state) = party.state.as_ref() else {
         *on = None;
         return;
@@ -366,6 +371,7 @@ fn disco(
         *on = ball.map(|p| (p.id, now + 25.0));
     }
     let Some((at, _)) = on.filter(|o| now < o.1).and_then(|o| Some((party.at(o.0)?.at, o.1))) else { return };
+    shining.0 = Some(at);
     let (floor, _) = (land.0.ground(at.x, at.z), ());
     for k in 0..22 {
         let a = k as f32 * 2.4 + now * if k % 2 == 0 { 0.5 } else { -0.38 };

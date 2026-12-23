@@ -112,11 +112,13 @@ pub mod id {
     pub const GANG: usize = 53;
     pub const CHORUS: usize = 54;
     pub const SLIDE: usize = 55;
+    pub const GRIN: usize = 58;
+    pub const TWICE: usize = 59;
 }
 
 use Kind::{Film, Game, Manga, Retro, SciFi};
 
-pub const SECRETS: [Secret; 58] = [
+pub const SECRETS: [Secret; 60] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
@@ -634,6 +636,28 @@ pub const SECRETS: [Secret; 58] = [
         38.0,
         1.0,
     ),
+    s(
+        Film,
+        "Un sourire sans chat",
+        "",
+        &["Un chat sans sourire, on en croise tous les jours. Un sourire sans chat, c'est autre chose."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
+    s(
+        SciFi,
+        "Le chat passe deux fois",
+        "",
+        &["Un chat noir est passé. Puis un chat noir est passé, tout pareil. Quelqu'un, quelque part, vient de changer un détail."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
 ];
 
 /// Les sept boules à étoiles, à réunir pour appeler le dragon.
@@ -684,5 +708,8 @@ mod tests {
         at(id::HOME, "Téléphone maison");
         at(id::GANG, "La bande des quatre vélos");
         at(id::CHORUS, "Coincés entre deux pylônes");
+        at(id::SLIDE, "Le dérapage rouge");
+        at(id::GRIN, "Un sourire sans chat");
+        at(id::TWICE, "Le chat passe deux fois");
     }
 }

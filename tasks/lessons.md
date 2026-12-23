@@ -34,3 +34,6 @@
 - **Rien ne s'ouvre à l'écran pendant que quelqu'un joue.** Les essais passent par un bureau caché.
 - **Un appui ne sert qu'une fois.** Ce qui répond en premier (la question posée, puis la page, puis les jambes) mange l'appui.
   Et ce qui était déjà tenu quand une page s'ouvre ne compte pas pour elle.
+- **Un essai qui suit une bête pendant une minute ne donne pas le même trajet partout.** La vérification automatique tourne
+  sous Linux, où les sinus n'ont pas le même dernier chiffre : le chat y a fait 10 bonds au lieu de 3, et la limite était à 9.
+  Juger l'habitude (la médiane de sept essais aux dés différents), jamais une seule course contre une limite serrée.

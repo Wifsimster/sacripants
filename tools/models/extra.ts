@@ -1,5 +1,6 @@
 import type { Vec3 } from './lib/engine/math.ts';
 import { Builder, type MeshData } from './lib/engine/mesh.ts';
+import { CAT } from './cat.ts';
 import { freshFish as fish } from './fish.ts';
 import { oldBoot } from './flotsam.ts';
 import * as greens from './lib/assets/greens.ts';
@@ -415,21 +416,6 @@ const duck = (): MeshData => {
   for (const s of [-1, 1]) b.move(s * 0.07, 0.34, 0.23, () => b.ball(0.016));
   return b.build(0.2);
 };
-const cat = (): MeshData => {
-  const b = new Builder(852);
-  b.use('#e8963a', { vary: 0.02, snow: 0 });
-  b.move(0, 0.24, -0.02, () => b.ball(0.16, 0.2, 0.2, { detail: 2 }));
-  b.move(0, 0.38, 0.06, () => b.ball(0.12, 0.17, 0.11, { detail: 2 }));
-  b.move(0, 0.62, 0.1, () => { b.ball(0.18, 0.155, 0.155, { detail: 2 }); for (const s of [-1, 1]) b.move(s * 0.11, 0.15, 0, () => b.lathe([[0.065, 0], [0, 0.12]], 4)); });
-  b.tube([[0, 0.12, -0.18], [0.16, 0.08, -0.3], [0.32, 0.1, -0.18], [0.34, 0.16, 0]], [0.045, 0.045, 0.042, 0.03], 7);
-  for (const s of [-1, 1]) b.move(s * 0.07, 0.1, 0.13, () => { b.tube([[0, 0.22, -0.02], [0, 0, 0]], 0.045, 7); b.move(0, -0.06, 0.03, () => b.ball(0.055, 0.04, 0.07)); });
-  b.use('#fff3dd', still).move(0, 0.57, 0.225, () => b.ball(0.075, 0.05, 0.05));
-  b.move(0, 0.37, 0.145, () => b.ball(0.07, 0.1, 0.04));
-  b.use('#c96a5a', still).move(0, 0.6, 0.275, () => b.ball(0.018, 0.014, 0.012));
-  b.use('#2c1d18', still);
-  for (const s of [-1, 1]) b.move(s * 0.075, 0.645, 0.235, () => b.ball(0.02, 0.028, 0.014));
-  return b.build(0.35);
-};
 const cow = (): MeshData => {
   const b = new Builder(853);
   b.use('#fdf6ea', { vary: 0.01, snow: 0 }).move(0, 0.98, -0.05, () => b.ball(0.5, 0.48, 0.85, { detail: 3 }));
@@ -708,7 +694,7 @@ export const EXTRA: Record<string, () => MeshData> = {
   windmill, sails, belfry, bell, rope, fountain, basin, podium, platform, noticeBoard, goal, arch, balloon, penGate, target, swordStone, sword, ufo,
   bigMushroom0: () => bigMushroom(0), bigMushroom1: () => bigMushroom(1), bigMushroom2: () => bigMushroom(2),
   cannonBase, cannonTube, chestBase, chestLid, mound, hole, giantFace, giantLids, buoy, diving, signpost, plaque, raft,
-  goose, duck, cat, cow, gnome,
+  goose, duck, ...CAT, cow, gnome,
   pie, cheese, fish, oldBoot, tomato, apple, carrot, pumpkin, bucket, crate, keg, underpants, topHat, kepi, crown, trophy, cowbell, button, rocket, shovel, horn, lantern, moustache,
   medal0: () => medal(0), medal1: () => medal(1), medal2: () => medal(2),
   pack, cape: () => cape(0), 'cape:mid': () => cape(1), 'cape:low': () => cape(2),

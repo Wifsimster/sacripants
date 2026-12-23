@@ -88,9 +88,11 @@ impl Game {
         let now = self.now;
         let race = self.flash.as_ref().filter(|f| f.kind == FlashKind::GrandPrix).map(|f| now >= f.since + LIGHTS);
         let (racing, green) = (race.is_some(), race != Some(false));
+        self.hot = racing;
         let square = self.island.spot("fontaine").at;
         for id in self.online() {
             let kart = self.driven(id).is_some_and(|d| d.1 == Item::Kart);
+            self.hot |= kart;
             let Some(p) = self.player_mut(id) else { continue };
             if !kart {
                 if !racing && p.info.lap.is_some() {
@@ -385,6 +387,11 @@ impl Game {
             }
             self.tell(To::All, Event::Thud { at: at.to_array(), force: 0.8 });
         }
+    }
+
+    /// Les villageois au volant : où ils sont, et à quelle allure.
+    pub(crate) fn racers(&self) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
+        self.pilots.iter().map(|p| &self.folk[p.who as usize].walker).map(|w| (w.at, w.vel))
     }
 
     /// Le villageois qui conduit cet engin : où il est, et vers où il va.

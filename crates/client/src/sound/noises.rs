@@ -41,12 +41,24 @@ noises! {
     Sea, Wind, Crickets, Fire, Ring, Track, Sled, Glow, Skid,
     // Des oiseaux, de temps en temps.
     BirdA, BirdB, BirdC, Gull, Owl,
+    // Les chats.
+    Chirp, Hiss, Yawn, Kibble, Purr,
 }
 
 impl Noise {
     /// Boucles : elles jouent sans fin, on ne règle que leur force.
-    pub const LOOPS: [Noise; 9] =
-        [Noise::Sea, Noise::Wind, Noise::Crickets, Noise::Fire, Noise::Ring, Noise::Track, Noise::Sled, Noise::Glow, Noise::Skid];
+    pub const LOOPS: [Noise; 10] = [
+        Noise::Sea,
+        Noise::Wind,
+        Noise::Crickets,
+        Noise::Fire,
+        Noise::Ring,
+        Noise::Track,
+        Noise::Sled,
+        Noise::Glow,
+        Noise::Skid,
+        Noise::Purr,
+    ];
 
     /// Ce bruit, en une ou plusieurs prises.
     pub fn takes(self) -> Vec<Vec<u8>> {
@@ -68,6 +80,7 @@ impl Noise {
             Noise::Grass | Noise::Stone | Noise::Wood | Noise::Snow | Noise::Sand | Noise::Wet | Noise::Jump | Noise::Land => vec![],
             Noise::Dig | Noise::Clang | Noise::Pat | Noise::Sea | Noise::Dring | Noise::Crash | Noise::Ratchet => vec![],
             Noise::Chip | Noise::Ball | Noise::Coins | Noise::Stop | Noise::Lever | Noise::Bag => vec![],
+            Noise::Meow | Noise::Chirp | Noise::Hiss | Noise::Yawn | Noise::Purr => vec![],
             Noise::Boing => c(0.5)
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),
@@ -201,9 +214,6 @@ impl Noise {
                 .tone(0.0, 1.4, 0.5, Reed, |u| 236.0 + 84.0 * (u * PI).sin(), swell)
                 .dark(720.0)
                 .wav(0.55),
-            Noise::Meow => {
-                c(0.72).tone(0.0, 0.68, 1.0, Reed, |u| 520.0 + 380.0 * (u * PI).sin().powi(2) - 130.0 * u, swell).dark(2600.0).wav(0.4)
-            }
             Noise::Quack => {
                 let mut k = c(0.62);
                 for at in [0.0, 0.2, 0.4] {
@@ -821,6 +831,11 @@ impl Noise {
                 c(2.0).tone(0.0, 2.0, 0.6, Saw, |_| 220.0, |u| 0.7 + 0.3 * (u * 2.0 * TAU * 11.0).sin()).dark(1500.0).looped(0.25).wav(0.2)
             }
 
+            Noise::Kibble => c(0.42)
+                .grains(0.0, 0.06, 1.0, 9, 0.014, (1500.0, 5200.0))
+                .grains(0.17, 0.05, 0.8, 7, 0.014, (1300.0, 4600.0))
+                .grains(0.3, 0.05, 0.6, 6, 0.012, (1200.0, 4200.0))
+                .wav(0.32),
             Noise::BirdA => {
                 let mut k = c(0.95);
                 for (at, a, b) in [(0.0, 3100.0, 3900.0), (0.17, 3900.0, 3200.0), (0.33, 3300.0, 4300.0), (0.5, 4300.0, 3500.0)] {
