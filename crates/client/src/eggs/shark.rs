@@ -43,7 +43,8 @@ fn lurk(
     let (at, seen) = &mut *fin;
     seen.set_if_neq(if prey.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some((s, age, near)) = prey else { return };
-    if std::mem::replace(&mut *heard, s.since) != s.since {
+    // Pas pour qui arrive au milieu : la musique partirait du début.
+    if std::mem::replace(&mut *heard, s.since) != s.since && age < 1.0 {
         play.write(Play::at(Noise::Fin, near));
     }
     if s.who == party.me {

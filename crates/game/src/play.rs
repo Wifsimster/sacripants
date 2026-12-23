@@ -574,6 +574,7 @@ impl Game {
         if p.question.take().is_some_and(|q| q.topic == Topic::Wish) {
             self.wish(id, 0);
         }
+        self.fix.scenes.retain(|s| s.who != id);
         self.tell(To::All, Event::Left(id));
         // En attendant le départ, une place abandonnée se libère tout de suite.
         if self.stage == Stage::Lobby {
@@ -764,6 +765,7 @@ impl Game {
         (self.race_best, self.lap_best, self.best_fish) = (None, None, None);
         self.later.clear();
         self.fix = Fixtures::default();
+        self.clear_eggs();
         self.shots.clear();
         for p in std::mem::take(&mut self.props) {
             self.scene.world.remove_body(p.body);
@@ -846,6 +848,7 @@ impl Game {
 
     pub(crate) fn back_to_lobby(&mut self) {
         self.close_house();
+        self.clear_eggs();
         self.stage = Stage::Lobby;
         self.phase = 0.25;
         self.stage_since = self.now;

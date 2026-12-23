@@ -11,6 +11,7 @@ use world::glam::Vec3;
 use world::whispers::WHISPERS;
 
 use crate::play::Game;
+use crate::records::REACH;
 use crate::*;
 
 numbered! {
@@ -54,6 +55,13 @@ impl Egg {
         }
     }
 
+    /// Combien de temps dans la scène : `Scene::step` reste en dessous, même venu d'un hôte trafiqué.
+    pub fn steps(self) -> u8 {
+        match self {
+            Egg::Shark => 1,
+        }
+    }
+
     /// Son nom dans les vérifications.
     pub fn name(self) -> &'static str {
         match self {
@@ -64,6 +72,10 @@ impl Egg {
 
 impl Game {
     pub(crate) fn mind_eggs(&mut self) {
+        // On ne trouble pas la remise des prix.
+        if matches!(self.stage, Stage::Ceremony(_)) {
+            return;
+        }
         if let Some(egg) = CUE.lock().ok().and_then(|mut c| c.take())
             && let Some(id) = self.online().first().copied()
         {
@@ -91,13 +103,24 @@ impl Game {
         self.fix.scenes.retain(|s| s.egg != egg);
     }
 
-    /// Quelqu'un a tapé le bon mot sur le Minitel : ses signes sont à tout le monde.
+    /// Le soir, le matin ou au salon : plus rien ne se joue, et ce que `Nest` retenait de la journée s'oublie.
+    pub(crate) fn clear_eggs(&mut self) {
+        self.fix.scenes.clear();
+        self.eggs = Nest::default();
+    }
+
+    /// Quelqu'un a tapé le bon mot sur le Minitel : ses signes sont à tout le monde. Cela ne rapporte que si le clin d'œil a
+    /// été trouvé aujourd'hui : un mot retenu de la veille ouvre encore, mais ne paie plus.
     pub(crate) fn hear(&mut self, id: PlayerId, k: u8) {
-        if usize::from(k) >= WHISPERS.len() || self.fix.whispers & (1 << k) != 0 {
+        let desk = self.places.at(Place::Secret(secret::MINITEL as u8), &self.island, 0).map(|p| p.0);
+        let there = self.player(id).zip(desk).is_some_and(|(p, d)| p.at.distance(d) < REACH);
+        if !there || usize::from(k) >= WHISPERS.len() || self.fix.whispers & (1 << k) != 0 {
             return;
         }
         self.fix.whispers |= 1 << k;
-        self.reward(id, 150, "Un murmure déchiffré");
+        if self.first_secrets & (1 << WHISPERS[usize::from(k)].egg) != 0 {
+            self.reward(id, 150, "Un murmure déchiffré");
+        }
         let (n, of) = (self.fix.whispers.count_ones() as usize, WHISPERS.len());
         let text = if n == of {
             "Tous les murmures sont déchiffrés. Six signes, une adresse… et l'anneau n'attend qu'elle.".into()
@@ -145,11 +168,32 @@ mod tests {
     }
 
     #[test]
+    fn no_scene_outlives_its_day_nor_its_player() {
+        let mut g = day(3);
+        let at = Vec3::ZERO;
+        g.stage_egg(Egg::Shark, 0, 2, at);
+        g.leave(2);
+        assert!(g.scene(Egg::Shark).is_none());
+        g.stage_egg(Egg::Shark, 0, 1, at);
+        g.skip();
+        assert!(matches!(g.stage, Stage::Ceremony(_)) && g.fix.scenes.is_empty());
+        g.skip();
+        g.stage_egg(Egg::Shark, 0, 1, at);
+        g.back_to_lobby();
+        assert!(g.fix.scenes.is_empty());
+    }
+
+    #[test]
     fn a_whisper_pays_once_and_belongs_to_everyone() {
         let mut g = day(2);
         let score = |g: &Game| g.player(1).unwrap().info.score;
+        g.act(1, Act::Whisper(0));
+        assert_eq!(g.fix.whispers, 0, "pas depuis la plage");
+        let desk = g.places.at(Place::Secret(secret::MINITEL as u8), &g.island, 0).unwrap().0;
+        g.player_mut(1).unwrap().at = desk;
         g.act(1, Act::Whisper(200));
         assert_eq!((g.fix.whispers, score(&g)), (0, 0));
+        g.first_secrets = 1 << secret::FIN;
         g.act(1, Act::Whisper(0));
         g.act(1, Act::Whisper(0));
         assert_eq!((g.fix.whispers, score(&g)), (1, 150));

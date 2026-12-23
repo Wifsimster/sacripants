@@ -667,6 +667,13 @@ mod tests {
     }
 
     #[test]
+    fn no_whisper_hides_behind_a_listed_service() {
+        for w in &whispers::WHISPERS {
+            assert!(arcade::minitel::CODES.iter().all(|c| c.0 != format!("3615 {}", w.word)), "{}", w.word);
+        }
+    }
+
+    #[test]
     fn no_key_means_two_things() {
         for (k, (code, _)) in KEYS.iter().chain(&LETTERS).enumerate() {
             assert!(!KEYS.iter().chain(&LETTERS).skip(k + 1).any(|(c, _)| c == code), "{code:?}");

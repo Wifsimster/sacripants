@@ -79,6 +79,8 @@ mod tests {
         for w in &WHISPERS {
             assert!((3..=11).contains(&w.word.len()) && w.word.bytes().all(|c| c.is_ascii_uppercase()), "{}", w.word);
             assert!(WHISPERS.iter().filter(|o| o.word == w.word || o.egg == w.egg).count() == 1, "{} en double", w.word);
+            // Huit lignes de trente-six : au-delà, le Minitel écrit sur les signes.
+            assert!(w.answer.chars().count() <= 240, "{} : réponse trop longue", w.word);
         }
         let all: Vec<usize> = (0..WHISPERS.len()).flat_map(share).collect();
         assert_eq!(all, (0..ADDRESS).collect::<Vec<_>>());

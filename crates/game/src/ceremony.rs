@@ -78,6 +78,7 @@ fn prizes(players: &[Player]) -> Vec<Award> {
 impl Game {
     pub(crate) fn crown(&mut self) {
         self.close_house();
+        self.clear_eggs();
         let mut ranking: Vec<_> = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id, p.info.score)).collect();
         ranking.sort_by_key(|r| std::cmp::Reverse(r.1));
         let awards = prizes(&self.players);

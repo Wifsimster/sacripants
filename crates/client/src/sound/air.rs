@@ -88,7 +88,7 @@ fn around(
     time: Res<Time>,
     (land, eye, hour, purring): (Res<Land>, Res<Eye>, Res<Hour>, Res<Purring>),
     (party, hero, motors, menu, set): (Res<Party>, Res<Hero>, Res<Motors>, Res<Menu>, Res<Settings>),
-    bank: Res<Bank>,
+    (bank, hush): (Res<Bank>, Res<Hush>),
     mut all: Query<(&mut Loop, &mut AudioSink)>,
     mut placed: Local<Vec<Noise>>,
 ) {
@@ -114,7 +114,8 @@ fn around(
             _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)),
         };
         l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
-        let loud = l.now * master;
+        // Une scène fait taire l'île, mais pas l'anneau, qui en est une à lui seul.
+        let loud = l.now * master * if l.noise == Noise::Ring { 1.0 } else { hush.left() };
         // Une boucle muette ne coûte rien.
         if loud < 0.002 {
             sink.pause();
@@ -183,7 +184,7 @@ fn engines(
 /// Quelqu'un chante toujours quelque part : des oiseaux le jour, des mouettes au bord de l'eau, une chouette la nuit.
 fn birds(
     time: Res<Time>,
-    (land, eye, hour): (Res<Land>, Res<Eye>, Res<Hour>),
+    (land, eye, hour, hush): (Res<Land>, Res<Eye>, Res<Hour>, Res<Hush>),
     mut play: MessageWriter<Play>,
     mut next: Local<f32>,
     mut dice: Local<Option<Dice>>,
@@ -196,7 +197,7 @@ fn birds(
     let (at, first) = (eye.target, *next == 0.0);
     *next = now + dice.range(1.8, 6.5);
     let quiet = at.y < DEEP || land.0.snow_at(at.x, at.z) > 0.3;
-    if first || quiet {
+    if first || quiet || hush.left() < 0.5 {
         return;
     }
     let night = darkness(hour.phase) > 0.5;
@@ -346,8 +347,6 @@ struct Stand {
     turns: u32,
     /// De 0 à 1 : un écran allumé la couvre.
     under: f32,
-    /// De même, une scène qui veut le silence.
-    hush: f32,
 }
 
 /// Quel air convient au moment.
@@ -368,7 +367,7 @@ fn conduct(
     time: Res<Time>,
     (party, hud, gala, hour, eye): (Res<Party>, Res<Hud>, Res<Gala>, Res<Hour>, Res<Eye>),
     (bank, set, menu, boombox): (Res<Bank>, Res<Settings>, Res<Menu>, Res<Boombox>),
-    mut hush: ResMut<Hush>,
+    hush: Res<Hush>,
     mut all: Query<(Entity, &mut Song, Option<&mut AudioSink>)>,
     mut stand: Local<Stand>,
 ) {
@@ -386,8 +385,8 @@ fn conduct(
     }
     // Près de l'autoradio, l'orchestre se tait ; devant un écran, il passe à l'arrière-plan.
     stand.under += (screened(&hud) as u8 as f32 - stand.under) * (1.0 - (-3.0 * dt).exp());
-    stand.hush += (hush.take() - stand.hush) * (1.0 - (-3.0 * dt).exp());
-    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over) * (1.0 - stand.hush);
+
+    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over) * hush.left();
     let mut playing = false;
     for (e, mut song, sink) in &mut all {
         let on = Some(song.tune) == want;

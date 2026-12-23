@@ -12,7 +12,7 @@ pub const MAIL: usize = 60;
 const COIN: u32 = 40;
 const CUBE: u32 = 150;
 /// Jusqu'où l'on peut se tenir de l'écran où l'on joue.
-const REACH: f32 = 6.0;
+pub(crate) const REACH: f32 = 6.0;
 
 /// Un des trois objets qui ouvrent un écran, plutôt qu'un simple mot à lire.
 pub fn is_screen(k: usize) -> bool {

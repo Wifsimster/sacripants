@@ -3,6 +3,8 @@
 mod games;
 mod services;
 
+pub use services::CODES;
+
 use crate::canvas::{Canvas, ink};
 use crate::web::Web;
 use crate::{Letter, Out, Pad, Screen, Song, Sound, Town, folded, font, key};
@@ -362,9 +364,18 @@ impl Minitel {
                 self.typed.parse::<i32>().map_or(1, |n| (n + up - 1).rem_euclid(top) + 1).to_string()
             }
             // Le code dont on ne parle pas se cache tout au bout de la liste.
+            Field::Code { .. } if self.spelled() => {
+                let last = self.typed.pop().map_or(b'A', |c| c as u8);
+                format!("{}{}", self.typed, (b'A' + (i32::from(last - b'A') - up).rem_euclid(26) as u8) as char)
+            }
+            // Après lui, on épelle, lettre par lettre, ceux que personne ne donne.
             Field::Code { .. } => {
-                let all: Vec<_> = services::CODES.iter().map(|c| c.0).chain([SECRET]).collect();
-                turn(&all, &self.typed, -up).into()
+                let all: Vec<_> = services::CODES.iter().map(|c| c.0).chain([SECRET, "3615 A"]).collect();
+                let code = turn(&all, &self.typed, -up);
+                if code == "3615 A" {
+                    self.word = Some(("DROITE : UNE LETTRE DE PLUS", 3.0));
+                }
+                code.into()
             }
             Field::Text { .. } if !ideas.is_empty() => turn(&ideas, &self.typed, -up).into(),
             Field::Text { .. } => {
@@ -377,6 +388,12 @@ impl Minitel {
         out.bip(Sound::Key);
     }
 
+    /// En train d'épeler un code qui n'est dans aucune liste ?
+    fn spelled(&self) -> bool {
+        let word = self.typed.strip_prefix("3615 ").filter(|w| !w.is_empty() && w.bytes().all(|c| c.is_ascii_uppercase()));
+        word.is_some() && matches!(self.page.field, Field::Code { .. }) && services::CODES.iter().all(|c| c.0 != self.typed)
+    }
+
     fn buttons(&mut self, pad: &Pad, town: &Town, out: &mut Out) {
         let up = pad.hit(key::UP) as i32 - pad.hit(key::DOWN) as i32;
         if up != 0 && (town.thumbs || self.ready || self.typed.is_empty()) {
@@ -387,8 +404,14 @@ impl Minitel {
         let hit = hit.or(pad.hit(key::RIGHT).then_some(key::NEXT)).or(pad.hit(key::LEFT).then_some(key::PREV));
         let Some(k) = hit else { return };
         out.bip(Sound::Key);
-        if k == key::RUB {
+        if k == key::RUB || k == key::PREV && town.thumbs && self.spelled() {
             self.typed.pop();
+            return;
+        }
+        if k == key::NEXT && town.thumbs && self.spelled() {
+            if self.typed.len() < 16 {
+                self.typed.push('A');
+            }
             return;
         }
         let text = self.typed.trim().to_string();
@@ -807,7 +830,7 @@ mod tests {
 
     #[test]
     fn every_code_can_be_dialled_without_a_keyboard() {
-        let (mut m, town) = (Minitel::default(), town());
+        let (mut m, town) = (Minitel { started: true, ..Minitel::default() }, town());
         m.show(&town);
         let mut seen = vec![];
         for _ in 0..services::CODES.len() + 1 {
@@ -816,5 +839,13 @@ mod tests {
         }
         assert_eq!(seen[0], "3615 ILE");
         assert!(seen.last().is_some_and(|s| s == SECRET), "le code dont on ne parle pas vient en dernier : {seen:?}");
+        // Puis n'importe quel mot, à la manette seule.
+        let town = Town { thumbs: true, ..town };
+        let mut press = |hit: u16| m.step(&Pad { hit, ..Pad::default() }, 0.02, &town, &mut Out::default());
+        press(key::DOWN);
+        for k in [key::DOWN, key::NEXT, key::DOWN, key::DOWN, key::NEXT, key::PREV] {
+            press(k);
+        }
+        assert_eq!(m.typed, "3615 BC");
     }
 }
