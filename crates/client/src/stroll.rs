@@ -534,9 +534,9 @@ fn steer(
             _ if down(Deed::Aim) => -1.0,
             _ => (held.y * 1.6).clamp(-1.0, 1.0),
         };
-        // La nuit, un vélo lancé qui saute ne retombe pas toujours tout de suite.
+        // Le soir venu, un vélo lancé qui saute ne retombe pas toujours tout de suite.
         let hood = me.as_ref().is_some_and(|m| m.hat == Some(Hat::Hood));
-        let soars = item.bike() && w.air > 0.3 && down(Deed::Jump) && d.speed > 7.0 && (hood || sky::darkness(hour.phase) > 0.5);
+        let soars = item.bike() && w.air > 0.3 && down(Deed::Jump) && d.speed > 7.0 && (hood || sky::evening(hour.phase));
         let mut light = if fx == Some(Fx::Moon) { 0.62 } else { 0.0 };
         if soars {
             let before = hero.flight;
