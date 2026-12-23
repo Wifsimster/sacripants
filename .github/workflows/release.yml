@@ -28,7 +28,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       # La version de Rust est écrite dans rust-toolchain.toml.
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - run: cargo fmt --all --check
@@ -41,8 +41,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      issues: write
-      pull-requests: write
     outputs:
       version: ${{ steps.next.outputs.version }}
     steps:
@@ -58,7 +56,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
-          npx --yes semantic-release@26 --dry-run | tee dry-run.log
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/publication
+          tools/publication/node_modules/.bin/semantic-release --dry-run | tee dry-run.log
           version=$(grep -oP 'next release version is \K[0-9]+\.[0-9]+\.[0-9]+' dry-run.log | head -1 || true)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -72,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
       - run: cargo build --release --locked --package sacripants
@@ -134,6 +133,8 @@ jobs:
           path: release/Sacripants-windows.zip
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - run: npx --yes semantic-release@26
+      # Versions figées : un paquet piraté dans l'heure publierait sinon une fausse version, que chaque jeu irait installer.
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/publication
+      - run: tools/publication/node_modules/.bin/semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
