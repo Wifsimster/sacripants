@@ -8,7 +8,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Activate;
-use game::{Act, BodyId, FISH, Fish, PRANKS, PlayerInfo, State, secrets};
+use game::{Act, BodyId, FISH, Fish, PRANKS, PRIZES, PlayerInfo, State, secrets};
 use world::Island;
 use world::island::DEEP as BELOW;
 use world::lift::STATIONS;
@@ -17,6 +17,7 @@ use world::secrets::Kind;
 use world::signs::{HOME, signs};
 
 use crate::caps::cap;
+use crate::casino::{glint, picture};
 use crate::circuit::lap_time;
 use crate::controls::{Cap, Deed};
 use crate::hud::{Hud, Regions, Slot, dot, paint, panel, shown};
@@ -43,10 +44,22 @@ pub enum Sheet {
     Dial(Dial),
     /// La borne, le Minitel ou le cube, en plein écran, par leur numéro : `screens` s'en occupe.
     Screen(u8),
+    /// La besace, la roulette, une machine à sous et la vitrine : `casino` s'en occupe.
+    Bag,
+    Table,
+    Slot(u8),
+    Window,
 }
 
-/// Pages du carnet : deux de bêtises, les clins d'œil, et la pêche.
-pub const PAGES: usize = 4;
+impl Sheet {
+    pub fn casino(&self) -> bool {
+        matches!(self, Sheet::Bag | Sheet::Table | Sheet::Slot(_) | Sheet::Window)
+    }
+}
+
+/// Pages de bêtises dans le carnet ; puis viennent les clins d'œil, la pêche et les lots.
+const PLAYS: usize = 2;
+pub const PAGES: usize = PLAYS + 3;
 
 /// Ce que fait un bouton du cadran.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -240,23 +253,30 @@ fn hover(all: Query<(&Hovered, &Press)>, mut named: Query<&mut Text, With<Named>
 
 // ------------------------------------------------------------ le carnet
 
+const WINKS: usize = PLAYS;
+const CATCHES: usize = PLAYS + 1;
+
 const KINDS: [(Kind, u32); 5] =
     [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)];
 
-fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, catches: &BTreeMap<u8, u16>) {
+fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, set: &Settings) {
+    let catches = &set.catches;
     let node = Node { width: px(1700), height: px(990), padding: UiRect::axes(px(44), px(26)), ..column(10.0) };
     p.spawn((panel(node, PAPER, 36.0), Motion::settled(-0.4), UiTransform::IDENTITY)).with_children(|p| {
         let done = me.pranks.count_ones();
         let seen = me.secrets.count_ones();
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(20.0) }).with_children(|p| {
-            let (title, sub) = if page < 2 {
-                (format!("Bêtises ({} / 2)", page + 1), format!("{done} faite{} sur {}", plural(done), PRANKS.len()))
-            } else if page == 2 {
-                ("Clins d'œil".into(), format!("{seen} déniché{} sur {}", plural(seen), secrets::SECRETS.len()))
-            } else {
-                let (n, today) = (catches.len() as u32, me.fish.count_ones());
-                let sub = format!("{n} espèce{} sur {}, dont {today} aujourd'hui", plural(n), FISH.len());
-                ("Pêche".into(), sub)
+            let (title, sub) = match page {
+                0..PLAYS => (format!("Bêtises ({} / {PLAYS})", page + 1), format!("{done} faite{} sur {}", plural(done), PRANKS.len())),
+                WINKS => ("Clins d'œil".into(), format!("{seen} déniché{} sur {}", plural(seen), secrets::SECRETS.len())),
+                CATCHES => {
+                    let (n, today) = (catches.len() as u32, me.fish.count_ones());
+                    ("Pêche".into(), format!("{n} espèce{} sur {}, dont {today} aujourd'hui", plural(n), FISH.len()))
+                }
+                _ => {
+                    let n = set.trunk().count_ones();
+                    ("Lots du Bouton d'Or".into(), format!("{n} gagné{} sur {}", plural(n), PRIZES.len()))
+                }
             };
             p.spawn(f.label(&title, 46.0, RED));
             p.spawn(f.label(&sub, 30.0, PLUM));
@@ -269,7 +289,7 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, c
         });
         let node =
             Node { flex_direction: FlexDirection::Column, flex_wrap: FlexWrap::Wrap, height: px(850), column_gap: px(30), ..default() };
-        if page < 2 {
+        if page < PLAYS {
             // Quatre colonnes sur deux pages, quel que soit le nombre de bêtises : les lignes se serrent.
             let half = PRANKS.len().div_ceil(4) * 2;
             let tall = lines(PRANKS.len());
@@ -291,8 +311,10 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, c
                     });
                 }
             });
-        } else if page == 3 {
+        } else if page == CATCHES {
             fishes(p, f, me, catches);
+        } else if page > CATCHES {
+            lots(p, f, set.trunk());
         } else {
             p.spawn(node).with_children(|p| {
                 for (kind, color) in KINDS {
@@ -341,6 +363,25 @@ fn fishes(p: &mut ChildSpawnerCommands, f: &Fonts, me: &PlayerInfo, catches: &BT
                     p.spawn(f.portrait(k, 86.0, Some(0.32)));
                     p.spawn(f.middle(kind.clue, if kind.clue.chars().count() > 78 { 13.5 } else { 15.0 }, 0x7a5c80));
                 }
+            });
+        }
+    });
+}
+
+/// Tout ce que le casino peut donner, du plus courant au légendaire : une ombre pour ce qui reste à gagner.
+fn lots(p: &mut ChildSpawnerCommands, f: &Fonts, won: u32) {
+    let mut all: Vec<_> = PRIZES.iter().enumerate().collect();
+    all.sort_by_key(|(_, lot)| lot.tier);
+    let grid = Node { flex_wrap: FlexWrap::Wrap, column_gap: px(8), row_gap: px(8), ..default() };
+    p.spawn(grid).with_children(|p| {
+        for (k, lot) in all {
+            let got = won & (1 << k) != 0;
+            let node = Node { width: px(192), height: px(202), align_items: AlignItems::Center, padding: px(4).all(), ..column(0.0) };
+            let face = if got { hex(glint(lot.tier)).with_alpha(0.55) } else { hex(SHADE).with_alpha(0.55) };
+            p.spawn((Node { border_radius: BorderRadius::all(px(16)), ..node }, BackgroundColor(face))).with_children(|p| {
+                p.spawn(f.thing(&picture(lot.what), if got { 142.0 } else { 118.0 }, (!got).then_some(0.32)));
+                p.spawn(f.big(if got { lot.name } else { "?" }, if lot.name.chars().count() > 20 { 15.5 } else { 17.0 }, PLUM));
+                p.spawn(f.middle(if got { lot.note } else { lot.tier.name() }, 14.0, 0x6a4a72));
             });
         }
     });
@@ -415,6 +456,7 @@ fn chart(island: &Island) -> Vec<u8> {
             m if m.starts_with("birch") && !m.contains("Trunk") => stamp(t.at, 1.5, 0x8fbf4a),
             m if m.starts_with("pine") && !m.contains("Trunk") => stamp(t.at, 1.6, 0x3d7a55),
             m if m.starts_with("house") || m.starts_with("cottage") => stamp(t.at, 2.7, 0xe06a3e),
+            "casino" => stamp(t.at, 6.2, 0xe8b02a),
             "hall" | "library" | "forge" | "market" | "lighthouse" | "granary" => stamp(t.at, 3.3, 0xc8433a),
             _ => {}
         }
@@ -564,17 +606,17 @@ fn sheets(
     (hud, set): (Res<Hud>, Res<Settings>),
     mut regions: ResMut<Regions>,
 ) {
-    let open = hud.sheet.as_ref().filter(|s| shown(&menu, &party) && !matches!(s, Sheet::Screen(_)));
+    let open = hud.sheet.as_ref().filter(|s| shown(&menu, &party) && !matches!(s, Sheet::Screen(_)) && !s.casino());
     let (state, me) = (party.state.as_ref(), party.me());
     let want = open.map(|s| match s {
-        Sheet::Book(k) => format!("carnet{k}{:?}", me.map(|m| (m.pranks, m.secrets, m.fish))),
+        Sheet::Book(k) => format!("carnet{k}{:?}{}", me.map(|m| (m.pranks, m.secrets, m.fish)), set.won.len()),
         Sheet::Dial(d) => format!("cadran{:?}{:?}", d.signs, state.map(|s| s.fixtures.signs)),
         Sheet::Map => {
             let who: Vec<_> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).map(|p| (p.id, &p.name)).collect();
             let more = state.map(|s| (s.fixtures.stars, s.fixtures.signs, s.race, s.lap, s.flash.as_ref().and_then(|f| f.target)));
             format!("carte{who:?}{more:?}")
         }
-        Sheet::Screen(_) => String::new(),
+        _ => String::new(),
     });
     regions.keep(&mut commands, Slot::Sheet, want, |commands, _| {
         let node = Node {
@@ -589,10 +631,10 @@ fn sheets(
             .with_children(|p| {
                 let (Some(open), Some(state), Some(me)) = (open, state, me) else { return };
                 match open {
-                    Sheet::Book(k) => book(p, &fonts, *k, me, &set.catches),
+                    Sheet::Book(k) => book(p, &fonts, *k, me, &set),
                     Sheet::Map => map(p, &fonts, &land, &chart, state, party.me as BodyId),
                     Sheet::Dial(d) => dial(p, &fonts, d, state),
-                    Sheet::Screen(_) => {}
+                    _ => {}
                 }
             })
             .id()
@@ -620,5 +662,7 @@ mod tests {
     fn every_wink_has_a_page() {
         assert!(secrets::SECRETS.iter().all(|s| KINDS.iter().any(|k| k.0 == s.kind)));
         assert!(lines(PRANKS.len()) >= 52.0, "le carnet déborde");
+        // Et quatre rangées de huit lots.
+        assert!(PRIZES.len() <= 32, "l'album déborde");
     }
 }

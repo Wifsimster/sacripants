@@ -83,6 +83,8 @@ pub struct Party {
     pub state: Option<State>,
     /// Change à chaque nouvel état : évite de comparer les états entre eux.
     pub turn: u32,
+    /// Combien de fois l'hôte nous a accueillis : une de plus à chaque retour de coupure.
+    pub greeted: u32,
     /// L'instant montré, en pas de l'hôte. En `f64` : après quelques heures, un `f32` n'avance plus que par à-coups.
     pub now: f64,
     phase: f32,
@@ -188,7 +190,7 @@ fn poll(time: Res<Time<Real>>, mut party: ResMut<Party>, mut heard: MessageWrite
                 info!("liaison : {}", format!("{s:?}").split([' ', '(', '{']).next().unwrap_or(""));
                 party.status = Some(s);
             }
-            Down::Msg(ServerMsg::Welcome { you, code }) => (party.me, party.code) = (you, code),
+            Down::Msg(ServerMsg::Welcome { you, code }) => (party.me, party.code, party.greeted) = (you, code, party.greeted + 1),
             Down::Msg(ServerMsg::State(s)) => {
                 // Ce qui n'existe plus n'est plus nulle part, et ce que l'on porte n'est plus là où on l'a pris.
                 // Une nouvelle journée renumérote tous les objets.

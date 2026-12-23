@@ -37,6 +37,7 @@ pub enum Deed {
     Book,
     Map,
     Zoom,
+    Bag,
     // ------------ les menus
     Up,
     Down,
@@ -77,7 +78,7 @@ const fn way(deed: Deed, name: &'static str, key: Option<Touch>, pad: Option<Gam
     Way { deed, name, key, pad }
 }
 
-pub const WAYS: [Way; 15] = {
+pub const WAYS: [Way; 16] = {
     use GamepadButton as P;
     use KeyCode::*;
     use Touch::{Key as K, Mouse as M};
@@ -97,6 +98,7 @@ pub const WAYS: [Way; 15] = {
         way(Deed::Book, "Carnet", Some(K(Tab)), Some(P::Select)),
         way(Deed::Map, "Carte", Some(K(KeyC)), Some(P::LeftTrigger)),
         way(Deed::Zoom, "Rapprocher la caméra", None, Some(P::RightThumb)),
+        way(Deed::Bag, "Besace", Some(K(KeyG)), Some(P::DPadDown)),
     ]
 };
 
@@ -272,12 +274,13 @@ const NUMPAD: [KeyCode; 9] = [
 ];
 /// La croix, dans le sens des aiguilles d'une montre.
 const CROSS: [GamepadButton; 4] = [GamepadButton::DPadUp, GamepadButton::DPadRight, GamepadButton::DPadDown, GamepadButton::DPadLeft];
-/// Les deux gestes de chaque branche de la croix : le second vient si l'on insiste.
+/// Les deux gestes de chaque branche de la croix : le second vient si l'on insiste. La branche du bas ouvre la besace ;
+/// ses gestes ne reviennent que si l'on donne un autre bouton à celle-ci.
 const MOODS: [[game::Emote; 2]; 4] = [
     [game::Emote::Wave, game::Emote::Cheer],
     [game::Emote::Point, game::Emote::Laugh],
     [game::Emote::Sit, game::Emote::Wave],
-    [game::Emote::Dance, game::Emote::Cheer],
+    [game::Emote::Dance, game::Emote::Sit],
 ];
 
 /// Les sensibilités que l'on peut choisir, en centièmes : à l'oreille, chaque cran compte autant que le précédent.
@@ -808,7 +811,8 @@ pub fn read(
     (me.down, me.hit, me.held, me.struck) = (down, hit, bits(&held), bits(&struck));
     let typed = |row: &[KeyCode; 9]| row.iter().position(|c| keys.just_pressed(*c) && !taken(*c));
     me.number = typed(&ROW).or(typed(&NUMPAD)).map(|k| k as u8);
-    me.mood = CROSS.iter().position(|b| struck(*b)).map(|k| {
+    let busy = me.binds.pads;
+    me.mood = CROSS.iter().position(|b| struck(*b) && !busy.contains(&Some(*b))).map(|k| {
         let now = time.elapsed_secs();
         let (last, when, n) = me.last_mood;
         let n = if last == k && now < when + 2.2 { (n + 1) % 2 } else { 0 };

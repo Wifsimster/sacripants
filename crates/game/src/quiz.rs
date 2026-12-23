@@ -178,6 +178,7 @@ impl Game {
         let Some(&(hat, _, price)) = Hat::SHOP.get(k) else { return };
         let body = folk::Who::Zephyrin.body();
         let Some(p) = self.player_mut(id) else { return };
+        let price = u16::from(price);
         if p.info.purse < price {
             let short = price - p.info.purse;
             self.say(
@@ -200,11 +201,7 @@ impl Game {
         self.tell(To::All, Event::Wish { player: id, k });
         let now = self.now;
         match k {
-            0 => {
-                if let Some(p) = self.player_mut(id) {
-                    p.info.purse = p.info.purse.saturating_add(12);
-                }
-            }
+            0 => self.gild(id, 12),
             1 | 2 => {
                 if let Some(p) = self.player_mut(id) {
                     p.info.fx = Some(if k == 1 { Fx::Giant } else { Fx::Fast });

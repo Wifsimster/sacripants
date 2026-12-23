@@ -1,5 +1,5 @@
-//! Les vrais enregistrements : les pas, la pelle, le vélo et la mer. Préparés par `tools/sounds/make.py`, tous libres de
-//! droits.
+//! Les vrais enregistrements : les pas, la pelle, le vélo, la mer, les jetons et les machines du casino. Préparés par
+//! `tools/sounds/make.py`, tous libres de droits.
 
 use super::Noise;
 
@@ -25,6 +25,12 @@ pub fn recorded(noise: Noise) -> &'static [&'static [u8]] {
         Noise::Crash => takes!("gamelle1", "gamelle2"),
         Noise::Ratchet => takes!("cliquet1", "cliquet2"),
         Noise::Sea => takes!("mer"),
+        Noise::Chip => takes!("jeton1", "jeton2", "jeton3", "jeton4"),
+        Noise::Ball => takes!("bille1", "bille2", "bille3", "bille4"),
+        Noise::Coins => takes!("gain1", "gain2", "gain3"),
+        Noise::Stop => takes!("rouleau1", "rouleau2", "rouleau3"),
+        Noise::Lever => takes!("levier1", "levier2"),
+        Noise::Bag => takes!("sac1", "sac2"),
         _ => &[],
     }
 }

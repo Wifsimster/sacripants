@@ -209,6 +209,13 @@ pub const CRYSTALS: [(f32, f32, f32, u32); 8] = [
     (0.5, -13.2, 1.2, 0xffc05c),
     (3.5, 3.0, 0.7, 0x9affe0),
 ];
+/// Le Bouton d'Or, casino de bord de mer : son milieu, et vers où il s'ouvre. Tout y est à plat, sur un plancher surélevé.
+pub const CASINO: Vec2 = vec2(70.0, 52.0);
+const CASINO_YAW: f32 = -0.25;
+const DECK: f32 = 0.25;
+/// Dans son repère, le milieu de la table de roulette ; le cylindre est à son bout, de tant de côté et si haut.
+pub const TABLE: Vec2 = vec2(0.0, 0.4);
+pub const BOWL: (f32, f32) = (-1.45, 0.9);
 /// L'étang gelé, et son rayon.
 pub const POND: Vec2 = vec2(-114.0, -105.0);
 pub const POND_R: f32 = 6.3;
@@ -251,6 +258,9 @@ struct Plan {
     spots: Vec<(String, Vec2, f32, f32)>,
     /// Là où rien ne pousse.
     clear: Vec<(Vec2, f32)>,
+    /// Ce que l'on a bâti une fois l'île plantée : on y défriche, sans déplacer un brin d'herbe ailleurs.
+    built: Vec<(Vec2, f32)>,
+    late: Vec<Path>,
 }
 
 const ROOFS: [u32; 5] = [0xd2503a, 0x3f7fb0, 0x3f9a86, 0xe0a13a, 0xb8452f];
@@ -725,6 +735,46 @@ fn plan() -> Plan {
     }
     p.clear.extend(lift::STATIONS.map(|s| (s, 8.0)));
 
+    // ------------------------------------------------ le casino du bord de mer
+    p.flats.push(Flat { at: CASINO, r: 10.0, blend: 6.0, y: None });
+    p.built.push((CASINO, 11.0));
+    let hall = Spot { at: vec3(CASINO.x, 0.0, CASINO.y), yaw: CASINO_YAW };
+    let on = |x: f32, z: f32| {
+        let q = hall.local(x, 0.0, z);
+        vec2(q.x, q.z)
+    };
+    p.put("casino", CASINO.x, CASINO.y, CASINO_YAW, 1.0);
+    p.spot("casino", CASINO.x, CASINO.y, CASINO_YAW, DECK);
+    let table = on(TABLE.x, TABLE.y);
+    p.put("roulette", table.x, table.y, CASINO_YAW, 1.0);
+    p.lift(DECK);
+    p.spot("tapis", table.x, table.y, CASINO_YAW, DECK);
+    let bowl = on(TABLE.x + BOWL.0, TABLE.y);
+    p.spot("cylindre", bowl.x, bowl.y, CASINO_YAW, DECK + BOWL.1);
+    let dealer = on(0.5, -1.15);
+    p.spot("croupiere", dealer.x, dealer.y, CASINO_YAW, DECK);
+    for (k, (x, z)) in [(-2.9, -5.5), (0.0, -6.2), (2.9, -5.5)].into_iter().enumerate() {
+        let (at, yaw) = (on(x, z), CASINO_YAW + facing(vec2(x, z), vec2(0.0, 1.5)));
+        p.put(&format!("slot{k}"), at.x, at.y, yaw, 1.0).solid = Solid::Hull;
+        p.lift(DECK);
+        p.spot(&format!("machine{k}"), at.x, at.y, yaw, DECK);
+    }
+    for (name, spot, x, z) in [("vitrine", "vitrine", -6.1, -1.9), ("casinoBar", "caisse", 6.1, -1.9)] {
+        let (at, yaw) = (on(x, z), CASINO_YAW + facing(vec2(x, z), vec2(0.0, 0.5)));
+        p.put(name, at.x, at.y, yaw, 1.0).solid = Solid::Hull;
+        p.lift(DECK);
+        p.spot(spot, at.x, at.y, yaw, DECK);
+    }
+    // L'allée, depuis le chemin de la côte.
+    let (road, door) = (vec2(66.4, 65.0), on(0.0, 8.6));
+    let points: Vec<Vec2> = (0..=4).map(|k| road.lerp(door, k as f32 / 4.0)).collect();
+    p.built.extend(points.iter().map(|q| (*q, 2.6)));
+    p.late.push(Path { points, width: 2.8, kind: Way::Road });
+    for x in [-2.2, 2.2] {
+        let at = on(x, 11.4);
+        p.small("lamp", at.x, at.y, CASINO_YAW + PI, 4.2).solid = Solid::Post(0.12, 2.5);
+    }
+
     // ------------------------------------------------------ les clins d'œil
     for (k, s) in SECRETS.iter().enumerate() {
         if s.x == 0.0 && s.z == 0.0 {
@@ -923,6 +973,7 @@ impl Island {
             spots: HashMap::new(),
             paths: vec![],
             zones: vec![
+                Zone { name: "Le Bouton d'Or", at: CASINO, radius: 12.5 },
                 Zone { name: "La Place du village", at: Vec2::ZERO, radius: 22.0 },
                 Zone { name: "Le Port", at: vec2(6.0, 74.0), radius: 24.0 },
                 Zone { name: "Le Phare", at: vec2(100.0, 81.0), radius: 18.0 },
@@ -979,6 +1030,7 @@ impl Island {
         island.seat();
         island.freeze();
         let wood = island.plant(&plan);
+        island.paths.append(&mut plan.late);
         island.paint(&wood);
         island
     }
@@ -1151,13 +1203,15 @@ impl Island {
         // Une grille des chemins évite de tout reparcourir pour chaque plante.
         let near_path = |s: &Self, p: Vec2| s.path_distance(p);
         let free = |p: Vec2, r: f32| plan.clear.iter().all(|(c, k)| c.distance(p) > k + r);
+        let built = |p: Vec2| plan.built.iter().any(|(c, k)| c.distance(p) < *k);
 
         let step = 4.7;
         let n = (2.0 * HALF / step) as i32;
         for j in 0..n {
             for i in 0..n {
                 let p = vec2(-HALF + (i as f32 + dice.next()) * step, -HALF + (j as f32 + dice.next()) * step);
-                let (roll, kind, size, turn) = (dice.next(), dice.next(), dice.next(), dice.next() * TAU);
+                // Tous les dés d'un coup : ce que l'on bâtit ici ne déplace pas la forêt de là-bas.
+                let (roll, kind, size, turn, gold) = (dice.next(), dice.next(), dice.next(), dice.next() * TAU, dice.next());
                 let d = self.inland(p.x, p.y);
                 if d < 7.0 || self.water(p.x, p.y).is_some() {
                     continue;
@@ -1177,7 +1231,7 @@ impl Island {
                 }
                 let s = 4.0 + size * 1.5;
                 let pine = y > 11.0 || (north > 0.3 && kind < 0.5) || kind < 0.16;
-                let red = dice.next() < 0.07 + 0.3 * smooth(0.55, 0.75, waves(p.x / 40.0, p.y / 40.0, 2, 77));
+                let red = gold < 0.07 + 0.3 * smooth(0.55, 0.75, waves(p.x / 40.0, p.y / 40.0, 2, 77));
                 let (kin, shapes, tones) = match (pine, kind > 0.78, red) {
                     (true, ..) => ("pine", 2, PINE),
                     (_, true, false) => ("birch", 2, BIRCH),
@@ -1192,6 +1246,7 @@ impl Island {
                 // Rien ne pousse en équilibre sur une crête.
                 if [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)].iter().map(|(x, z)| y - self.ground(p.x + x, p.y + z)).sum::<f32>()
                     > 8.0
+                    || built(p)
                 {
                     continue;
                 }
@@ -1242,7 +1297,7 @@ impl Island {
                         }
                         _ => continue,
                     };
-                    if near_path(self, p) > 2.5 && free(p, 0.5) {
+                    if near_path(self, p) > 2.5 && free(p, 0.5) && !built(p) {
                         self.things.push(thing);
                     }
                     continue;
@@ -1289,8 +1344,9 @@ impl Island {
                 } else if thing.model == "fern" {
                     thing.a = FERN;
                 }
-                let room = if thing.solid == Solid::None { 0.4 } else { 1.4 };
-                if near_path(self, p) < room || !free(p, 0.4) {
+                // Un gros rocher déborde de son point : il se tient d'autant plus loin des chemins.
+                let room = if thing.solid == Solid::None { 0.4 } else { (thing.scale * 0.55).max(1.4) };
+                if near_path(self, p) < room || !free(p, 0.4) || built(p) {
                     continue;
                 }
                 if thing.model.starts_with("bush") {
@@ -1309,7 +1365,7 @@ impl Island {
             let p = vec2(dice.range(-HALF, HALF), dice.range(-HALF, HALF));
             let (k, turn, size) = (dice.index(SHROOMS), dice.next() * TAU, dice.range(1.0, 1.35));
             let dry = self.inland(p.x, p.y) > 7.0 && self.soil_like(p);
-            if left[k] == 0 || !dry || sample_map(&wood, p) < 0.12 || near_path(self, p) < 0.8 || !free(p, 0.5) {
+            if left[k] == 0 || !dry || sample_map(&wood, p) < 0.12 || near_path(self, p) < 0.8 || !free(p, 0.5) || built(p) {
                 continue;
             }
             left[k] -= 1;
@@ -1392,6 +1448,8 @@ impl Island {
             w[0] = w[0].max(1.0 - smooth(13.5, 15.5, p.length()));
             w[3] = w[3].max(1.0 - smooth(15.0, 17.0, p.length()));
         });
+        // Rien ne pousse à travers le plancher du casino.
+        brush(CASINO, 10.0, &mut |w, p| w[1] = w[1].max(1.0 - smooth(8.7, 9.6, p.distance(CASINO))));
         for (name, spot) in &self.spots {
             let (r, k) = match name.as_str() {
                 n if n.starts_with("porte") => (2.6, 0.8),

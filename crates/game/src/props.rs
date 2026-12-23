@@ -36,6 +36,8 @@ pub struct Prop {
     gone: Option<f32>,
     /// N'appartient à aucun endroit : ne revient pas.
     pub(crate) fleeting: bool,
+    /// De passage, mais jusqu'au soir : un lot gagné ne s'éclipse pas parce que l'on a tourné le dos.
+    pub(crate) kept: bool,
     pub(crate) stolen: bool,
     pub(crate) stall: bool,
     pub(crate) idle: f32,
@@ -81,6 +83,8 @@ impl Prop {
 
 /// Objets passagers à la fois sur l'île.
 const MOST_FLEETING: usize = 120;
+/// Et en plus d'eux, ceux que l'on garde jusqu'au soir.
+const MOST_KEPT: usize = 24;
 
 /// Allure et rayon de promenade de chaque bête.
 fn habits(item: Item) -> (f32, f32) {
@@ -171,6 +175,7 @@ impl Game {
             vel: Vec3::ZERO,
             gone: None,
             fleeting: false,
+            kept: false,
             stolen: false,
             stall: false,
             idle: 0.0,
@@ -184,9 +189,9 @@ impl Game {
         self.spawn_passing(Make { item, fish: None }, at, yaw)
     }
 
-    fn spawn_passing(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
+    pub(crate) fn spawn_passing(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
         // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient ni ne conduit s'éclipse.
-        let passing = || self.props.iter().filter(|p| p.fleeting && p.gone.is_none());
+        let passing = || self.props.iter().filter(|p| p.fleeting && !p.kept && p.gone.is_none());
         if passing().count() >= MOST_FLEETING
             && let Some(old) = passing().find(|p| p.holder.is_none() && !p.ridden).map(|p| p.id)
         {
@@ -194,6 +199,18 @@ impl Game {
         }
         let id = self.spawn_make(make, at, yaw);
         self.props.last_mut().expect("on vient de l'ajouter").fleeting = true;
+        id
+    }
+
+    /// Ce que l'on a gagné et qui n'entre pas dans la besace. Au-delà du raisonnable, le plus ancien redevient ordinaire.
+    pub(crate) fn spawn_kept(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
+        if self.props.iter().filter(|p| p.kept).count() >= MOST_KEPT
+            && let Some(old) = self.props.iter_mut().find(|p| p.kept && p.holder.is_none())
+        {
+            old.kept = false;
+        }
+        let id = self.spawn_passing(make, at, yaw);
+        self.props.last_mut().expect("on vient de l'ajouter").kept = true;
         id
     }
 
@@ -329,7 +346,8 @@ impl Game {
         self.scene.world.bodies[body].set_enabled(false);
         if let Some(q) = self.player_mut(id) {
             q.info.hold = Some(prop);
-            q.info.seat = None;
+            // En cabine on a les mains libres ; ailleurs, on se lève.
+            q.info.seat = q.info.seat.filter(|s| matches!(s, Seat::Cabin(..)));
         }
         self.tell(To::All, Event::Grab { player: id, item });
     }
@@ -339,15 +357,17 @@ impl Game {
         let q = self.player_mut(id)?;
         let prop = q.info.hold.take()?;
         let (feet, yaw) = (q.at, q.yaw);
-        let ahead = vec3(yaw.sin(), 0.0, yaw.cos());
         let reach = self.prop(prop)?.reach();
         let thrown = vel != Vec3::ZERO;
-        let from = feet + Vec3::Y * if thrown { 1.15 } else { 0.8 };
-        // Jamais de l'autre côté d'un mur.
-        let room = self.scene.sweep(from, ahead, reach.min(0.3), 0.55 + reach).max(0.05);
-        let at = from + ahead * room;
+        let at = self.before(feet + Vec3::Y * if thrown { 1.15 } else { 0.8 }, yaw, reach);
         self.release_at(prop, at, vel, yaw, Some(id));
         Some(prop)
+    }
+
+    /// Juste devant soi, mais jamais de l'autre côté d'un mur, ni dans un meuble.
+    pub(crate) fn before(&self, from: Vec3, yaw: f32, reach: f32) -> Vec3 {
+        let ahead = vec3(yaw.sin(), 0.0, yaw.cos());
+        from + ahead * self.scene.sweep(from, ahead, reach.min(0.3), 0.55 + reach).max(0.05)
     }
 
     pub(crate) fn release_at(&mut self, prop: BodyId, at: Vec3, vel: Vec3, yaw: f32, by: Option<PlayerId>) {
@@ -444,11 +464,11 @@ impl Game {
             // Tombé hors du monde, ou oublié loin de chez lui.
             let lost = p.at.y < -9.0 && p.at.y > DEEP || p.at.y < DEEP - 60.0;
             let away = p.at.distance(p.home) > if p.item.alive() { 30.0 } else { 2.5 };
-            if (away || p.fleeting) && !near(p.at, 14.0) {
+            if (away || p.fleeting) && !p.kept && !near(p.at, 14.0) {
                 self.props[k].idle += STEP;
             }
             if lost || (self.props[k].idle > 85.0 && !near(self.props[k].home, 12.0)) {
-                if self.props[k].fleeting {
+                if self.props[k].fleeting && !self.props[k].kept {
                     let id = self.props[k].id;
                     self.vanish(id, 0.0);
                     continue;

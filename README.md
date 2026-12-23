@@ -41,6 +41,7 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | Clic | RT | se servir de ce qu'on tient (creuser, allumer la mèche…), sinon le lancer, ou cogner |
 | Clic droit | LT | lancer ce qu'on tient ; boule de neige |
 | R | Y | sortir la canne à pêche : garder le clic (ou RT) pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
+| G | croix vers le bas | ranger dans la besace ce qu'on tient, ou l'ouvrir les mains vides |
 | 1 à 6 | la croix | gestes |
 | Tab, C | Vue, LB | carnet, carte |
 | E devant la borne, le Minitel ou le cube | X | y jouer en plein écran ; Échap (ou Vue) pour revenir au village |
@@ -79,6 +80,10 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Le Minitel** : dix services à composer au clavier (annuaire, météo, horoscope, pendu, aventure…), dont le 3615 AMIS
   pour s'écrire entre joueurs. Un code qui traîne quelque part ouvre la toile de 1997, ses pages perso et son démineur.
 - **Le cube** de la plage : il se mélange et se range pour de bon, à la souris ou au clavier, contre la montre.
+- **Une besace** de six cases, pour garder sur soi ce que l'on ramasse, et pouvoir le miser.
+- **Le casino du Bouton d'Or**, au bord de la mer : une vraie roulette que toute la partie voit tourner, et trois machines à
+  sous. On y mise des objets ou des boutons dorés, jamais autre chose. Les chances sont écrites sur chaque jeu. Trente lots,
+  du courant au légendaire : les chapeaux et les tenues restent gagnés pour toujours, les jouets font leur effet jusqu'au soir.
 - **L'aire de jeux, la luge, la course, le canon, la barque**.
 - **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90.
 
@@ -92,7 +97,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/riddles` | énigmes fabriquées et banque de questions |
 | `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, et les radios |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
-| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
+| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons et des objets (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 
 ```sh
 cargo run --release                         # jouer

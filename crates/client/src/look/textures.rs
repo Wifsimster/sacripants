@@ -178,6 +178,7 @@ pub fn glow(island: &Island) -> Image {
         match t.model.as_str() {
             "lamp" => lamp(at, 11.0, lantern * 0.55),
             "campfire" => lamp(at, 15.0, fire),
+            "casino" => lamp(at, 16.0, vec3(1.0, 0.72, 0.42) * 0.62),
             "forge" => lamp(at + vec2(-4.0, 0.0), 11.0, fire * 0.8),
             "lighthouse" => lamp(at, 26.0, lantern * 0.5),
             m if m.starts_with("house") || m.starts_with("cottage") || m.starts_with("hut") => {

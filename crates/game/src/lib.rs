@@ -6,6 +6,8 @@
 
 mod acts;
 mod angling;
+mod bag;
+pub mod casino;
 mod ceremony;
 pub mod circuit;
 pub mod fish;
@@ -16,6 +18,7 @@ pub mod item;
 pub mod offers;
 pub mod play;
 pub mod pranks;
+pub mod prizes;
 mod props;
 mod quiz;
 pub mod radio;
@@ -30,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
 
 pub use angling::LURED;
+pub use bag::BAG;
+pub use casino::{Bet, MACHINES, Machine, On, Phase, Stake, Symbol, Wager, Wheel};
 pub use circuit::{LAPS, LIGHTS, Lap};
 pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
 pub use flash::{Flash, FlashInfo, FlashKind, Herald, REHEARSAL};
@@ -39,6 +44,7 @@ pub use item::{Item, Make};
 pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
 pub use pranks::{PRANKS, Prank};
+pub use prizes::{PRIZES, Prize, Tier, What};
 pub use radio::{CASSETTES, STATIONS, Station, program};
 pub use records::Record;
 pub use wheels::{KARTS, kart};
@@ -46,7 +52,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 11;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -67,11 +73,16 @@ pub struct Looks {
     pub torso: u8,
     pub beard: bool,
     pub child: bool,
+    /// La tenue et le chapeau gagnés au casino, par-dessus le reste : les ôter rend les siens.
+    #[serde(default)]
+    pub suit: Option<u8>,
+    #[serde(default)]
+    pub hat: Option<Hat>,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Self { skin: 0, hair: 3, hair_color: 0, cloth: 0, torso: 0, beard: false, child: true }
+        Self { skin: 0, hair: 3, hair_color: 0, cloth: 0, torso: 0, beard: false, child: true, suit: None, hat: None }
     }
 }
 
@@ -204,6 +215,23 @@ numbered! {
         Pie,
         /// Une caisse retournée : personne ne se doute de rien.
         Crate,
+        // Ceux-là se gagnent au casino.
+        Visor,
+        Party,
+        Chef,
+        Propeller,
+        Bunny,
+        Daisy,
+        Sombrero,
+        Tricorn,
+        Viking,
+        Wizard,
+        Ducky,
+        Afro,
+        Astro,
+        Tv,
+        Super,
+        Halo,
     }
 }
 
@@ -225,6 +253,22 @@ impl Hat {
             Hat::Underpants => "underpants",
             Hat::Pie => "pie",
             Hat::Crate => "crate",
+            Hat::Visor => "hat:visor",
+            Hat::Party => "hat:party",
+            Hat::Chef => "hat:chef",
+            Hat::Propeller => "hat:propeller",
+            Hat::Bunny => "hat:bunny",
+            Hat::Daisy => "hat:daisy",
+            Hat::Sombrero => "hat:sombrero",
+            Hat::Tricorn => "hat:tricorn",
+            Hat::Viking => "hat:viking",
+            Hat::Wizard => "hat:wizard",
+            Hat::Ducky => "hat:ducky",
+            Hat::Afro => "hat:afro",
+            Hat::Astro => "hat:astro",
+            Hat::Tv => "hat:tv",
+            Hat::Super => "hat:super",
+            Hat::Halo => "hat:halo",
         }
     }
     /// Ce que vend Zéphyrin : nom et prix en boutons dorés.
@@ -399,6 +443,10 @@ pub enum Place {
     Ruins,
     /// Des baies ou un champignon, par leur numéro dans `Island::wild`.
     Wild(u16),
+    /// La roulette, une machine à sous, la vitrine des lots. Le client y ouvre leur écran.
+    Table,
+    Slot(u8),
+    Window,
 }
 
 /// Ce que demande un joueur.
@@ -476,6 +524,30 @@ pub enum Act {
     /// Règle l'autoradio, en main ou posé là, sur ce programme.
     Tune(BodyId, u8),
     Looks(String, Looks),
+    /// Range dans la besace ce que l'on tient, ou ressort la case numéro tant.
+    Stow,
+    /// Avec ce que l'on y a vu : si la case a changé depuis, rien ne bouge.
+    Unpack(u8, Make),
+    /// Pose une mise sur le tapis, reprend toutes les siennes, ou n'attend plus les autres.
+    Bet {
+        on: On,
+        wager: Wager,
+    },
+    Unbet,
+    Roll,
+    /// Tire le levier d'une machine à sous.
+    Pull {
+        k: u8,
+        wager: Wager,
+    },
+    /// Achète à la vitrine : quelle place, et le lot que l'on y a vu.
+    Shop {
+        k: u8,
+        prize: u8,
+    },
+    /// Ce que l'on a déjà gagné, un bit par lot ; puis en mettre un, ou l'ôter.
+    Trunk(u32),
+    PutOn(u8),
     /// Une partie finie à la borne, au démineur ou au cube.
     Score {
         game: u8,
@@ -563,7 +635,11 @@ pub struct PlayerInfo {
     /// Un bit par bouton doré ramassé.
     pub buttons: u64,
     /// Boutons encore dans la poche.
-    pub purse: u8,
+    pub purse: u16,
+    /// Ce que l'on a rangé dans sa besace, six choses au plus.
+    pub bag: Vec<Make>,
+    /// Les lots déjà gagnés, un bit chacun. L'état le répète : une coupure ne fait rien perdre.
+    pub trunk: u32,
     pub hat: Option<Hat>,
     /// L'objet porté.
     pub hold: Option<BodyId>,
@@ -657,6 +733,10 @@ pub struct Fixtures {
     pub castles: Vec<Castle>,
     /// Le programme de l'autoradio, à partir de 1 ; 0 s'il est éteint.
     pub radio: u8,
+    /// La roulette, la cagnotte des machines à sous, et les cinq lots de la vitrine.
+    pub wheel: Wheel,
+    pub pot: u16,
+    pub window: prizes::Window,
 }
 
 impl Default for Fixtures {
@@ -686,6 +766,9 @@ impl Default for Fixtures {
             eaten: vec![],
             castles: vec![],
             radio: 0,
+            wheel: Wheel::default(),
+            pot: casino::POT,
+            window: [u8::MAX; 5],
         }
     }
 }
@@ -1077,6 +1160,30 @@ pub enum Event {
     Mail {
         player: PlayerId,
         text: String,
+    },
+    /// Quelqu'un range quelque chose dans sa besace, ou l'en sort.
+    Bag {
+        player: PlayerId,
+        out: bool,
+    },
+    /// Les rouleaux de la machine `k` tournent, et s'arrêteront là-dessus.
+    Reels {
+        player: PlayerId,
+        k: u8,
+        stops: [Symbol; 3],
+        /// La ligne gagnante de la machine, s'il y en a une.
+        line: Option<u8>,
+        stake: Stake,
+    },
+    /// Un lot de `PRIZES`, gagné ou acheté.
+    Won {
+        player: PlayerId,
+        prize: u8,
+    },
+    /// La machine `k` a pris un coup de trop.
+    Tilt {
+        player: PlayerId,
+        k: u8,
     },
     Joined(PlayerId),
     Left(PlayerId),

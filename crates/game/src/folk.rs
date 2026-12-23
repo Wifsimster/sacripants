@@ -29,6 +29,7 @@ numbered! {
         Basile,
         Hermit,
         Sage,
+        Fortunee,
     }
 }
 
@@ -41,17 +42,17 @@ pub struct Sheet {
     pub hat: Option<Hat>,
     /// À partir de telle heure, à tel endroit, dans telle attitude.
     routine: &'static [(f32, Stop, Stance)],
-    idle: &'static [&'static str],
+    pub(crate) idle: &'static [&'static str],
     angry: &'static [&'static str],
     /// Touché par quelque chose.
     hurt: &'static [&'static str],
 }
 
 const fn adult(skin: u8, hair: u8, hair_color: u8, cloth: u8, torso: u8, beard: bool) -> Looks {
-    Looks { skin, hair, hair_color, cloth, torso, beard, child: false }
+    Looks { skin, hair, hair_color, cloth, torso, beard, child: false, suit: None, hat: None }
 }
 const fn child(skin: u8, hair: u8, hair_color: u8, cloth: u8, torso: u8) -> Looks {
-    Looks { skin, hair, hair_color, cloth, torso, beard: false, child: true }
+    Looks { skin, hair, hair_color, cloth, torso, beard: false, child: true, suit: None, hat: None }
 }
 
 /// Début et fin du discours du maire.
@@ -69,7 +70,7 @@ const TALK: [&str; 9] = [
     "Point vingt-sept. Il y en a quarante.",
 ];
 
-const SHEETS: [Sheet; 16] = [
+const SHEETS: [Sheet; 17] = [
     Sheet {
         name: "Honoré Boncourage, le maire",
         looks: adult(0, 4, 5, 9, 1, true),
@@ -355,6 +356,27 @@ const SHEETS: [Sheet; 16] = [
         angry: &["Bouh !"],
         hurt: &["Le Père la Trouille ne craint rien. Aïe.", "Bouh toi-même !"],
     },
+    Sheet {
+        name: "Fortunée, la croupière",
+        looks: adult(4, 1, 2, 0, 3, false),
+        hat: Some(Hat::Visor),
+        routine: &[(0.0, ("croupiere", 0.0, 0.0, 0.0), Stance::Stand), (0.64, ("estrade", 1.6, 7.8, PI), Stance::Stand)],
+        idle: &[
+            "Faites vos jeux ! Rouge, noir, pair, impair… ou votre numéro porte-bonheur, si vous êtes fou.",
+            "Pas de boutons ? Une tomate fera l'affaire. Un képi, encore mieux. Je ne pose pas de questions.",
+            "Le zéro, mon petit, c'est la maison. Et la maison, c'est moi.",
+            "Les chances sont écrites sur les machines. Personne ne les lit. C'est écrit quand même.",
+            "Un objet qui gagne revient avec un ami. Plus c'est osé, plus l'ami est beau.",
+            "Ce qui se porte se garde pour toujours. Le reste, jusqu'à ce soir.",
+            "Les machines, on leur parle doucement. On ne les secoue PAS.",
+        ],
+        angry: &[
+            "On ne secoue pas les MACHINES !",
+            "Sécurité ! … C'est moi, la sécurité !",
+            "Interdit de casino jusqu'à… tout à l'heure !",
+        ],
+        hurt: &["Ma visière !", "Mauvais joueur !", "Ça, c'est retenu sur vos gains."],
+    },
 ];
 
 impl Who {
@@ -535,7 +557,7 @@ impl Game {
         let spot = self.island.spot(name);
         let p = spot.local(x, 0.0, z);
         // Sur le ponton et l'estrade, on marche au-dessus du sol de l'île.
-        let raised = matches!(name, "ponton" | "estrade");
+        let raised = matches!(name, "ponton" | "estrade" | "croupiere");
         let at = if raised {
             vec3(p.x, self.scene.floor(vec3(p.x, spot.at.y, p.z)).unwrap_or(spot.at.y), p.z)
         } else {
@@ -1097,6 +1119,7 @@ impl Game {
                 self.riddle_for(id, if sage { Topic::Sage } else { Topic::Celestine });
             }
             Who::Zephyrin => self.show_hats(id),
+            Who::Fortunee => self.welcome(id, line),
             Who::Hermit => {
                 let new = self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::HERMIT) == 0);
                 self.say(who.body(), if new { idle[0] } else { idle[line % idle.len()] });

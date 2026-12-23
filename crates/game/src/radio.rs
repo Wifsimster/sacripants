@@ -54,9 +54,13 @@ impl Game {
         self.props.iter().find(|p| p.item == Item::Boombox && p.there())
     }
 
-    /// D'où vient la musique, s'il y en a.
+    /// D'où vient la musique et grâce à qui, s'il y en a.
+    fn tunes(&self) -> Option<(Vec3, Option<PlayerId>)> {
+        let radio = self.boombox().filter(|_| self.fix.radio > 0).map(|p| (p.at, p.last.map(|l| l.0)));
+        radio.or_else(|| self.disco().map(|(at, by)| (at, Some(by))))
+    }
     pub(crate) fn music(&self) -> Option<Vec3> {
-        self.boombox().filter(|_| self.fix.radio > 0).map(|p| p.at)
+        self.tunes().map(|t| t.0)
     }
 
     /// Choisit un programme, ou éteint.
@@ -102,10 +106,8 @@ impl Game {
 
     /// Trois villageois qui dansent, et c'est la fête avant l'heure.
     pub(crate) fn mind_radio(&mut self) {
-        let Some(at) = self.music() else { return };
-        let dancing = self.folk.iter().filter(|f| f.stance(self.now) == Stance::Dance).count();
-        let by = self.boombox().and_then(|p| p.last).map(|l| l.0);
-        if let Some(by) = by.filter(|_| dancing >= 3) {
+        let Some((at, Some(by))) = self.tunes() else { return };
+        if self.folk.iter().filter(|f| f.stance(self.now) == Stance::Dance).count() >= 3 {
             self.crime(by, Prank::BlockParty, at);
         }
     }

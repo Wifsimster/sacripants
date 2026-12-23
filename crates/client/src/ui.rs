@@ -37,6 +37,7 @@ pub struct Fonts {
     pub logo: Handle<Image>,
     icon: Handle<Image>,
     fish: Handle<Image>,
+    things: Handle<Image>,
 }
 
 impl FromWorld for Fonts {
@@ -48,8 +49,14 @@ impl FromWorld for Fonts {
             logo: assets.load("ui/logo.png"),
             icon: assets.load("ui/icone.png"),
             fish: assets.load("ui/poissons.png"),
+            things: assets.load("ui/objets.png"),
         }
     }
+}
+
+/// Où est cette chose sur `objets.png`. La planche et sa liste sortent ensemble de `tools/models/planche.ts`.
+pub fn drawn(name: &str) -> Option<usize> {
+    include_str!("objets.txt").lines().position(|l| l == name)
 }
 
 /// La ponctuation française ne passe jamais seule à la ligne. Une espace fine : l'insécable ordinaire se fait couper quand même.
@@ -71,13 +78,24 @@ impl Fonts {
             Pickable::IGNORE,
         )
     }
-    /// Le portrait de cette espèce, large de tant : la planche en a huit par rangée. `shade` : une ombre, plus ou moins dense.
+    /// Le portrait de cette espèce, large de tant. `shade` : une ombre, plus ou moins dense.
     pub fn portrait(&self, k: usize, wide: f32, shade: Option<f32>) -> impl Bundle + use<> {
+        Self::cell(&self.fish, k, wide, shade)
+    }
+    /// Pareil pour ce qui se ramasse, se porte ou se gagne, par le nom de son modèle ; `tenue3`… pour les tenues.
+    pub fn thing(&self, name: &str, wide: f32, shade: Option<f32>) -> impl Bundle + use<> {
+        match game::FISH.iter().position(|f| f.model == name) {
+            Some(k) => Self::cell(&self.fish, k, wide, shade),
+            None => Self::cell(&self.things, drawn(name).unwrap_or(0), wide, shade),
+        }
+    }
+    /// Une case d'une planche de portraits : huit par rangée.
+    fn cell(sheet: &Handle<Image>, k: usize, wide: f32, shade: Option<f32>) -> impl Bundle + use<> {
         const CELL: Vec2 = vec2(200.0, 150.0);
         let at = vec2((k % 8) as f32, (k / 8) as f32) * CELL;
         let color = shade.map_or(Color::WHITE, |a| hex(PLUM).with_alpha(a));
         (
-            ImageNode { image: self.fish.clone(), rect: Some(Rect::from_corners(at, at + CELL)), color, ..default() },
+            ImageNode { image: sheet.clone(), rect: Some(Rect::from_corners(at, at + CELL)), color, ..default() },
             Node { width: px(wide), height: px(wide * 0.75), flex_shrink: 0.0, ..default() },
             Pickable::IGNORE,
         )

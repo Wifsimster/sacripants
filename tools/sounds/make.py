@@ -1,11 +1,12 @@
 """Prépare les sons enregistrés du jeu : coupe, filtre, mélange et met tout au même niveau.
 
-    python tools/sounds/make.py <dossier des sources>
+    python tools/sounds/make.py <dossier des sources> [jeton,gain…]   # seulement ceux-là
 
 Il faut numpy et ffmpeg. Les sources ne sont pas dans le dépôt :
   <sources>/impact   le contenu de « Impact Sounds » de Kenney (https://kenney.nl/assets/impact-sounds), CC0
   <sources>/foley    le contenu de « Foley Sounds » de Kenney, CC0
   <sources>/rpg      le contenu de « RPG Audio » de Kenney (https://kenney.nl/assets/rpg-audio), CC0
+  <sources>/casino   le contenu de « Casino Audio » de Kenney (https://kenney.nl/assets/casino-audio), CC0
   <sources>/waves.ogg  https://commons.wikimedia.org/wiki/File:Waves.ogg, domaine public
 """
 
@@ -17,6 +18,7 @@ import numpy as np
 
 RATE = 44100
 SRC = Path(sys.argv[1])
+ONLY = tuple(sys.argv[2].split(",")) if len(sys.argv) > 2 else ("",)
 OUT = Path(__file__).resolve().parents[2] / "crates" / "client" / "sounds"
 
 
@@ -29,6 +31,8 @@ def load(path, extra="", channels=1):
 
 
 def save(name, x, quality):
+    if not name.startswith(ONLY):
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", str(x.shape[1]), "-i", "-",
@@ -91,6 +95,30 @@ def sea():
     return np.tanh(loop / 0.8) * 0.8
 
 
+def house(rpg, impact, casino):
+    """Le casino et la besace : des jetons, des dés, du cuir et de la ferraille."""
+    clean = "highpass=f=140,lowpass=f=9000"
+    for k in range(4):
+        n = k + 1
+        save(f"jeton{n}.ogg", mix(
+            [(casino / f"chips-collide-{n}.ogg", 1, 0.96, 0, None), (casino / f"chip-lay-{k % 3 + 1}.ogg", 0.7, 0.9, 0.05, None)], 0.28, 0.08, clean), 4)
+        # La bille contre une cloison : un dé, court et clair.
+        save(f"bille{n}.ogg", mix([(casino / f"die-throw-{n}.ogg", 1, 1.35, 0, None)], 0.11, 0.07, "highpass=f=500,lowpass=f=9000"), 4)
+    for k in range(3):
+        n = k + 1
+        fall = [(casino / f"chips-handle-{(k + j) % 3 + 1}.ogg", 0.8, 1.0 + 0.05 * j, 0.17 * j, None) for j in range(4)]
+        save(f"gain{n}.ogg", mix(
+            [(rpg / "handleCoins.ogg", 1, 1.0 + 0.06 * k, 0, None), (rpg / "handleCoins2.ogg", 0.8, 1.1, 0.3, None), *fall], 0.95, 0.09, clean), 4)
+        save(f"rouleau{n}.ogg", mix(
+            [(rpg / "metalLatch.ogg", 1, 1.1 + 0.08 * k, 0, None), (impact / f"footstep_wood_{k:03}.ogg", 0.8, 0.8, 0, None)], 0.2, 0.09, "highpass=f=90,lowpass=f=6500"), 4)
+    for k in range(2):
+        n = k + 1
+        save(f"levier{n}.ogg", mix(
+            [(rpg / "metalClick.ogg", 1, 0.85, 0, None), (rpg / f"beltHandle{n}.ogg", 0.7, 0.8, 0.08, None), (rpg / "metalLatch.ogg", 1, 0.8, 0.24, None)], 0.55, 0.09, "highpass=f=90,lowpass=f=6500"), 4)
+        save(f"sac{n}.ogg", mix(
+            [(rpg / f"handleSmallLeather{['', '2'][k]}.ogg", 1, 1, 0, None), (rpg / f"clothBelt{['', '2'][k]}.ogg", 0.6, 1.2, 0.04, None)], 0.42, 0.07, "highpass=f=120,lowpass=f=6000"), 4)
+
+
 def main():
     impact, foley, rpg = SRC / "impact", SRC / "foley", SRC / "rpg"
     foot = lambda what, k: impact / f"footstep_{what}_{k:03}.ogg"
@@ -135,7 +163,9 @@ def main():
              (impact / f"impactTin_medium_{k:03}.ogg", 0.6, 1, 0.12, None), (impact / f"impactMetal_light_{k:03}.ogg", 0.4, 1.1, 0.27, None),
              (impact / f"impactMetal_light_{k + 2:03}.ogg", 0.25, 1.2, 0.4, None)], 0.8, 0.14, "highpass=f=80,lowpass=f=6500"), 4)
         save(f"cliquet{n}.ogg", mix([(rpg / "metalClick.ogg", 1, 1.5 + 0.2 * k, 0, None)], 0.06, 0.08, "highpass=f=700,lowpass=f=8000"), 4)
-    save("mer.ogg", sea(), 3)
+    house(rpg, impact, SRC / "casino")
+    if "mer".startswith(ONLY):
+        save("mer.ogg", sea(), 3)
     for f in sorted(OUT.glob("*.ogg")):
         print(f.name, f.stat().st_size)
 

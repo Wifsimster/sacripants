@@ -35,9 +35,16 @@ impl Game {
             Act::Looks(name, looks) => {
                 let name = self.naming(id, &name);
                 if let Some(p) = self.player_mut(id) {
-                    (p.info.name, p.info.looks) = (name, looks);
+                    p.info.name = name;
+                    p.dress(looks);
                 }
                 self.resign(id);
+                return;
+            }
+            Act::Trunk(won) => {
+                if let Some(p) = self.player_mut(id) {
+                    p.info.trunk |= won & prizes::ALL;
+                }
                 return;
             }
             Act::Answer(k) => return self.answer(id, k),
@@ -160,6 +167,14 @@ impl Game {
             Act::Sculpt => self.sculpt(id),
             Act::Trample => self.trample(id),
             Act::Tune(body, k) => self.tune(id, body, k),
+            Act::Stow => self.pocket(id),
+            Act::Unpack(k, make) => self.unpack(id, k, make),
+            Act::Bet { on, wager } => self.bet(id, on, wager),
+            Act::Unbet => self.unbet(id),
+            Act::Roll => self.hurry(id),
+            Act::Pull { k, wager } => self.play_slot(id, k, wager),
+            Act::Shop { k, prize } => self.shop(id, k, prize),
+            Act::PutOn(k) => self.put_on(id, k),
             _ => {}
         }
     }
@@ -169,8 +184,18 @@ impl Game {
     /// Prend le chapeau de quelqu'un. Contre un chapeau acheté, on laisse le sien.
     pub(crate) fn swap_hat(&mut self, id: PlayerId, other: PlayerId) -> bool {
         let Some(hat) = self.player_mut(other).and_then(|q| q.bare()) else { return false };
+        // Un lot, pris à qui a encore le sien dessous : on garde le sien aussi, et le butin se porte par-dessus.
+        let spare = hat.as_item().is_none() && self.player(other).is_some_and(|q| q.own.is_some());
+        if spare && self.player(id).is_some_and(|p| p.own.or(p.lot).is_some()) {
+            self.doff(id);
+            if let Some(p) = self.player_mut(id) {
+                p.tally.hats += 1;
+                p.cover(Some(hat));
+            }
+            return true;
+        }
         let left = self.don(id, hat);
-        if let Some(q) = self.player_mut(other).filter(|_| left.is_some()) {
+        if let Some(q) = self.player_mut(other).filter(|q| left.is_some() && q.own.is_none()) {
             q.possess(left);
         }
         true
@@ -275,6 +300,7 @@ impl Game {
             self.props.iter().filter(|q| q.there() && q.holder.is_none() && hits(q.at, q.reach() * 0.7)).map(|q| q.id).collect();
         let hit = !(others.is_empty() && folk.is_empty() && props.is_empty());
         self.tell(To::All, Event::Punch { by: id, at: fist, hit });
+        self.shake(id, fist.into());
         for o in others {
             self.bash(o, id, out);
         }
@@ -382,7 +408,8 @@ impl Game {
     pub(crate) fn pinch(&mut self, id: PlayerId, body: BodyId, at: Vec3) {
         let Some(p) = self.prop_mut(body) else { return };
         let stolen = std::mem::replace(&mut p.stolen, true);
-        let (item, stall, fresh) = (p.item, p.stall, at.distance(p.home) < 3.0);
+        // Ce qui sort d'une besace n'a jamais été sur un étal.
+        let (item, stall, fresh) = (p.item, p.stall, !p.fleeting && at.distance(p.home) < 3.0);
         match item {
             Item::Pie if fresh => self.crime(id, Prank::StealPie, at),
             Item::Underpants if fresh => self.crime(id, Prank::StealUnderpants, at),
@@ -436,11 +463,13 @@ impl Game {
             self.tell(To::All, Event::Rocket { at: (at + ahead * 0.9).to_array(), color });
             self.crime(id, Prank::EarlyFireworks, at);
             self.racket(id, at);
+        } else {
+            self.play_with(id, prop, item);
         }
     }
 
     /// Enlève un chapeau chipé, qui redevient un objet. Ceux que l'on a gagnés ou achetés restent sur la tête.
-    fn doff(&mut self, id: PlayerId) {
+    pub(crate) fn doff(&mut self, id: PlayerId) {
         let Some(p) = self.player_mut(id) else { return };
         let (at, yaw) = (p.at, p.yaw);
         let Some(item) = p.cover(None).and_then(|h| h.as_item()) else { return };
@@ -825,13 +854,6 @@ impl Game {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Des boutons dorés plein les poches.
-    pub(crate) fn gild(&mut self, id: PlayerId, n: u8) {
-        if let Some(p) = self.player_mut(id) {
-            p.info.purse = p.info.purse.saturating_add(n);
         }
     }
 

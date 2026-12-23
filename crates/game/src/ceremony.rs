@@ -77,6 +77,7 @@ fn prizes(players: &[Player]) -> Vec<Award> {
 
 impl Game {
     pub(crate) fn crown(&mut self) {
+        self.close_house();
         let mut ranking: Vec<_> = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id, p.info.score)).collect();
         ranking.sort_by_key(|r| std::cmp::Reverse(r.1));
         let awards = prizes(&self.players);
@@ -103,7 +104,7 @@ impl Game {
         // Le village au complet, autour de l'estrade.
         let stage = self.island.spot("estrade");
         for (k, who) in Who::ALL.iter().copied().filter(|w| !w.rooted()).enumerate() {
-            let (x, z) = ((k % 7) as f32 * 1.5 - 4.5, 6.2 + (k / 7) as f32 * 1.4);
+            let (x, z) = ((k % 8) as f32 * 1.35 - 4.7, 6.2 + (k / 8) as f32 * 1.4);
             let p = if who == Who::Mayor { stage.local(4.1, 0.0, 0.6) } else { stage.local(x, 0.0, z) };
             let at = if who == Who::Mayor { p } else { self.on_ground(p.x, p.z) };
             self.bring(who, at, stage.yaw + if who == Who::Mayor { -0.5 } else { std::f32::consts::PI });

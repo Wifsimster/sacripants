@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
-use game::{BodyId, CASSETTES, MAX_NAME, STATIONS, Stage};
+use game::{BodyId, CASSETTES, Hat, Looks, MAX_NAME, STATIONS, Stage};
 use net::{Update, Updates};
 use world::Walker;
 use world::noise::Dice;
@@ -20,7 +20,7 @@ use crate::look::library::Library;
 use crate::look::specks::Specks;
 use crate::look::{Hour, Land, Paints};
 use crate::party::Party;
-use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, TORSOS, Wears, anyone};
+use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, Wears, anyone};
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
@@ -94,6 +94,7 @@ enum Act {
     Cloth(u8),
     Hair(i8),
     Torso(i8),
+    Hat(i8),
     Random,
     Fullscreen,
     Invert,
@@ -231,8 +232,13 @@ fn press(
         Act::HairColor(k) => set.looks.hair_color = k,
         Act::Cloth(k) => set.looks.cloth = k,
         Act::Hair(d) => set.looks.hair = step(before.hair, d, HAIRS),
-        Act::Torso(d) => set.looks.torso = step(before.torso, d, TORSOS),
-        Act::Random => set.looks = anyone(&mut Dice::new(time.elapsed().as_nanos() as u32)),
+        Act::Torso(d) => set.looks = before.dressed(turn(&set.outfits(), before.outfit(), d)),
+        Act::Hat(d) => set.looks.hat = turn(&set.hats(), before.hat, d),
+        Act::Random => {
+            let mut dice = Dice::new(time.elapsed().as_nanos() as u32);
+            let (outfit, hat) = (*dice.pick(&set.outfits()), *dice.pick(&set.hats()));
+            set.looks = Looks { hat, ..anyone(&mut dice) }.dressed(outfit);
+        }
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
         Act::Image(d) => set.image = set.image.saturating_add_signed(d).min(2),
@@ -260,6 +266,17 @@ fn press(
     if !matches!(act, Act::Go(_) | Act::Dial | Act::Quit | Act::Renew) {
         set.save();
     }
+}
+
+/// Le voisin de `now` dans cette liste, en faisant le tour.
+fn turn<T: Copy + PartialEq>(all: &[T], now: T, by: i8) -> T {
+    let k = all.iter().position(|x| *x == now).unwrap_or(0) as isize + by as isize;
+    all[k.rem_euclid(all.len() as isize) as usize]
+}
+
+/// « 2 / 5 », ou « aucun ».
+fn rank<T: PartialEq>(all: &[T], now: T) -> String {
+    format!("{} / {}", all.iter().position(|x| *x == now).unwrap_or(0) + 1, all.len())
 }
 
 fn dial(menu: &mut Menu, set: &Settings, party: &mut Party, hero: &mut Hero) {
@@ -482,6 +499,7 @@ fn pose(time: Res<Time>, menu: Res<Menu>, set: Res<Settings>, mut you: Query<(&m
             wears.0 = set.looks;
             f.squash = -0.35;
         }
+        f.hat = set.looks.hat.map(Hat::model);
         let t = time.elapsed_secs();
         f.stance = match menu.page {
             _ if t < menu.glad => Stance::Cheer,
@@ -738,6 +756,7 @@ fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
         same(Cap::Of(Deed::Hit), "cogner, lancer, creuser, allumer"),
         same(Cap::Of(Deed::Aim), "lancer, ou boule de neige"),
         same(Cap::Of(Deed::Rod), "canne à pêche"),
+        same(Cap::Of(Deed::Bag), "ranger dans la besace, ou l'ouvrir"),
         same(Cap::Moods, "gestes"),
         same(Cap::Of(Deed::Book), "carnet"),
         same(Cap::Of(Deed::Map), "carte"),
@@ -845,7 +864,13 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>) {
                     m.swatches(p, "Peau", &SKIN, Act::Skin);
                     m.stepper(p, "Coiffure", |_, s, _| format!("{} / {HAIRS}", s.looks.hair + 1), Act::Hair);
                     m.swatches(p, "Cheveux", &HAIR, Act::HairColor);
-                    m.stepper(p, "Tenue", |_, s, _| format!("{} / {TORSOS}", s.looks.torso + 1), Act::Torso);
+                    m.stepper(p, "Tenue", |_, s, _| rank(&s.outfits(), s.looks.outfit()), Act::Torso);
+                    let hat = |_: &Menu, s: &Settings, _: f32| match s.looks.hat {
+                        Some(_) => rank(&s.hats()[1..], s.looks.hat),
+                        None => "aucun".into(),
+                    };
+                    m.stepper(p, "Chapeau", hat, Act::Hat);
+                    p.spawn(f.text("Les autres tenues et les chapeaux se gagnent au casino de l'île.", 21.0, 0x7a5c80));
                     m.swatches(p, "Tissu", &CLOTH, Act::Cloth);
                     p.spawn(Node { margin: UiRect::top(px(10)), ..row(18.0) }).with_children(|p| {
                         m.small(p, "C'est moi !", Act::Back);
@@ -954,7 +979,7 @@ fn commands_page(p: &mut ChildSpawnerCommands, m: &mut Maker) {
                 p.spawn((f.text("", 24.0, PLUM), Told));
             });
             p.spawn(f.text(
-                "Les flèches font toujours marcher, la croix fait des gestes, et une touche déjà prise s'échange.",
+                "Les flèches font toujours marcher, la croix fait des gestes et ouvre la besace, et une touche déjà prise s'échange.",
                 21.0,
                 0x7a5c80,
             ));

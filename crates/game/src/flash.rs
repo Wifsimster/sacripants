@@ -523,6 +523,11 @@ impl Game {
         }
     }
 
+    /// Prêté pour le défi en cours : cela ne se range ni ne se mise.
+    pub(crate) fn lent(&self, prop: BodyId) -> bool {
+        self.flash.as_ref().is_some_and(|f| f.lent.contains(&prop))
+    }
+
     /// Arrête le défi en cours, ou son annonce, et reprend ce qui avait été prêté pour l'occasion.
     pub(crate) fn drop_flash(&mut self) -> Option<Flash> {
         self.herald = None;

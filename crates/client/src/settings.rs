@@ -8,7 +8,8 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use game::{Looks, MAX_NAME};
+use game::prizes::PLAIN;
+use game::{Hat, Looks, MAX_NAME, PRIZES, Prize, What};
 use world::noise::Dice;
 
 use crate::rig::anyone;
@@ -43,6 +44,9 @@ pub struct Settings {
     pub found: BTreeSet<u8>,
     /// La plus belle prise de chaque espèce, en centimètres, toutes parties confondues.
     pub catches: BTreeMap<u8, u16>,
+    /// Les lots gagnés au casino, par leur nom : ce qui se porte reste dans la malle d'une partie à l'autre. Un nom inconnu
+    /// vient d'une version plus récente : on le garde pour elle.
+    pub won: BTreeSet<String>,
     /// Nos meilleurs scores à la borne et au cube, par jeu, et les initiales qui les signent.
     pub scores: BTreeMap<u8, u32>,
     pub tag: String,
@@ -77,6 +81,7 @@ impl Default for Settings {
             sounds: 8,
             found: BTreeSet::new(),
             catches: BTreeMap::new(),
+            won: BTreeSet::new(),
             scores: BTreeMap::new(),
             tag: String::new(),
             visits: 0,
@@ -140,9 +145,37 @@ impl Settings {
         self.image = self.image.min(2);
         (self.music, self.sounds) = (self.music.min(10), self.sounds.min(10));
         self.name = self.name.chars().take(MAX_NAME).collect();
+        self.looks = self.looks.honest();
         if !LENGTHS.contains(&self.minutes) {
             self.minutes = LENGTHS[1];
         }
+    }
+
+    /// Les lots gagnés que cette version connaît, dans l'ordre de la liste.
+    fn lots(&self) -> impl Iterator<Item = (usize, &'static Prize)> {
+        PRIZES.iter().enumerate().filter(|(_, p)| self.won.contains(p.id))
+    }
+    /// Ce que contient la malle, un bit par lot : c'est ainsi qu'on la montre à l'hôte.
+    pub fn trunk(&self) -> u32 {
+        self.lots().fold(0, |all, (k, _)| all | 1 << k)
+    }
+    pub fn has(&self, k: u8) -> bool {
+        PRIZES.get(k as usize).is_some_and(|p| self.won.contains(p.id))
+    }
+    /// Range dans la malle ce que l'hôte dit gagné, et rend ce qui n'y était pas encore.
+    pub fn keep(&mut self, trunk: u32) -> Vec<&'static Prize> {
+        let new: Vec<_> =
+            PRIZES.iter().enumerate().filter(|(k, p)| trunk & (1 << k) != 0 && !self.won.contains(p.id)).map(|(_, p)| p).collect();
+        self.won.extend(new.iter().map(|p| p.id.to_string()));
+        new
+    }
+    /// Les tenues que l'on peut mettre : les ordinaires, puis celles que l'on a gagnées.
+    pub fn outfits(&self) -> Vec<u8> {
+        (0..PLAIN).chain(self.lots().filter_map(|(_, p)| if let What::Outfit(n) = p.what { Some(n) } else { None })).collect()
+    }
+    /// Pareil pour les chapeaux ; d'abord, la tête nue.
+    pub fn hats(&self) -> Vec<Option<Hat>> {
+        [None].into_iter().chain(self.lots().filter_map(|(_, p)| if let What::Hat(h) = p.what { Some(Some(h)) } else { None })).collect()
     }
 
     /// La durée de journée suivante.
@@ -194,5 +227,30 @@ mod tests {
             assert_eq!((s.name.as_str(), s.scores[&1], s.sense, s.minutes), ("Lila", 500, 100, 25), "{bad}");
         }
         assert!(read("{ \"name\": \"Li").is_none() && read("").is_none());
+    }
+
+    #[test]
+    fn what_was_won_fits_in_the_trunk() {
+        let mut s = read(
+            r#"{ "name": "Lila", "won": ["visiere", "tenue-mariniere", "flute", "lot-de-demain"], "looks":
+            { "skin": 2, "hair": 3, "hair_color": 1, "cloth": 4, "torso": 2, "beard": false, "child": true, "suit": 4, "hat": "Visor" } }"#,
+        )
+        .unwrap();
+        s.tidy();
+        assert_eq!((s.name.as_str(), s.looks.outfit(), s.looks.torso, s.looks.hat), ("Lila", 4, 2, Some(Hat::Visor)));
+        assert_eq!(s.trunk(), 1 | 1 << 17 | 1 << 25);
+        assert!(s.has(17) && !s.has(1) && !s.has(200));
+        assert_eq!((s.hats().len(), s.outfits()), (2, vec![0, 1, 2, 4]));
+        // L'hôte en dit plus long que nous : une fois suffit, et rien ne se perd, pas même ce que l'on ne connaît pas.
+        assert_eq!(s.keep(1 | 1 << 13).iter().map(|p| p.id).collect::<Vec<_>>(), ["tele"]);
+        assert!(s.keep(1 | 1 << 13).is_empty());
+        let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!((again.won.len(), again.won.contains("lot-de-demain"), again.looks), (5, true, s.looks));
+    }
+
+    #[test]
+    fn a_face_from_before_the_casino_is_still_mine() {
+        let s = read(r#"{ "looks": { "skin": 4, "hair": 5, "hair_color": 6, "cloth": 7, "torso": 1, "beard": false, "child": true } }"#);
+        assert_eq!(s.unwrap().looks, Looks { skin: 4, hair: 5, hair_color: 6, cloth: 7, torso: 1, ..default() });
     }
 }

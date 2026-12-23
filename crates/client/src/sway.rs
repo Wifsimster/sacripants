@@ -73,9 +73,28 @@ pub enum Loose {
     Lock(f32),
 }
 
-/// Sous un chapeau, un épi, un chignon ou des boucles ne dépassent pas.
+/// Le cosmonaute a déjà ses réservoirs sur le dos, et le super-héros sa cape.
+const SPACE: u8 = 6;
+pub const HERO: u8 = 7;
+
+/// Ce qui remplace les cheveux.
+pub fn wig(hat: Option<&str>) -> bool {
+    matches!(hat, Some("hat:afro" | "hat:super"))
+}
+
+/// Sous un chapeau, un épi, un chignon ou des boucles ne dépassent pas. Sous un bocal ou une perruque, plus rien.
 fn tucked(hair: u8, hat: Option<&str>) -> bool {
-    matches!(hair, 0 | 3 | 4 | 6) && hat.is_some_and(|h| !matches!(h, "hat:wreath" | "crown"))
+    match hat {
+        None | Some("hat:wreath" | "crown" | "hat:visor" | "hat:bunny" | "hat:halo") => false,
+        Some("hat:astro" | "hat:tv") => true,
+        Some("hat:daisy") => hair == 3,
+        _ => wig(hat) || matches!(hair, 0 | 3 | 4 | 6),
+    }
+}
+
+/// La cape du super-héros, au repos : de quoi la pendre à un cintre.
+pub fn cloak() -> [(&'static str, Vec3); 3] {
+    [("cape7", Vec3::ZERO), ("cape7:mid", vec3(0.0, 0.11, CAPE[0])), ("cape7:low", vec3(0.0, -0.02, CAPE[1]))]
 }
 
 /// Met et retire tout ce qui flotte.
@@ -86,8 +105,10 @@ pub fn dress(
     loose: Query<&Loose>,
 ) {
     for (who, f, Wears(l), mut sway, children) in &mut all {
-        let now =
-            Attire { looks: Some(*l), hat: f.hat, scarf: f.scarf, cape: f.cape, pack: f.pack && !f.cape && !f.shades, shades: f.shades };
+        let hero = l.outfit() == HERO;
+        let cape = f.cape || hero;
+        let pack = f.pack && !cape && !f.shades && l.outfit() != SPACE;
+        let now = Attire { looks: Some(*l), hat: f.hat, scarf: f.scarf, cape, pack, shades: f.shades };
         if sway.worn == now {
             continue;
         }
@@ -104,7 +125,8 @@ pub fn dress(
             set.extend([(0, 0), (0, 1), (1, 0), (1, 1)].map(|(a, b)| (Loose::End(a, b), "hat:tail", cloth)));
         }
         if now.cape {
-            set.extend(["cape", "cape:mid", "cape:low"].into_iter().enumerate().map(|(k, m)| (Loose::Cape(k), m, 0xd8303a)));
+            let cloth = if hero { cloak().map(|c| c.0) } else { ["cape", "cape:mid", "cape:low"] };
+            set.extend(cloth.into_iter().enumerate().map(|(k, m)| (Loose::Cape(k), m, 0xd8303a)));
         }
         set.extend(now.pack.then_some((Loose::Pack, "pack", cloth)));
         set.extend(now.shades.then_some((Loose::Shades, "sunglasses", cloth)));
@@ -164,8 +186,8 @@ impl Sway {
 
         // Un chapeau se soulève quand on tombe, et retombe en place.
         let snug = match f.hat {
-            Some("hat:hood") => 0.0,
-            Some("hat:cap" | "hat:helmet" | "bucket" | "pumpkin") => 0.4,
+            Some("hat:hood" | "hat:astro" | "hat:tv" | "hat:afro" | "hat:super") => 0.0,
+            Some("hat:cap" | "hat:helmet" | "bucket" | "pumpkin" | "hat:visor" | "hat:bunny" | "hat:propeller" | "hat:viking") => 0.4,
             _ => 1.0,
         };
         self.lift.pull(vec2((p.fall - 0.12).max(0.0) * 0.1, 0.0) * snug, 160.0, 13.0, dt);
@@ -190,7 +212,7 @@ impl Sway {
         self.cape[1].keep(vec2(-top.x - 0.02, -0.3), vec2(0.9, 0.3));
 
         // L'écharpe : un pan sur la poitrine, l'autre par-dessus l'épaule, au-dessus de ce qu'on a dans le dos.
-        let rest = if self.worn.pack {
+        let rest = if self.worn.pack || self.worn.looks.is_some_and(|l| l.outfit() == SPACE) {
             1.32
         } else if self.worn.cape {
             1.0

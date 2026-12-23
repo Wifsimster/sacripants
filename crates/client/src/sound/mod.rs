@@ -1,5 +1,5 @@
-//! Les sons. Presque tous sont calculés au démarrage, en arrière-plan, pendant que le titre s'affiche ; les pas et la mer
-//! sont de vrais enregistrements.
+//! Les sons. Presque tous sont calculés au démarrage, en arrière-plan, pendant que le titre s'affiche ; les pas, la mer
+//! et le casino sont de vrais enregistrements.
 
 mod air;
 mod bips;

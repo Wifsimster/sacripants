@@ -984,6 +984,9 @@ fn aim(f: &Figure, m: &Memory, both: bool, t: f32) -> Joints {
             j.long[i] = 1.3;
         }
         j.chest.y *= 0.3;
+    } else if f.hold == Some("umbrella") && (upright || matches!(f.stance, Stance::Air | Stance::Fall | Stance::Sit)) {
+        // Assez haut pour passer la tête dessous, assez loin pour que le manche l'évite.
+        j.hand(0, vec3(0.27, 0.3 + 0.012 * k, 0.12), DOWN);
     } else if f.hold.is_some() && ambling && !f.talking {
         j.grip(0.85 - 0.12 * k, 0.6, 0.1, 0.1);
     }

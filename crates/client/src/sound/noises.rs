@@ -29,6 +29,8 @@ noises! {
     // Les klaxons, puis les moteurs, dans l'ordre des bolides.
     Toot, Spores, Roar, Buzz, Squeak, Fathom, Cackle, Siren,
     Putter, Puffer, Rumble, Drone, Bubbles, Outboard, Rattle, Thruster,
+    // Le casino et la besace.
+    Chip, Ball, Coins, Stop, Lever, Bag,
     // L'interface.
     Tick, Click, Open, Close, Coin, Points, Prank, Secret, Ask, Right, Wrong, Notice, Flash, FlashOver, Joined, Gate, Countdown,
     // Les clins d'œil.
@@ -65,6 +67,7 @@ impl Noise {
             // Ceux-là sont enregistrés : voir `takes.rs`.
             Noise::Grass | Noise::Stone | Noise::Wood | Noise::Snow | Noise::Sand | Noise::Wet | Noise::Jump | Noise::Land => vec![],
             Noise::Dig | Noise::Clang | Noise::Pat | Noise::Sea | Noise::Dring | Noise::Crash | Noise::Ratchet => vec![],
+            Noise::Chip | Noise::Ball | Noise::Coins | Noise::Stop | Noise::Lever | Noise::Bag => vec![],
             Noise::Boing => c(0.5)
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),
