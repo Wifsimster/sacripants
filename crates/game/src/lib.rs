@@ -7,6 +7,7 @@
 mod acts;
 mod angling;
 mod ceremony;
+pub mod circuit;
 pub mod fish;
 pub mod flash;
 pub mod folk;
@@ -29,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
 
 pub use angling::LURED;
+pub use circuit::{LAPS, LIGHTS, Lap};
 pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
 pub use flash::{Flash, FlashInfo, FlashKind, Herald, REHEARSAL};
 pub use folk::Who;
@@ -39,11 +41,12 @@ pub use play::Game;
 pub use pranks::{PRANKS, Prank};
 pub use radio::{CASSETTES, STATIONS, Station, program};
 pub use records::Record;
+pub use wheels::{KARTS, kart};
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 9;
+pub const VERSION: u16 = 10;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -142,6 +145,8 @@ numbered! {
         Pedal,
         /// Sur le porte-bagages de quelqu'un.
         Pillion,
+        /// Au volant, les jambes devant.
+        Drive,
     }
 }
 
@@ -583,6 +588,8 @@ pub struct PlayerInfo {
     pub tan: u8,
     /// Journées gagnées depuis le départ.
     pub crowns: u8,
+    /// Le tour de circuit en cours.
+    pub lap: Option<Lap>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -590,6 +597,8 @@ pub struct FolkInfo {
     pub who: Who,
     pub hat: Option<Hat>,
     pub angry: bool,
+    /// Ce qu'il conduit.
+    pub ride: Option<BodyId>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -721,8 +730,9 @@ pub struct State {
     /// Le défi qui arrive, et le `tick` de l'hôte où il commence.
     pub herald: Option<Herald>,
     pub flash: Option<FlashInfo>,
-    /// Meilleur temps de la course du jour.
+    /// Meilleur temps de la course du jour, puis meilleur tour de circuit.
     pub race: Option<(PlayerId, f32)>,
+    pub lap: Option<(PlayerId, f32)>,
     /// Plus grosse prise du jour.
     pub best_fish: Option<(PlayerId, Fish)>,
     /// Les records des écrans : par jeu, puis du meilleur au moins bon.
@@ -843,6 +853,11 @@ pub enum Event {
     Honk {
         at: [f32; 3],
         item: Item,
+    },
+    /// Chaque bolide a son klaxon.
+    Toot {
+        at: [f32; 3],
+        kart: u8,
     },
     Snore {
         at: [f32; 3],
@@ -1005,6 +1020,13 @@ pub enum Event {
         player: PlayerId,
         k: u8,
     },
+    /// Un tour de circuit bouclé : son meilleur, et peut-être le meilleur de tous.
+    Lap {
+        player: PlayerId,
+        time: f32,
+        best: bool,
+        record: bool,
+    },
     Pad {
         k: u8,
         good: bool,
@@ -1017,8 +1039,11 @@ pub enum Event {
         why: String,
     },
     Unask,
+    /// Un défi s'achève. `order` : au Grand Prix, l'arrivée dans l'ordre, villageois compris.
     FlashOver {
+        kind: FlashKind,
         ranking: Vec<(PlayerId, u32)>,
+        order: Vec<BodyId>,
         text: String,
     },
     Pet {

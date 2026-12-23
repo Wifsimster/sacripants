@@ -66,6 +66,7 @@ impl Game {
                 let known = match k as usize {
                     secret::KONAMI | secret::MOON => true,
                     secret::HOME => self.driven(id).is_some_and(|d| d.1.bike()),
+                    secret::SLIDE => self.driven(id).is_some_and(|d| d.1 == Item::Kart),
                     _ => false,
                 };
                 if known {

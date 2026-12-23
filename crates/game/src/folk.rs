@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 
 use world::glam::{Vec2, Vec3, vec3};
-use world::phys::RUN;
+use world::phys::{self, RUN};
 use world::rapier::prelude::*;
 use world::{Intent, Walker, facing, turn};
 
@@ -435,15 +435,23 @@ pub struct Folk {
     line: usize,
     /// La poursuite déjà annoncée à tout le monde.
     told: Option<PlayerId>,
+    /// Le bolide qu'il conduit : voir `circuit`.
+    pub(crate) ride: Option<BodyId>,
 }
 
 impl Folk {
     pub(crate) fn info(&self) -> FolkInfo {
-        FolkInfo { who: self.who, hat: self.hat, angry: self.chasing().is_some() }
+        FolkInfo { who: self.who, hat: self.hat, angry: self.chasing().is_some(), ride: self.ride }
+    }
+    /// Rien ne le fait bouger de là, ni les cris, ni les coups d'épaule.
+    pub(crate) fn fixed(&self) -> bool {
+        self.who.rooted() || self.ride.is_some()
     }
     pub(crate) fn stance(&self, now: f32) -> Stance {
         let w = &self.walker;
-        if matches!(self.mood, Mood::Dizzy { until } if now < until) {
+        if self.ride.is_some() {
+            Stance::Drive
+        } else if matches!(self.mood, Mood::Dizzy { until } if now < until) {
             Stance::Dizzy
         } else if w.swimming {
             Stance::Swim
@@ -514,6 +522,7 @@ impl Game {
                 throw_at: 0.0,
                 line: who as usize,
                 told: None,
+                ride: None,
             });
         }
     }
@@ -590,7 +599,7 @@ impl Game {
         let (mut lines, mut started) = (vec![], 0);
         for (f, sees) in self.folk.iter_mut().zip(sees) {
             let mine = owner == Some(f.who);
-            if !(sees || mine && sure) || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() {
+            if !(sees || mine && sure) || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.fixed() {
                 continue;
             }
             if (mine || f.who == Who::Gaston && owner.is_some()) && !f.who.child() {
@@ -667,12 +676,14 @@ impl Game {
         let mut deeds = vec![];
         for (k, f) in folk.iter_mut().enumerate() {
             let from = deeds.len();
-            self.mind_one(f, &mut deeds);
+            if f.ride.is_none() {
+                self.mind_one(f, &mut deeds);
+            }
             for d in &mut deeds[from..] {
                 d.0 = k;
             }
             if let Some(b) = self.scene.world.bodies.get_mut(f.body) {
-                b.set_next_kinematic_translation(f.walker.at + Vec3::Y * 0.85);
+                phys::carry(b, f.walker.at + Vec3::Y * 0.85);
             }
         }
         self.folk = folk;
@@ -945,7 +956,7 @@ impl Game {
     pub(crate) fn shove(&mut self, k: usize, by: PlayerId, vel: Vec3, loose: f32) {
         let now = self.now;
         let f = &mut self.folk[k];
-        if f.who.rooted() {
+        if f.fixed() {
             return;
         }
         f.walker.launch(vel, loose);
@@ -1131,7 +1142,8 @@ impl Game {
             for (k, f) in self.folk.iter().enumerate() {
                 let gap = flat(f.walker.at) - flat(p.at);
                 let recent = f.pushed.is_some_and(|x| now - x.1 < 1.0);
-                if gap.length() < 0.95
+                if f.ride.is_none()
+                    && gap.length() < 0.95
                     && (f.walker.at.y - p.at.y).abs() < 1.2
                     && !recent
                     && gap.normalize_or_zero().dot(dir) > 0.3
@@ -1157,7 +1169,7 @@ impl Game {
     pub(crate) fn bring(&mut self, who: Who, at: Vec3, yaw: f32) {
         let f = &mut self.folk[who as usize];
         f.walker = Walker::new(at, yaw);
-        (f.mood, f.asleep) = (Mood::Routine, false);
+        (f.mood, f.asleep, f.ride) = (Mood::Routine, false, None);
         f.path.clear();
     }
 

@@ -213,7 +213,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
     if let Some(ride) = me.ride {
         add(use_, 0.0, "Descendre".into(), Act::Stop, v.at);
         if v.state.prop(ride).is_some_and(|p| p.item.wheels().is_some()) {
-            add(more, 0.0, "Sonner".into(), Act::Ring, v.at);
+            let kart = v.state.prop(ride).is_some_and(|p| p.item == Item::Kart);
+            add(more, 0.0, if kart { "Klaxonner" } else { "Sonner" }.into(), Act::Ring, v.at);
         }
         return all;
     }
@@ -403,11 +404,12 @@ pub fn offers(v: &View) -> Vec<Offer> {
         if free && p.item == Item::Sheep {
             add(more, d, "Monter sur le mouton".into(), Act::Ride(p.id), at);
         }
-        if free && p.item.wheels().is_some() {
+        if free && p.item.wheels().is_some() && !v.state.folk.iter().any(|f| f.ride == Some(p.id)) {
             let rack = Seat::Rack(p.id);
             match v.state.players.iter().find(|q| q.ride == Some(p.id)) {
+                None if p.item == Item::Kart => add(use_, d - 0.2, format!("Conduire {}", KARTS[kart(p.id)]), Act::Ride(p.id), at),
                 None => add(use_, d - 0.2, format!("Enfourcher {}", p.item.name()), Act::Ride(p.id), at),
-                Some(q) if !v.state.players.iter().any(|q| q.seat == Some(rack)) => {
+                Some(q) if p.item.bike() && !v.state.players.iter().any(|q| q.seat == Some(rack)) => {
                     add(use_, d - 0.6, format!("Monter derrière {}", q.name), Act::Sit(Some(rack)), at);
                 }
                 Some(_) => {}

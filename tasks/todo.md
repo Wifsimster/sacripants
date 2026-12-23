@@ -126,7 +126,8 @@ menu, les touches d'un clavier américain gardaient leur nom français, une vale
 - [x] Le vélo, qu'on doit pouvoir enfourcher : roues, guidon et pédales qui bougent, porte-bagages pour un copain, sonnette, chutes
 - [x] Quatre vélos côte à côte devant la borne d'arcade, chacun à l'image d'un membre d'une célèbre bande de copains
 - [x] Un téléphérique, pour traverser l'île et prendre de la hauteur : trois gares, huit cabines de quatre places, et l'on peut sauter
-- [ ] Une course de bolides sur une partie de l'île
+- [x] Une course de bolides sur une partie de l'île : le circuit de la ferme, son paddock, et le Grand Prix
+- [x] Huit bolides, chacun travaillé en détail : carrosserie, volant, jantes, traînée, moteur et klaxon
 
 *Bilan du vélo.* Vérifié dans le vrai jeu : enfourcher, pédaler, tourner, sauter, tomber sur la fontaine, repartir ; à deux, l'un devant
 et l'autre derrière, vus des deux écrans. La relecture a trouvé dix points : le plus sérieux, repasser l'anneau à vélo laissait le
@@ -137,6 +138,12 @@ vrai réseau, si le passager garde bien sa place dans les grandes descentes.
 au quai. La relecture et les essais ont trouvé quatorze points : la gare du sommet relevait le sentier des ruines, au point que plus aucun
 villageois ne pouvait y monter ; la cabine bleue se garait dans celle du village ; un passager qui ouvrait le menu restait, pour les
 autres, assis dans le vide au milieu de la place. L'hôte place maintenant lui-même les passagers. Les cabines se balancent quand on y danse.
+
+*Bilan des bolides.* Vérifié dans le vrai jeu, seul puis à deux : choisir son bolide au paddock, le retrouver sur la grille, les feux,
+les turbos, quatre tours, le podium avec les villageois. Trouvé en jouant : téléporter quelqu'un projetait à travers l'île ce qui
+traînait à ses pieds (`phys::carry`) ; les flammes du turbo restaient une image derrière le pot ; coincé entre les pneus et un arbre,
+on n'en sortait plus, d'où la dépanneuse. Les klaxons et les moteurs sont essayés un par un, mais personne ne les a encore écoutés, et
+la difficulté des villageois reste à juger par de vrais joueurs.
 
 **Lot « animations »**
 - [x] Des coudes et des genoux : la main et le pied vont où on leur dit, un pied posé ne glisse plus
@@ -155,3 +162,11 @@ en mouvement continu, et les pieds posés sur une vraie pente.
 
 **Lot « vocal »**
 - [ ] Le vocal de proximité : une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous
+
+**Lot « clins d'œil »**
+- [ ] Le socle : une façon simple de donner à chacun sa scène, son bruit et son message caché
+- [ ] Le requin, son aileron et son air à lui ; la porte des étoiles, de bout en bout ; le monolithe
+- [ ] Les autres, par vagues de trois, dans l'ordre des préférés
+
+**Et ensuite, sur le circuit**
+- [ ] Des caisses surprises, à la façon des courses de karts : de quoi accélérer, de quoi embêter

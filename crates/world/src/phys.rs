@@ -118,6 +118,15 @@ impl Scene {
     }
 }
 
+/// Mène le corps d'une personne là où elle vient d'aller. Au-delà d'une enjambée, elle a été téléportée : son corps
+/// saute, sans quoi il balaierait tout le trajet en un pas et tirerait ce qui traîne à ses pieds comme un boulet.
+pub fn carry(body: &mut RigidBody, to: Vec3) {
+    if body.translation().distance(to) > 1.5 {
+        body.set_translation(to, true);
+    }
+    body.set_next_kinematic_translation(to);
+}
+
 /// Ce que demande la personne au clavier.
 #[derive(Clone, Copy, Default)]
 pub struct Intent {

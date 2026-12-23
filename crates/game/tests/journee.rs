@@ -551,6 +551,20 @@ fn seven_stars_call_the_dragon() {
 }
 
 #[test]
+fn a_summoned_player_does_not_fire_what_lies_at_their_feet() {
+    let mut t = Table::new(1);
+    let (horn, from) = t.item(Item::Horn);
+    for side in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+        let at = t.g.whereabouts(horn).unwrap();
+        t.go(0, at + side * 0.4 - Vec3::Y * 0.2);
+        // Téléporté juste derrière l'objet, très loin.
+        t.go(0, at - side * 40.0 + Vec3::Y * 3.0);
+        let left = t.g.whereabouts(horn).unwrap();
+        assert!(left.distance(from) < 4.0, "parti de {from}, retrouvé en {left}");
+    }
+}
+
+#[test]
 fn every_flash_runs_to_its_end() {
     let mut t = Table::new(2);
     for kind in FlashKind::ALL {
@@ -559,8 +573,8 @@ fn every_flash_runs_to_its_end() {
         t.g.phase = play::MORNING;
         t.g.begin_flash(*kind);
         assert!(t.g.state().flash.is_some_and(|f| f.kind == *kind && !f.title.is_empty() && !f.text.is_empty()));
-        // Le plus long est le concours de pêche.
-        t.wait(88.0);
+        // Le plus long est le Grand Prix.
+        t.wait(138.0);
         let ended = t.heard.iter().filter(|e| matches!(e.1, Event::FlashOver { .. })).count();
         assert!(ended >= 1, "{kind:?} ne finit jamais");
     }
@@ -1519,6 +1533,206 @@ fn the_village_cannot_resist_a_tune() {
     assert_eq!((t.g.fix.radio, dancing(&t)), (0, 0));
     let back = (0..16).filter(|k| posts[*k as usize].zip(t.g.whereabouts(FOLK + k)).is_some_and(|(a, b)| a.distance(b) < 2.0)).count();
     assert!(back >= 10, "{back}");
+}
+
+/// Suit la piste d'un point à l'autre, à cette allure, comme le jeu de quelqu'un le raconterait à l'hôte.
+fn race(t: &mut Table, id: u8, (from, to): (f32, f32), pace: f32) {
+    let island = island();
+    let mut s = from;
+    while (to - from).signum() * (to - s) > 0.0 {
+        t.hear();
+        s += pace * STEP;
+        let spot = island.track.beside(s, 0.4);
+        let vel = (spot.at - t.at[id as usize]) / STEP;
+        t.at[id as usize] = spot.at;
+        t.g.motion(id, Motion { at: spot.at.to_array(), yaw: spot.yaw, vel: vel.to_array(), stance: Stance::Drive as u8, pace: 1.0 });
+        t.g.step();
+    }
+    t.hear();
+}
+
+fn laps(t: &mut Table) -> Vec<(u8, f32, bool, bool)> {
+    let laps = t.heard.iter().filter_map(|(_, e)| match e {
+        Event::Lap { player, time, best, record } => Some((*player, *time, *best, *record)),
+        _ => None,
+    });
+    let all = laps.collect();
+    t.heard.clear();
+    all
+}
+
+#[test]
+fn only_a_whole_lap_counts() {
+    let mut t = Table::new(2);
+    let length = island().track.length;
+    let karts = |t: &Table| t.g.state().props.iter().filter(|p| p.item == Item::Kart).count();
+    assert_eq!(karts(&t), 8);
+    // À pied, même au pas de course, le circuit n'intéresse personne.
+    race(&mut t, 1, (length - 20.0, 2.0 * length + 5.0), 12.0);
+    assert!(laps(&mut t).is_empty() && t.info(1).lap.is_none());
+    for id in 0..2 {
+        let state = t.g.state();
+        let free = |p: &&PropInfo| p.item == Item::Kart && !state.players.iter().any(|q| q.ride == Some(p.id));
+        let kart = state.props.iter().find(free).unwrap().id;
+        t.go(id, t.g.whereabouts(kart).unwrap() + vec3(-0.9, 0.0, 0.0));
+        t.g.act(id, Act::Ride(kart));
+        assert_eq!(t.info(id).ride, Some(kart));
+    }
+    race(&mut t, 0, (length - 10.0, length + 5.0), 14.0);
+    assert_eq!(t.info(0).lap.map(|l| l.done), Some(0));
+    race(&mut t, 0, (5.0, length + 2.0), 14.0);
+    let done = laps(&mut t);
+    assert!(matches!(done[..], [(0, time, true, true)] if (time - length / 14.0).abs() < 0.06), "{done:?}");
+    assert_eq!(t.info(0).lap.map(|l| l.done), Some(1));
+    // Le deuxième tour, moins bon, ne bat rien ; un autre plus rapide, si.
+    race(&mut t, 0, (2.0, length + 2.0), 12.0);
+    assert!(matches!(laps(&mut t)[..], [(0, _, false, false)]));
+    race(&mut t, 1, (length - 10.0, 2.0 * length + 2.0), 15.0);
+    assert!(matches!(laps(&mut t)[..], [(1, _, true, true)]));
+    assert_eq!(t.g.state().lap.map(|l| l.0), Some(1));
+    // Ni par le raccourci, ni à l'envers.
+    race(&mut t, 0, (2.0, 40.0), 14.0);
+    race(&mut t, 0, (length - 40.0, length + 2.0), 14.0);
+    race(&mut t, 0, (length, -length * 1.2), -14.0);
+    assert!(laps(&mut t).is_empty());
+    // Descendu du bolide, on ne tourne plus.
+    t.g.act(0, Act::Stop);
+    t.wait(0.2);
+    assert!(t.info(0).lap.is_none());
+    // Un petit détour par la fontaine.
+    assert!(!t.did(1, Prank::JoyRide));
+    t.at[1] = vec3(-9.0, 0.0, 7.0);
+    ride(&mut t, 1, None, vec3(8.0, 0.0, 0.0), Stance::Drive, 0.6);
+    assert!(t.did(1, Prank::JoyRide));
+}
+
+#[test]
+fn everyone_races_in_a_kart_of_their_own() {
+    let mut t = Table::new(3);
+    let parked = |t: &Table, k: usize| t.g.state().props.iter().find(|p| p.item == Item::Kart && kart(p.id) == k).unwrap().id;
+    let look = |t: &Table, id: u8| kart(t.info(id).ride.expect("au volant"));
+    // Deux joueurs essaient le Requin, l'un après l'autre ; le troisième ne choisit rien.
+    for id in [1, 2] {
+        let shark = parked(&t, 5);
+        t.go(id, t.g.whereabouts(shark).unwrap() + vec3(-0.9, 0.0, 0.0));
+        t.g.act(id, Act::Ride(shark));
+        assert_eq!(look(&t, id), 5);
+        t.g.act(id, Act::Stop);
+        t.wait(0.3);
+    }
+    t.g.begin_flash(FlashKind::GrandPrix);
+    t.wait(0.5);
+    let state = t.g.state();
+    let rides = state.players.iter().map(|p| p.ride).chain(state.folk.iter().filter(|f| f.ride.is_some()).map(|f| f.ride));
+    let mut looks: Vec<_> = rides.map(|r| kart(r.expect("personne à pied"))).collect();
+    assert!(look(&t, 1) == 5 && look(&t, 2) != 5, "{looks:?}");
+    looks.sort_unstable();
+    looks.dedup();
+    assert_eq!(looks.len(), 6, "deux bolides pareils sur la grille : {looks:?}");
+}
+
+#[test]
+fn the_grand_prix_is_won_on_the_track() {
+    let length = island().track.length;
+    let whole = (length - 10.0, f32::from(LAPS + 1) * length + 1.0);
+    let parked = |t: &Table| t.g.state().props.iter().find(|p| p.item == Item::Kart).unwrap().id;
+    let mut t = Table::new(2);
+    // Quatre tours pour rien, puis la liaison tombe juste avant le départ.
+    let kart = parked(&t);
+    t.go(1, t.g.whereabouts(kart).unwrap() + vec3(-0.9, 0.0, 0.0));
+    t.g.act(1, Act::Ride(kart));
+    race(&mut t, 1, whole, 15.0);
+    assert_eq!(laps(&mut t).len(), usize::from(LAPS));
+    t.g.leave(1);
+    t.g.begin_flash(FlashKind::GrandPrix);
+    t.g.join("Test 1", Looks::default(), [1; 16]).unwrap();
+    // Celui qui revient ne court pas, et personne ne l'attend. Au rouge, rien ne compte.
+    race(&mut t, 0, (length - 10.0, 2.0 * length), 70.0);
+    t.wait(circuit::LIGHTS);
+    let flash = t.g.state().flash.expect("la course commence à peine");
+    assert!(laps(&mut t).is_empty() && !flash.order.contains(&1) && flash.scores.iter().all(|s| s.1 < 80), "{flash:?}");
+    // Le bolide de Mamie Groseille est à Mamie Groseille.
+    let hers = t.g.state().folk.iter().find_map(|f| f.ride).unwrap();
+    t.go(1, t.g.whereabouts(hers).unwrap());
+    t.at[1] = t.g.whereabouts(hers).unwrap();
+    t.g.motion(1, Motion { at: t.at[1].to_array(), ..Default::default() });
+    t.g.act(1, Act::Ride(hers));
+    assert_eq!(t.info(1).ride, None);
+    // Même de porte en porte, un tour prend le temps d'un tour.
+    race(&mut t, 0, whole, 200.0);
+    race(&mut t, 0, whole, 20.0);
+    let done = laps(&mut t);
+    assert!(done.len() == usize::from(LAPS) && done.iter().all(|l| l.1 > 7.0), "{done:?}");
+    t.wait(0.1);
+    assert!(t.g.state().flash.is_none(), "on attend quelqu'un qui ne court pas");
+}
+
+#[test]
+fn a_silent_driver_runs_nobody_over() {
+    let mut t = Table::new(1);
+    let vel = vec3(9.0, 0.0, 0.0);
+    t.g.motion(0, Motion { at: t.at[0].to_array(), vel: vel.to_array(), stance: Stance::Drive as u8, pace: 1.0, yaw: 0.0 });
+    t.g.step();
+    assert_eq!(t.g.player(0).unwrap().vel, vel);
+    // Le menu s'ouvre : plus un mot.
+    (0..30).for_each(|_| t.g.step());
+    let p = t.g.player(0).unwrap();
+    assert_eq!((p.vel, p.pace), (Vec3::ZERO, 0.0));
+}
+
+#[test]
+fn the_grand_prix_starts_on_green_and_gives_the_karts_back() {
+    let length = island().track.length;
+    let karts = |t: &Table| t.g.state().props.iter().filter(|p| p.item == Item::Kart).count();
+    let rivals = |t: &Table| t.g.state().folk.iter().filter(|f| f.ride.is_some()).count();
+    let mut t = Table::new(2);
+    t.g.begin_flash(FlashKind::GrandPrix);
+    t.wait(0.5);
+    assert_eq!((karts(&t), rivals(&t)), (8 + 6, 4));
+    assert!(t.info(0).ride.is_some() && t.info(1).ride.is_some());
+    // Rouge : personne ne bouge, et Mamie Groseille ronge son frein.
+    let granny = |t: &Table| t.g.whereabouts(Who::Groseille.body()).unwrap();
+    let from = granny(&t);
+    t.wait(circuit::LIGHTS - 1.0);
+    assert!(granny(&t).distance(from) < 0.1);
+    t.wait(3.0);
+    assert!(granny(&t).distance(from) > 4.0, "Mamie Groseille n'a pas vu le vert");
+    // Le premier joueur fait la course de sa vie ; le second cueille des pâquerettes.
+    race(&mut t, 0, (-4.0, f32::from(LAPS) * length + 1.0), 21.0);
+    assert_eq!(laps(&mut t).len(), usize::from(LAPS));
+    let flash = t.g.state().flash.expect("les autres courent encore");
+    assert_eq!(flash.order.len(), 6);
+    assert_eq!((flash.order[0], flash.order[5]), (0, 1), "{:?}", flash.order);
+    assert!(flash.scores[0] == (0, 100));
+    t.wait(24.0);
+    let over = t
+        .heard
+        .iter()
+        .find_map(|(_, e)| if let Event::FlashOver { order, text, .. } = e { Some((order.clone(), text.clone())) } else { None });
+    let (order, text) = over.expect("le Grand Prix finit");
+    assert!(order.len() == 6 && order[0] == 0 && text.starts_with("Test 0"), "{order:?} {text}");
+    assert_eq!((karts(&t), rivals(&t), t.info(0).ride, t.info(1).ride), (8, 0, None, None));
+
+    // Sans adversaire à leur taille, les villageois bouclent leurs quatre tours, et ne laissent que des miettes.
+    let mut t = Table::new(1);
+    t.g.begin_flash(FlashKind::GrandPrix);
+    let before = t.info(0).score;
+    let mut seconds = 0.0;
+    while t.g.state().flash.is_some_and(|f| f.order.first() != Some(&Who::Groseille.body()) || seconds < 40.0) && seconds < 80.0 {
+        t.wait(1.0);
+        seconds += 1.0;
+    }
+    t.wait(20.0);
+    let order = t.g.state().flash.expect("un joueur traîne encore").order;
+    assert_eq!(order[4], 0, "{order:?}");
+    // Tout le monde reste sur la piste, et sur ses roues.
+    let isle = island();
+    for who in [Who::Groseille, Who::Lulu, Who::Pims, Who::Barnabe] {
+        let at = t.g.whereabouts(who.body()).unwrap();
+        assert!(isle.track.on(at) && at.y - isle.ground(at.x, at.z) < 1.5, "{who:?} en {at}");
+    }
+    t.wait(75.0);
+    assert!(t.g.state().flash.is_none() && t.info(0).score - before < 100, "{} points pour rien", t.info(0).score - before);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::audio::Volume;
 use bevy::prelude::*;
-use game::{BodyId, Ring, Seat, Stage, Stance};
+use game::{BodyId, Ring, Seat, Stage, Stance, kart};
 use world::Island;
 use world::island::DEEP;
 use world::noise::{Dice, smooth};
@@ -17,6 +17,7 @@ use crate::cast::Shown;
 use crate::eye::Eye;
 use crate::gala::Gala;
 use crate::hud::Hud;
+use crate::karts::FLAIRS;
 use crate::look::sky::darkness;
 use crate::look::{Hour, Land};
 use crate::menu::{Menu, Page};
@@ -24,9 +25,10 @@ use crate::party::Party;
 use crate::rig::Figure;
 use crate::settings::Settings;
 use crate::stroll::{Hero, swing_angle};
+use crate::wheels::Motors;
 
 pub fn plug(app: &mut App) {
-    app.add_systems(Update, (around, birds, feet, creak, conduct));
+    app.add_systems(Update, (around, engines, birds, feet, creak, conduct));
 }
 
 // ------------------------------------------------------------ les alentours
@@ -48,7 +50,7 @@ fn sea(island: &Island, at: Vec3) -> f32 {
 }
 
 /// La force de chaque boucle, ici et maintenant.
-fn level(noise: Noise, island: &Island, at: Vec3, hour: &Hour, party: &Party, hero: &Hero) -> f32 {
+fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party, (hero, motors): (&Hero, &Motors)) -> f32 {
     let deep = at.y < DEEP;
     let fix = party.state.as_ref().map(|s| &s.fixtures);
     let ring = fix.map_or(Ring::Shut, |f| f.ring);
@@ -74,6 +76,7 @@ fn level(noise: Noise, island: &Island, at: Vec3, hour: &Hour, party: &Party, he
             if slides { (hero.walker.vel.length() / 15.0).min(1.0) } else { 0.0 }
         }
         Noise::Glow => hero.glow * 0.8,
+        Noise::Skid => motors.skid * 0.45,
         _ => 0.0,
     }
 }
@@ -82,7 +85,7 @@ fn around(
     mut commands: Commands,
     time: Res<Time>,
     (land, eye, hour): (Res<Land>, Res<Eye>, Res<Hour>),
-    (party, hero, menu, set): (Res<Party>, Res<Hero>, Res<Menu>, Res<Settings>),
+    (party, hero, motors, menu, set): (Res<Party>, Res<Hero>, Res<Motors>, Res<Menu>, Res<Settings>),
     bank: Res<Bank>,
     mut all: Query<(&mut Loop, &mut AudioSink)>,
     mut placed: Local<Vec<Noise>>,
@@ -97,14 +100,14 @@ fn around(
             commands.spawn((Loop { noise, now: 0.0 }, AudioPlayer(source.clone()), how));
         }
     }
-    let ease = 1.0 - (-4.0 * time.delta_secs()).exp();
+    let dt = time.delta_secs();
     let master = gain(set.sounds);
     for (mut l, mut sink) in &mut all {
         // En pause, plus rien ne met à jour la vitesse de la luge ni l'énergie qui monte.
-        let mine = matches!(l.noise, Noise::Sled | Noise::Glow);
+        let mine = matches!(l.noise, Noise::Sled | Noise::Glow | Noise::Skid);
         let still = mine && menu.page != Page::Play;
-        let want = if still { 0.0 } else { level(l.noise, &land.0, eye.target, &hour, &party, &hero) };
-        l.now += (want - l.now) * ease;
+        let want = if still { 0.0 } else { level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)) };
+        l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
         let loud = l.now * master;
         // Une boucle muette ne coûte rien.
         if loud < 0.002 {
@@ -115,6 +118,58 @@ fn around(
         }
         if l.noise == Noise::Glow {
             sink.set_speed(0.7 + l.now);
+        }
+    }
+}
+
+/// Un moteur qui tourne : le sien, ou celui du plus proche des autres.
+#[derive(Component)]
+struct Engine {
+    mine: bool,
+    kart: usize,
+    now: f32,
+}
+
+/// Chaque bolide a le sien, qui chante plus haut quand il s'emballe.
+fn engines(
+    mut commands: Commands,
+    time: Res<Time>,
+    (motors, menu, set, bank): (Res<Motors>, Res<Menu>, Res<Settings>, Res<Bank>),
+    mut all: Query<(Entity, &mut Engine, Option<&mut AudioSink>)>,
+) {
+    if menu.photo {
+        return;
+    }
+    let master = gain(set.sounds);
+    for mine in [true, false] {
+        // Son bolide, son régime, sa force. Celui des autres tourne un ton plus bas : on sait lequel est le sien.
+        let hum = if mine {
+            let on = motors.mine.filter(|_| menu.page == Page::Play);
+            on.map(|(id, pace)| (kart(id), 0.62 + 1.05 * pace, 0.3 + 0.32 * pace.min(1.0)))
+        } else {
+            motors.near.map(|(id, pace, far)| (kart(id), 0.54 + 0.92 * pace, 0.4 * (1.0 - smooth(3.0, 34.0, far))))
+        };
+        let Some((e, mut now, sink)) = all.iter_mut().find(|m| m.1.mine == mine) else {
+            if let Some((kart, ..)) = hum
+                && let Some(source) = bank.one(Key::Noise(FLAIRS[kart].motor))
+            {
+                let how = PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0));
+                commands.spawn((Engine { mine, kart, now: 0.0 }, AudioPlayer(source.clone()), how));
+            }
+            continue;
+        };
+        let hum = hum.filter(|h| h.0 == now.kart);
+        let want = hum.map_or(0.0, |h| h.2);
+        now.now += (want - now.now) * (1.0 - (if hum.is_some() { -4.0 } else { -14.0 } * time.delta_secs()).exp());
+        if let Some(mut sink) = sink {
+            sink.set_volume(Volume::Linear(now.now * master));
+            if let Some((_, speed, _)) = hum {
+                sink.set_speed(speed);
+            }
+        }
+        // Coupé, ou un autre a pris sa place.
+        if hum.is_none() && now.now < 0.004 {
+            commands.entity(e).despawn();
         }
     }
 }

@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
-use game::{BodyId, Fish, Fx, Hat, Item, Make, PlayerId, PlayerInfo, PropInfo, Pull, Seat, Stage, State};
+use game::{BodyId, Fish, Fx, Hat, Item, Make, PlayerId, PlayerInfo, PropInfo, Pull, Seat, Stage, State, kart};
 use world::Island;
 use world::phys::RUN;
 use world::rapier::prelude::{ColliderHandle, Pose as Place};
@@ -69,7 +69,7 @@ pub struct CastPlugin;
 
 impl Plugin for CastPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Crowd>().init_resource::<Shown>().add_systems(
+        app.init_resource::<Crowd>().init_resource::<Shown>().init_resource::<wheels::Motors>().add_systems(
             PostUpdate,
             (muster, show, wheels::roll, lift::glide, walls).chain().in_set(Placed).before(TransformSystems::Propagate),
         );
@@ -123,9 +123,10 @@ fn muster(
                 Some((item, hat, fish)) => {
                     let (model, scale, _) = Make { item, fish }.look();
                     let color = tint(item, id);
+                    let model = if item == Item::Kart { &*format!("kart{}", kart(id)) } else { model };
                     e.insert((piece(&library, &paints, model, color, WHITE), hidden.0.with_scale(Vec3::splat(scale)), see(190.0)));
                     if item.wheels().is_some() {
-                        wheels::assemble(&mut e, &library, &paints, item, color);
+                        wheels::assemble(&mut e, &library, &paints, (item, id), color);
                     }
                     if let Some(hat) = hat {
                         e.with_children(|c| {
@@ -206,7 +207,7 @@ fn wear(commands: &mut Commands, worn: &mut Query<&mut Wears>, e: Entity, looks:
 fn tint(item: Item, id: BodyId) -> u32 {
     match item {
         Item::Ball => 0xfff4dc,
-        i if i.bike() => wheels::paint(i, id),
+        i if i.wheels().is_some() => wheels::paint(i, id),
         _ => WHITE,
     }
 }
@@ -228,7 +229,8 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
     f.hold_size = held.map_or(1.0, |h| h.1);
     f.lifts = p.carry.is_some();
     f.cape = p.fx == Some(Fx::Fast);
-    f.pack = true;
+    // Dans un baquet, pas de place pour le sac.
+    f.pack = f.stance != Stance::Drive;
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
     let bed = lounging(island, p.seat);
     (f.shades, f.recline, f.tan) = (bed.is_some(), bed.unwrap_or(f.recline), p.tan);
@@ -258,7 +260,7 @@ fn show(
     let place = |id: BodyId| {
         if id == me { Some((hero.walker.at, hero.walker.yaw)) } else { party.at(id).map(|p| (p.at, p.yaw())) }
     };
-    let rider = |id: BodyId| state.players.iter().find(|q| q.ride == Some(id)).map(|q| q.id as BodyId);
+    let rider = |id: BodyId| wheels::driver(state, id);
     for (b, mut at, mut seen, figure) in &mut bodies {
         // Ce que quelqu'un conduit est, à défaut de nouvelles, là où est son conducteur.
         let Some(p) = party.at(b.id).or_else(|| party.at(rider(b.id)?)) else { continue };
@@ -284,7 +286,12 @@ fn show(
                 }
             } else if let Some(k) = folk(b.id) {
                 let sheet = k.sheet();
-                f.size = if sheet.looks.child { 1.25 } else { 1.7 };
+                // Au volant, les adultes se tassent : ces baquets sont à la taille des enfants.
+                f.size = match sheet.looks.child {
+                    true => 1.25,
+                    false if p.stance == Stance::Drive => 1.42,
+                    false => 1.7,
+                };
                 let info = state.folk.iter().find(|f| f.who == k);
                 f.hat = info.and_then(|i| i.hat).map(Hat::model);
                 f.hold = match p.stance {

@@ -114,6 +114,13 @@ impl Game {
         }
     }
 
+    /// Le prochain numéro sera celui de ce bolide-là : voir `wheels::kart`.
+    pub(crate) fn reserve(&mut self, kart: usize) {
+        while wheels::kart(self.next_prop) != kart || self.props.iter().any(|p| p.id == self.next_prop) {
+            self.next_prop = self.next_prop.checked_add(1).unwrap_or(PROPS);
+        }
+    }
+
     pub(crate) fn spawn(&mut self, item: Item, at: Vec3, yaw: f32) -> BodyId {
         self.spawn_make(Make { item, fish: None }, at, yaw)
     }
@@ -178,10 +185,10 @@ impl Game {
     }
 
     fn spawn_passing(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
-        // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient s'éclipse.
+        // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient ni ne conduit s'éclipse.
         let passing = || self.props.iter().filter(|p| p.fleeting && p.gone.is_none());
         if passing().count() >= MOST_FLEETING
-            && let Some(old) = passing().find(|p| p.holder.is_none()).map(|p| p.id)
+            && let Some(old) = passing().find(|p| p.holder.is_none() && !p.ridden).map(|p| p.id)
         {
             self.vanish(old, 0.0);
         }
@@ -297,6 +304,12 @@ impl Game {
             let park = s(&format!("velo{k}"));
             let at = on(self, park.at.x, park.at.z);
             self.spawn(Item::GANG.get(k).copied().unwrap_or(Item::Bike), at, park.yaw);
+        }
+        for k in 0..world::track::GRID {
+            let stall = s(&format!("kart{k}"));
+            let at = on(self, stall.at.x, stall.at.z);
+            self.reserve(k.into());
+            self.spawn(Item::Kart, at, stall.yaw);
         }
     }
 

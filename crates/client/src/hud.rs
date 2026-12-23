@@ -7,11 +7,13 @@ use arcade::Feat;
 use bevy::prelude::*;
 use game::play::{EVENING, MORNING};
 use game::{
-    Act, Ask, BodyId, Event, Find, FlashKind, Fx, Heat, Item, Offer, Place, Places, PlayerId, PlayerInfo, Stage, View, Who, secrets,
+    Act, Ask, BodyId, Event, Find, FlashInfo, FlashKind, Fx, Heat, Item, Offer, Place, Places, PlayerId, PlayerInfo, Stage, View, Who,
+    secrets,
 };
 use net::Status;
 
 use crate::caps::cap;
+use crate::circuit::{self, lap_time};
 use crate::controls::{Cap, Controls, Deed};
 use crate::gala::Gala;
 use crate::look::Land;
@@ -43,6 +45,8 @@ pub enum Slot {
     Offers,
     Chased,
     Zone,
+    /// Le tableau de bord du circuit.
+    Race,
     Ask,
     Read,
     Lobby,
@@ -112,7 +116,7 @@ pub struct Hud {
     told: Option<Told>,
     read: Option<(String, String, f32)>,
     notice: Option<(String, f32)>,
-    over: Option<(Vec<(PlayerId, u32)>, String, f32, Option<FlashKind>)>,
+    over: Option<(Vec<(String, u32, u32)>, String, f32, FlashKind)>,
     chased: Vec<Who>,
     /// E, F, et le clic gauche.
     pub offers: [Option<Offer>; 3],
@@ -226,7 +230,7 @@ fn rank(k: usize) -> String {
 }
 
 /// Glisse en place à son arrivée ; une région simplement mise à jour ne bouge pas.
-fn slide(fresh: bool, from: Vec2, tilt: f32) -> impl Bundle {
+pub fn slide(fresh: bool, from: Vec2, tilt: f32) -> impl Bundle {
     (if fresh { Motion::new(0, from, tilt) } else { Motion::settled(tilt) }, UiTransform::IDENTITY)
 }
 
@@ -242,7 +246,7 @@ pub fn panel(node: Node, face: u32, round: f32) -> impl Bundle {
 }
 
 /// Un nœud posé dans un coin de l'écran.
-fn pinned(node: Node) -> Node {
+pub fn pinned(node: Node) -> Node {
     Node { position_type: PositionType::Absolute, ..node }
 }
 
@@ -375,10 +379,26 @@ fn hear(
                 hud.ask = None;
                 hud.told = Some(Told { right: *right, answer: answer.clone(), why: why.clone(), until: now + 5.0 });
             }
-            Event::FlashOver { ranking, text } => {
-                // L'annonce devance l'état : le défi qui s'achève y est encore.
-                let kind = party.state.as_ref().and_then(|s| Some(s.flash.as_ref()?.kind));
-                hud.over = Some((ranking.clone(), text.clone(), now + 6.0, kind));
+            Event::FlashOver { kind, ranking, order, text } => {
+                // Au Grand Prix, les villageois montent aussi sur le podium.
+                let list = match kind {
+                    FlashKind::GrandPrix => {
+                        order.iter().filter_map(|b| circuit::racer(&party, *b)).map(|(name, color)| (name, color, 0)).collect()
+                    }
+                    _ => scores(&party, ranking),
+                };
+                hud.over = Some((list, text.clone(), now + 6.0, *kind));
+            }
+            Event::Lap { player, time, best, record } if *player == me => {
+                let sub = match () {
+                    _ if *record => "Le meilleur tour du jour !",
+                    _ if *best => "Ton meilleur tour",
+                    _ => "",
+                };
+                toast(&format!("Tour bouclé : {}", lap_time(*time)), sub, 0, if *record { GOLD } else { PAPER }, *record);
+            }
+            Event::Lap { player, time, record: true, .. } => {
+                toast(&format!("{} : {} au tour", party.name(*player), lap_time(*time)), "Le meilleur tour du jour !", 0, PAPER, false);
             }
             Event::Chased { player, by, on } if *player == me => {
                 hud.chased.retain(|w| w != by);
@@ -817,14 +837,10 @@ fn middle(
 
     // Le défi éclair du moment.
     let flash = state.and_then(|s| s.flash.as_ref()).filter(|_| clear);
-    let scores = |list: &[(PlayerId, u32)]| -> Vec<(String, u32, u32)> {
-        let one = |(id, n): &(PlayerId, u32)| {
-            let p = party.state.as_ref()?.player(*id)?;
-            Some((p.name.clone(), paint(p), *n))
-        };
-        list.iter().filter_map(one).collect()
-    };
-    let text = flash.map(|x| format!("{}{}{}{:?}", x.title, x.text, x.red, x.scores));
+    // Le Grand Prix a son propre tableau, en bas à droite.
+    let counts = |x: &FlashInfo| !matches!(x.kind, FlashKind::Quiz | FlashKind::GrandPrix) && x.scores.iter().any(|s| s.1 > 0);
+    let start = circuit::start(&party);
+    let text = flash.map(|x| format!("{}{}{}{:?}{start:?}", x.title, x.text, x.red, counts(x).then_some(&x.scores)));
     regions.keep(&mut commands, Slot::Flash, text, |commands, fresh| {
         let Some(x) = flash else { return commands.spawn_empty().id() };
         let lights = x.kind == FlashKind::Lights;
@@ -837,12 +853,15 @@ fn middle(
                     let title =
                         if lights { if x.red { "SOLEIL ! Plus un geste !" } else { "Un… deux… trois…" } } else { x.title.as_str() };
                     p.spawn(f.big(title, 42.0, 0xffffff));
-                    p.spawn(f.text(&x.text, 24.0, 0xfff2dc));
-                    if x.kind != FlashKind::Quiz && x.scores.iter().any(|s| s.1 > 0) {
+                    match start {
+                        Some(start) => circuit::lamps(p, f, start),
+                        None => _ = p.spawn(f.text(&x.text, 24.0, 0xfff2dc)),
+                    }
+                    if counts(x) {
                         // De longs prénoms passent à la ligne plutôt que de sortir du bandeau.
                         let line =
                             Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: px(10), ..row(14.0) };
-                        p.spawn(line).with_children(|p| podium_line(p, f, &scores(&x.scores), 3, Some(x.kind)));
+                        p.spawn(line).with_children(|p| podium_line(p, f, &scores(&party, &x.scores), 3, x.kind));
                     }
                     let track = Node { width: percent(100), height: px(10), border_radius: BorderRadius::all(px(5)), ..default() };
                     p.spawn((track, BackgroundColor(hex(DEEP).with_alpha(0.4)))).with_children(|p| {
@@ -920,7 +939,7 @@ fn middle(
                 p.spawn((panel(node, GOLD, 26.0), slide(true, vec2(0.0, -300.0), 0.0))).with_children(|p| {
                     let Some((ranking, text, _, kind)) = over else { return };
                     p.spawn(f.big(text, 32.0, PLUM));
-                    p.spawn(row(26.0)).with_children(|p| podium_line(p, f, &scores(ranking), 3, *kind));
+                    p.spawn(row(26.0)).with_children(|p| podium_line(p, f, ranking, 3, *kind));
                 });
             })
             .id()
@@ -994,7 +1013,7 @@ fn middle(
         }
         format!("{} {verb} !", names.join(" et "))
     });
-    let low = flash.map(|x| x.scores.iter().any(|s| s.1 > 0));
+    let low = flash.map(counts);
     regions.keep(&mut commands, Slot::Chased, hunted.as_ref().map(|h| format!("{h}{low:?}")), |commands, _| {
         commands
             .spawn(strip(Node { top: px(low.map_or(34.0, |scores| if scores { 246.0 } else { 208.0 })), ..default() }))
@@ -1037,14 +1056,20 @@ fn middle(
             _ if m.seat == Some(game::Seat::Sled) => {
                 format!("{} pour tourner, {jump} pour bondir.", two(Deed::Left, Deed::Right, "Le stick"))
             }
-            _ if hero.drive.is_some() && now - hero.since < 8.0 => {
+            _ if hero.drive.is_some() && now - hero.since < 9.0 => {
+                let kart = m.ride.and_then(|r| state?.prop(r)).is_some_and(|p| p.item == Item::Kart);
+                let verb = if kart { "conduire" } else { "pédaler et tourner" };
                 let steer = if controls.pad {
-                    "Le stick pour pédaler et tourner".to_string()
+                    format!("Le stick pour {verb}")
                 } else {
                     let keys = [Deed::Ahead, Deed::Left, Deed::Back, Deed::Right].map(|d| controls.name(d));
-                    format!("{} pour pédaler et tourner", keys.join(" "))
+                    format!("{} pour {verb}", keys.join(" "))
                 };
-                format!("{steer}, {jump} pour sauter, {} pour sonner.", controls.name(Deed::More))
+                if kart {
+                    format!("{steer}. Garde {jump} dans un virage pour déraper, lâche pour le turbo.")
+                } else {
+                    format!("{steer}, {jump} pour sauter, {} pour sonner.", controls.name(Deed::More))
+                }
             }
             _ if matches!(m.seat, Some(game::Seat::Rack(_))) => format!("Accroche-toi ! {jump} pour sauter en marche."),
             _ if m.fx == Some(Fx::Woozy) => "Tout tangue. Ce champignon n'était pas une bonne idée.".into(),
@@ -1074,14 +1099,28 @@ fn middle(
     });
 }
 
+/// Prénom, couleur et points de chacun.
+fn scores(party: &Party, list: &[(PlayerId, u32)]) -> Vec<(String, u32, u32)> {
+    let one = |(id, n): &(PlayerId, u32)| {
+        let p = party.state.as_ref()?.player(*id)?;
+        Some((p.name.clone(), paint(p), *n))
+    };
+    list.iter().filter_map(one).collect()
+}
+
 /// « 1er Lila 12   2e Milo 9 »
-fn podium_line(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(String, u32, u32)], most: usize, kind: Option<FlashKind>) {
+fn podium_line(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(String, u32, u32)], most: usize, kind: FlashKind) {
     for (k, (name, color, n)) in list.iter().take(most).enumerate() {
         p.spawn(panel(Node { padding: UiRect::axes(px(12), px(4)), ..row(9.0) }, PAPER, 15.0)).with_children(|p| {
             p.spawn(f.big(&rank(k), 20.0, RED));
             dot(p, *color, 18.0);
             p.spawn(f.big(name, 22.0, PLUM));
-            p.spawn(f.big(&if kind == Some(FlashKind::Fishing) { format!("{n} cm") } else { n.to_string() }, 24.0, PLUM));
+            match kind {
+                // Une place se passe de points.
+                FlashKind::GrandPrix => {}
+                FlashKind::Fishing => _ = p.spawn(f.big(&format!("{n} cm"), 24.0, PLUM)),
+                _ => _ = p.spawn(f.big(&n.to_string(), 24.0, PLUM)),
+            }
         });
     }
 }

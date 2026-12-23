@@ -7,7 +7,7 @@ use crate::*;
 /// Un prix : son nom, ce qu'on mesure, le minimum pour l'obtenir, et la phrase qui va avec.
 type Prize = (&'static str, fn(&Tally) -> f32, f32, fn(f32) -> String);
 
-const PRIZES: [Prize; 20] = [
+const PRIZES: [Prize; 21] = [
     ("Poids plume", |t| t.punched as f32, 4.0, |v| format!("A encaissé {v} coups de poing sans jamais apprendre.")),
     ("Gant d'or", |t| t.punches as f32, 6.0, |v| format!("{v} coups de poing donnés. Avec amour.")),
     ("Abominable enfant des neiges", |t| t.snow as f32, 4.0, |v| format!("{v} boules de neige en plein dans le mille.")),
@@ -38,6 +38,7 @@ const PRIZES: [Prize; 20] = [
         |v| format!("{v} château{} fini{}, sans permis de construire.", s(v), s(v)).replace("châteaus", "châteaux"),
     ),
     ("Vacancier modèle", |t| t.rested, 45.0, |v| format!("{} secondes à ne rien faire. Un travail d'artiste.", v as u32)),
+    ("Fou du volant", |t| t.laps as f32, 5.0, |v| format!("{v} tours de circuit. Pour revenir, à chaque fois, au même endroit.")),
 ];
 
 fn s(n: f32) -> &'static str {

@@ -48,6 +48,8 @@ numbered! {
         BikeGreen,
         BikeBasket,
         BikeWoods,
+        /// Huit pareils au paddock, et de quoi remplir une grille de départ.
+        Kart,
     }
 }
 
@@ -99,6 +101,7 @@ impl Item {
             Item::BikeGreen => "le vélo de l'éclaireur",
             Item::BikeBasket => "le vélo du gourmand",
             Item::BikeWoods => "le vélo retrouvé dans les bois",
+            Item::Kart => "le bolide",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -142,6 +145,8 @@ impl Item {
             Item::BikeGreen => ("bikeGreen", 1.0),
             Item::BikeBasket => ("bikeBasket", 1.0),
             Item::BikeWoods => ("bikeWoods", 1.0),
+            // Le premier des huit : voir `wheels::KARTS`.
+            Item::Kart => ("kart0", 1.0),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -181,6 +186,7 @@ impl Item {
             Item::Worm => Form::Ball(0.08),
             Item::Boombox => Form::Box(0.41, 0.27, 0.13),
             Item::Bike | Item::BikeBanana | Item::BikeGreen | Item::BikeBasket | Item::BikeWoods => Form::Box(0.16, 0.42, 0.66),
+            Item::Kart => Form::Box(0.52, 0.3, 0.85),
         }
     }
     /// Du centre de la forme jusqu'en bas.
@@ -218,6 +224,7 @@ impl Item {
             Item::Sheep => 9.0,
             Item::Crate | Item::Keg | Item::Cheese | Item::Treasure => 8.0,
             i if i.bike() => 8.0,
+            Item::Kart => 20.0,
             Item::Pumpkin | Item::Gnome | Item::Boombox => 4.0,
             Item::Ball => 0.7,
             _ => 1.0,
@@ -234,7 +241,7 @@ impl Item {
         matches!(self, Item::Sheep | Item::Hen | Item::GoldHen | Item::Goose | Item::Cat | Item::Cow | Item::Duck)
     }
     pub fn portable(self) -> bool {
-        !self.bike() && !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
+        self.wheels().is_none() && !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
     }
     /// On marche moins vite avec.
     pub fn heavy(self) -> bool {
@@ -248,7 +255,7 @@ impl Item {
         matches!(self, Item::Tomato | Item::Pie | Item::Apple)
     }
     pub fn floats(self) -> bool {
-        !self.bike()
+        self.wheels().is_none()
             && !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox)
     }
     /// Fait du bruit quand on s'en sert.

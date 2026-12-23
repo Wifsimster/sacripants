@@ -85,6 +85,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     } else if (kind == 8) {
         a = smoothstep(0.16, 0.0, abs(r - 0.82)) * 0.8;
         c *= light;
+    } else if (kind == 10) {
+        // Une bulle de savon : un bord irisé, un reflet, et presque rien dedans.
+        let rim = smoothstep(0.2, 0.0, abs(r - 0.79));
+        let glint = smoothstep(0.24, 0.1, length(u - vec2(-0.32, 0.36))) + 0.5 * smoothstep(0.13, 0.05, length(u - vec2(0.36, -0.34)));
+        c = mix(c, 0.62 + 0.38 * cos(vec3(0.0, 2.1, 4.2) + life * 6.28 + u.y * 2.6 + t), 0.45) * light * 1.3 + glint;
+        a = clamp(rim * 0.75 + glint + smoothstep(0.9, 0.1, r) * 0.12, 0.0, 1.0);
     } else {
         // Une croche : la tête, la hampe, le crochet.
         let head = length((u - vec2(-0.2, -0.56)) * vec2(1.0, 1.32) + vec2(0.0, -0.22) * (u.x + 0.2)) - 0.33;
