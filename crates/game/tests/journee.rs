@@ -1319,9 +1319,14 @@ fn the_boombox_plays_flies_and_drowns() {
     t.g.act(1, Act::Tune(radio, 2));
     assert_eq!(t.g.fix.radio, 1);
     for k in (0..=radio::LAST).chain([1]) {
+        t.wait(0.5);
         t.g.act(0, Act::Tune(radio, k));
         assert_eq!((t.g.fix.radio, program(k).is_some()), (k, k > 0));
+        // Un doigt trop pressé n'y change rien.
+        t.g.act(0, Act::Tune(radio, (k + 1) % radio::LAST));
+        assert_eq!(t.g.fix.radio, k);
     }
+    t.wait(0.5);
     t.g.act(0, Act::Tune(radio, radio::LAST + 1));
     assert_eq!(t.g.fix.radio, 1, "ce programme n'existe pas");
     // Lancé, il joue toujours, mais le choc change la station.

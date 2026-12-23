@@ -150,7 +150,8 @@ fn tune(
         _ => me.heard,
     };
     let loud = Volume::Linear(gain(set.music));
-    if heard != me.heard {
+    // Rien à jouer, et pourtant ça joue : c'était une cassette, qui tournerait en rond toute seule.
+    if heard != me.heard || heard.is_none() && !speakers.is_empty() {
         let how = PlaybackSettings::LOOP.with_volume(loud).with_spatial(true).with_spatial_scale(SpatialScale::new(REACH));
         let place = Transform::from_translation(at);
         let ready = match (heard, &me.radio) {
@@ -182,7 +183,7 @@ fn tune(
             }
         }
     }
-    let over = if me.heard.is_some() { 1.0 - smooth(18.0, 44.0, far) } else { 0.0 };
+    let over = if on > 0 { 1.0 - smooth(18.0, 44.0, far) } else { 0.0 };
     me.over += (over - me.over) * (1.0 - (-2.5 * time.delta_secs()).exp());
 }
 

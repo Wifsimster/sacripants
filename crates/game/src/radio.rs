@@ -64,9 +64,11 @@ impl Game {
         let Some(p) = self.prop(body).filter(|p| p.item == Item::Boombox && k <= LAST) else { return };
         let (at, holder) = (p.at, p.holder);
         let mine = holder == Some(id) || holder.is_none() && self.close(id, at, ARM);
-        if !mine || k == self.fix.radio {
+        // Chaque programme fait décrocher le téléphone à toute la bande : pas plus vite qu'un doigt ne tourne le bouton.
+        if !mine || k == self.fix.radio || self.now < self.tuned + 0.4 {
             return;
         }
+        self.tuned = self.now;
         if let Some(p) = self.prop_mut(body) {
             p.last = Some((id, p.last.map_or(0.0, |l| l.1)));
         }

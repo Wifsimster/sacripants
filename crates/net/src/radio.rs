@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bytes::{Buf, Bytes};
 use reqwest::Response;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -25,6 +25,8 @@ const AHEAD: f32 = 1.5;
 const FULL: f32 = 6.0;
 /// Une station muette aussi longtemps ne reviendra pas.
 const PATIENCE: Duration = Duration::from_secs(12);
+/// Paquets illisibles à la suite, deux secondes et demie environ, avant de lâcher une station : elle émet autre chose.
+const GARBLED: u32 = 100;
 
 /// Ce que le fil et le jeu se partagent.
 #[derive(Default)]
@@ -118,18 +120,21 @@ impl Iterator for Tap {
 impl Tap {
     fn fill(&mut self) {
         const GLASS: usize = 1024;
+        /// La réserve est prise à l'instant même : un souffle trop court pour s'entendre, et l'on y retourne.
+        const BLINK: usize = 32;
         self.glass.clear();
         self.at = 0;
         // Jamais d'attente ici : c'est le fil du son qui parle.
         if let Ok(mut s) = self.tank.sound.try_lock() {
             let enough = self.tank.rate.load(Ordering::Relaxed) as f32 * AHEAD;
             self.dry = s.len() < if self.dry { enough as usize } else { GLASS };
-            if !self.dry {
+            if self.dry {
+                self.glass.resize(GLASS, 0.0);
+            } else {
                 self.glass.extend(s.drain(..GLASS));
             }
-        }
-        if self.glass.is_empty() {
-            self.glass.resize(GLASS, 0.0);
+        } else {
+            self.glass.resize(BLINK, 0.0);
         }
     }
 }
@@ -181,16 +186,24 @@ fn decode(stream: MediaSourceStream, tank: &Tank) -> Result<()> {
     let (id, params) = (track.id, track.codec_params.as_ref().and_then(|p| p.audio()).context("piste inconnue")?);
     let mut decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
     let mut both: Vec<f32> = vec![];
+    let mut garbled = 0;
     while let Some(packet) = format.next_packet()? {
         if packet.track_id != id {
             continue;
         }
         let heard = match decoder.decode(&packet) {
             Ok(h) => h,
-            // Un paquet abîmé en route : un petit trou dans la musique, rien de plus.
-            Err(Error::DecodeError(_)) => continue,
+            // Un paquet abîmé en route : un petit trou dans la musique, rien de plus. Trop à la suite, et c'est la fin.
+            Err(e @ (Error::DecodeError(_) | Error::IoError(_))) => {
+                garbled += 1;
+                if garbled > GARBLED {
+                    bail!("rien de lisible : {e}");
+                }
+                continue;
+            }
             Err(e) => return Err(e.into()),
         };
+        garbled = 0;
         let (rate, voices) = (heard.spec().rate(), heard.spec().channels().count().max(1));
         ensure!((8_000..=192_000).contains(&rate), "cadence de {rate}");
         both.clear();
@@ -224,6 +237,11 @@ mod tests {
 
     /// Une station de poche : le même morceau, encore et encore.
     fn station(times: usize) -> String {
+        sends(NOTE.repeat(times), vec![])
+    }
+
+    /// Envoie ceci, puis cela sans fin tant que l'on écoute.
+    fn sends(first: Vec<u8>, then: Vec<u8>) -> String {
         let door = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/la.mp3", door.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -231,10 +249,9 @@ mod tests {
             let mut asked = [0; 2048];
             let _ = guest.read(&mut asked);
             let _ = guest.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n");
-            for _ in 0..times {
-                if guest.write_all(NOTE).is_err() {
-                    return;
-                }
+            let mut heard = guest.write_all(&first).is_ok();
+            while heard && !then.is_empty() {
+                heard = guest.write_all(&then).is_ok();
             }
         });
         url
@@ -273,6 +290,22 @@ mod tests {
         assert!(heard[190_000..].iter().all(|v| *v == 0.0));
         drop(radio);
         assert!(tap.by_ref().take(5000).count() < 5000, "le robinet se ferme avec le poste");
+    }
+
+    /// La station passe en mono au milieu d'une chanson, ce que le décodeur ne sait pas suivre : on raccroche, au lieu
+    /// d'attendre en silence pour toujours.
+    #[test]
+    fn a_station_that_changes_its_ways_is_dropped() {
+        let mut mono = NOTE.repeat(4);
+        for k in 0..mono.len() - 4 {
+            if mono[k] == 0xff && mono[k + 1] == 0xfb && mono[k + 3] == 0x64 {
+                mono[k + 3] |= 0xc0;
+            }
+        }
+        let radio = Radio::open(sends(NOTE.to_vec(), mono), false);
+        assert!(wait(|| radio.lost()), "elle parle encore, mais plus personne ne la comprend");
+        let heard = radio.tank.sound.lock().unwrap().len();
+        assert!((40_000..200_000).contains(&heard), "{heard}");
     }
 
     #[test]

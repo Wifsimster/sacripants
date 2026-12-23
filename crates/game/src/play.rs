@@ -192,6 +192,8 @@ pub struct Game {
     pub(crate) last_flash: Option<FlashKind>,
     /// Les défis qui n'ont pas encore eu leur tour.
     pub(crate) bag: Vec<FlashKind>,
+    /// Quand quelqu'un a tourné le bouton de l'autoradio.
+    pub(crate) tuned: f32,
     /// Les coffres enfouis, et les trous encore frais.
     pub(crate) chests: Vec<Chest>,
     pub(crate) holes: Vec<(Vec3, f32)>,
@@ -308,6 +310,7 @@ impl Game {
             bag: vec![],
             chests: vec![],
             holes: vec![],
+            tuned: -9.0,
             race_best: None,
             best_fish: None,
             shoal_spots,
