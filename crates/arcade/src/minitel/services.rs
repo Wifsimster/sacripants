@@ -4,6 +4,20 @@ use super::games::{Hanged, Quest, Sums};
 use super::{Ask, Canvas, Go, Page, Service};
 use crate::{Dice, Out, Sound, Town, folded, seed_of};
 
+/// De quoi écrire aux autres sans clavier.
+const PHRASES: [&str; 10] = [
+    "Coucou !",
+    "Où êtes-vous ?",
+    "Rendez-vous sur la place !",
+    "Qui vient à la pêche ?",
+    "Tous à la montagne !",
+    "J'ai trouvé quelque chose…",
+    "Au secours, on me court après !",
+    "C'est pas moi.",
+    "Bien joué !",
+    "Je vous tiens.",
+];
+
 /// Les codes que l'on peut composer, et ce qu'en dit le sommaire.
 pub const CODES: [(&str, &str); 10] = [
     ("3615 ILE", "le sommaire de l'île"),
@@ -517,6 +531,9 @@ impl Service for Friends {
         p.text(1, 21, 6, "Votre message :");
         p.text_field(1, 22, 38);
         p.foot("Envoi : poster      Sommaire : 3615 ILE");
+    }
+    fn phrases(&self) -> Vec<&'static str> {
+        PHRASES.to_vec()
     }
     fn ask(&mut self, ask: Ask, _town: &Town, out: &mut Out) -> Go {
         match ask {

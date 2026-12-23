@@ -13,6 +13,8 @@ use world::Walker;
 use world::noise::Dice;
 use world::secrets::{Kind, SECRETS};
 
+use crate::caps::{Say, cap};
+use crate::controls::{Cap, Controls, Deed, WAYS, Way, notch};
 use crate::eye::Eye;
 use crate::look::library::Library;
 use crate::look::specks::Specks;
@@ -22,7 +24,7 @@ use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, TORSOS, Wears, anyone
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
-use crate::ui::{Face, Fonts, GOLD, Motion, Order, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, plural, row};
+use crate::ui::{Face, Fonts, GOLD, Motion, Nudge, Order, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, plank, plural, row};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {
@@ -33,6 +35,8 @@ pub enum Page {
     Me,
     Book,
     Settings,
+    /// Les touches du clavier et de la manette, depuis les réglages.
+    Keys,
     Play,
     Pause,
     /// Le choix de la musique, devant l'autoradio.
@@ -64,6 +68,10 @@ impl Menu {
     pub fn tune(&mut self, radio: BodyId) {
         (self.page, self.back, self.radio) = (Page::Radio, Page::Play, radio);
     }
+    /// La page d'où vient celle-ci.
+    fn before(&self) -> Page {
+        if self.page == Page::Keys { Page::Settings } else { self.back }
+    }
 }
 
 /// Ce que fait un bouton.
@@ -73,8 +81,10 @@ enum Act {
     Back,
     Quit,
     Title,
-    /// L'hôte arrête d'enchaîner les journées.
+    /// L'hôte arrête d'enchaîner les journées, en lance une, ou en change la durée.
     Lobby,
+    Start,
+    Longer,
     /// Un programme de l'autoradio.
     Tune(u8),
     Dial,
@@ -87,7 +97,12 @@ enum Act {
     Random,
     Fullscreen,
     Invert,
-    Mouse(i8),
+    Sense(i8),
+    Stick(i8),
+    Rumble,
+    /// Choisir la touche de ce geste, au clavier ou à la manette.
+    Bind(usize, bool),
+    Defaults,
     Image(i8),
     Music(i8),
     Sounds(i8),
@@ -103,6 +118,10 @@ struct Live(fn(&Menu, &Settings, f32) -> String);
 /// Le code de la partie en cours, sur la page de pause.
 #[derive(Component)]
 struct Invite;
+
+/// Ce que répond la page des touches quand on en change une.
+#[derive(Component)]
+struct Told;
 
 /// Une case de code sur le Minitel.
 #[derive(Component)]
@@ -141,7 +160,8 @@ pub fn playing(menu: Res<Menu>) -> bool {
 
 /// Vrai aussi pendant la pause : la partie, elle, continue.
 pub fn inside(menu: Res<Menu>) -> bool {
-    matches!(menu.page, Page::Play | Page::Pause | Page::Radio) || menu.page == Page::Settings && menu.back == Page::Pause
+    let set = matches!(menu.page, Page::Settings | Page::Keys);
+    matches!(menu.page, Page::Play | Page::Pause | Page::Radio) || set && menu.back == Page::Pause
 }
 
 // ------------------------------------------------------------ gestes
@@ -152,9 +172,13 @@ fn press(
     mut menu: ResMut<Menu>,
     mut set: ResMut<Settings>,
     (mut party, mut hero): (ResMut<Party>, ResMut<Hero>),
-    (time, land): (Res<Time>, Res<Land>),
+    (time, land, mut controls): (Res<Time>, Res<Land>, ResMut<Controls>),
     mut exit: MessageWriter<AppExit>,
 ) {
+    // Ce clic-là vient de servir à choisir une touche.
+    if controls.listening() {
+        return;
+    }
     let Ok(act) = acts.get(e.entity) else { return };
     let step = |v: u8, d: i8, n: u8| (v as i16 + d as i16).rem_euclid(n as i16) as u8;
     if *act != Act::Name {
@@ -169,7 +193,9 @@ fn press(
                 hero.reset();
                 hero.settled = true;
             }
-            menu.back = menu.page;
+            if p != Page::Keys {
+                menu.back = menu.page;
+            }
             menu.page = p;
             menu.note.clear();
         }
@@ -177,7 +203,7 @@ fn press(
             if menu.page == Page::Join {
                 *party = Party::default();
             }
-            menu.page = menu.back;
+            menu.page = menu.before();
         }
         Act::Title => {
             *party = Party::default();
@@ -187,6 +213,11 @@ fn press(
             party.act(game::Act::Lobby);
             menu.page = Page::Play;
         }
+        Act::Start => {
+            party.act(game::Act::Start(set.minutes));
+            menu.page = Page::Play;
+        }
+        Act::Longer => set.longer(),
         Act::Tune(k) => {
             party.act(game::Act::Tune(menu.radio, k));
             menu.page = Page::Play;
@@ -205,7 +236,11 @@ fn press(
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
         Act::Image(d) => set.image = set.image.saturating_add_signed(d).min(2),
-        Act::Mouse(d) => set.mouse = set.mouse.saturating_add_signed(d).clamp(1, 10),
+        Act::Sense(d) => set.sense = notch(set.sense, d),
+        Act::Stick(d) => set.stick = notch(set.stick, d),
+        Act::Rumble => set.rumble = !set.rumble,
+        Act::Bind(k, pad) => controls.listen(k, pad),
+        Act::Defaults => controls.reset(&mut set),
         Act::Music(d) => set.music = set.music.saturating_add_signed(d).min(10),
         Act::Sounds(d) => set.sounds = set.sounds.saturating_add_signed(d).min(10),
         Act::Updates => set.updates = !set.updates,
@@ -325,11 +360,13 @@ fn typing(mut keys: MessageReader<KeyboardInput>, mut menu: ResMut<Menu>, mut se
     }
 }
 
-pub fn escape(keys: Res<ButtonInput<KeyCode>>, focus: Res<Focus>, mut menu: ResMut<Menu>, mut party: ResMut<Party>, set: Res<Settings>) {
+pub fn escape(mut controls: ResMut<Controls>, focus: Res<Focus>, mut menu: ResMut<Menu>, mut party: ResMut<Party>, set: Res<Settings>) {
+    let asked = controls.hit(Deed::Pause) || controls.hit(Deed::Close) && menu.page != Page::Play;
     // Une page ouverte en jeu se referme d'abord elle-même.
-    if menu.photo || focus.busy || !keys.just_pressed(KeyCode::Escape) {
+    if menu.photo || focus.busy || !asked {
         return;
     }
+    controls.eat();
     if menu.naming {
         menu.naming = false;
         set.save();
@@ -342,7 +379,7 @@ pub fn escape(keys: Res<ButtonInput<KeyCode>>, focus: Res<Focus>, mut menu: ResM
         Page::Title => Page::Title,
         Page::Play => Page::Pause,
         Page::Pause => Page::Play,
-        _ => menu.back,
+        _ => menu.before(),
     };
 }
 
@@ -353,7 +390,8 @@ fn turn_page(
     mut commands: Commands,
     menu: Res<Menu>,
     (land, library, paints, fonts, set): (Res<Land>, Res<Library>, Res<Paints>, Res<Fonts>, Res<Settings>),
-    (mut eye, mut hero, mut pick, mut hour, party): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>, Res<Party>),
+    (mut eye, mut hero, mut pick, mut hour): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>),
+    (party, mut controls): (Res<Party>, ResMut<Controls>),
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
@@ -363,8 +401,13 @@ fn turn_page(
         return;
     }
     let was = last.replace(menu.page);
-    let outside =
-        |p: Page| matches!(p, Page::Title | Page::Join | Page::Me | Page::Book) || (p == Page::Settings && menu.back != Page::Pause);
+    controls.hush();
+    controls.forget();
+    let outside = |p: Page| match p {
+        Page::Title | Page::Join | Page::Me | Page::Book => true,
+        Page::Settings | Page::Keys => menu.back != Page::Pause,
+        Page::Play | Page::Pause | Page::Radio => false,
+    };
     for e in &roots {
         commands.entity(e).despawn();
     }
@@ -402,8 +445,7 @@ fn turn_page(
         eye.target = hero.walker.at + Vec3::Y * 1.35;
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
-    let busy = party.host && matches!(party.stage(), Some(Stage::Day { .. } | Stage::Ceremony(_)));
-    draw(&mut commands, &fonts, menu.page, busy);
+    draw(&mut commands, &fonts, menu.page, party.stage().filter(|_| party.host));
 }
 
 /// La nouvelle version arrive pendant qu'on joue ; elle s'annonce dans un coin du titre, sans rien déranger d'autre.
@@ -491,10 +533,11 @@ fn live(
     time: Res<Time<Real>>,
     menu: Res<Menu>,
     set: Res<Settings>,
-    party: Res<Party>,
+    (party, controls): (Res<Party>, Res<Controls>),
     mut texts: Query<(&Live, &mut Text)>,
     mut cells: Query<(&Cell, &mut Text), Without<Live>>,
     mut invites: Query<&mut Text, (With<Invite>, Without<Live>, Without<Cell>)>,
+    mut told: Query<&mut Text, (With<Told>, Without<Live>, Without<Cell>, Without<Invite>)>,
 ) {
     let t = time.elapsed_secs();
     let put = |text: &mut Mut<Text>, now: String| {
@@ -507,6 +550,10 @@ fn live(
     }
     for mut text in &mut invites {
         put(&mut text, if party.code.is_empty() { "…".into() } else { party.code.clone() });
+    }
+    for mut text in &mut told {
+        let now = if controls.note.is_empty() { "Choisissez une case, puis enfoncez sa nouvelle touche." } else { &controls.note };
+        put(&mut text, now.into());
     }
     for (c, mut text) in &mut cells {
         let caret = c.0 == menu.code.len() && t.fract() < 0.55;
@@ -544,7 +591,10 @@ impl Maker<'_> {
         self.n += 1;
         let motion = Motion::new(k + 1, vec2(-900.0, 0.0), tilt).slide(16.0);
         p.spawn(button(node, face, 26.0, k, motion, act)).with_children(|p| {
-            p.spawn(self.f.big(label, size, ink));
+            let mut text = p.spawn(self.f.big(label, size, ink));
+            if act == Act::Longer {
+                text.insert(Live(|_, s, _| s.day()));
+            }
         });
     }
     /// Une grande ligne de menu.
@@ -606,13 +656,45 @@ impl Maker<'_> {
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(18.0) }).with_children(|p| {
             p.spawn(self.f.big(title, 28.0, PLUM));
             p.spawn(row(14.0)).with_children(|p| {
-                let node = || Node { width: px(58), height: px(54), ..default() };
-                self.plate(p, node(), Face(PAPER, GOLD), 0.0, act(-1), "<", 30.0, PLUM);
+                self.notch(p, -1, act(-1));
                 p.spawn(Node { width: px(120), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
                     p.spawn((self.f.big("", 30.0, PLUM), Live(value)));
                 });
-                self.plate(p, node(), Face(PAPER, GOLD), 0.0, act(1), ">", 30.0, PLUM);
+                self.notch(p, 1, act(1));
             });
+        });
+    }
+    /// Un bout de défilement, à gauche ou à droite de la valeur.
+    fn notch(&mut self, p: &mut ChildSpawnerCommands, by: i8, act: Act) {
+        let k = self.n;
+        self.n += 1;
+        let node = Node { width: px(58), height: px(54), ..default() };
+        let motion = Motion::new(k + 1, vec2(-900.0, 0.0), 0.0);
+        p.spawn((button(node, Face(PAPER, GOLD), 26.0, k, motion, act), Nudge(by))).with_children(|p| {
+            p.spawn(self.f.big(if by < 0 { "<" } else { ">" }, 30.0, PLUM));
+        });
+    }
+    /// Un geste, sa touche et son bouton.
+    fn deed(&mut self, p: &mut ChildSpawnerCommands, k: usize, way: &Way) {
+        p.spawn(row(12.0)).with_children(|p| {
+            p.spawn(Node { width: px(330), ..default() }).with_children(|p| {
+                p.spawn(self.f.label(way.name, 24.0, PLUM));
+            });
+            for (wide, pad, what) in [(190.0, false, Cap::Key(way.deed)), (110.0, true, Cap::Pad(way.deed))] {
+                let node = Node { width: px(wide), height: px(48), justify_content: JustifyContent::Center, ..row(0.0) };
+                // Un stick ne se remplace pas par un bouton.
+                if pad && !way.presses() {
+                    p.spawn(node).with_children(|p| cap(p, what));
+                    continue;
+                }
+                let n = self.n;
+                self.n += 1;
+                let node = Node { border: px(3).all(), ..node };
+                let motion = Motion::new(k / 3 + 1, vec2(-900.0, 0.0), 0.0);
+                p.spawn(button(node, Face(0xffffff, 0xffe39a), 14.0, n, motion, Act::Bind(k, pad)))
+                    .insert(BoxShadow::default())
+                    .with_children(|p| cap(p, what));
+            }
         });
     }
 }
@@ -630,12 +712,12 @@ fn sheet(width: f32) -> impl Bundle {
     )
 }
 
-fn hints(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(&str, &str)]) {
+fn hints(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(Cap, &str)]) {
     p.spawn((Node { position_type: PositionType::Absolute, right: px(46), bottom: px(34), ..row(26.0) }, Pickable::IGNORE)).with_children(
         |p| {
             for (k, what) in list {
                 p.spawn(row(10.0)).with_children(|p| {
-                    key(p, f, k);
+                    cap(p, *k);
                     p.spawn((f.text(what, 25.0, 0xffffff), TextShadow { offset: vec2(0.0, 3.0), color: hex(PLUM) }));
                 });
             }
@@ -645,25 +727,28 @@ fn hints(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(&str, &str)]) {
 
 /// Toutes les touches, d'un coup d'œil.
 fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
+    let same = |cap: Cap, what: &'static str| (cap, Say(what, what));
     let list = [
-        ("ZQSD", "courir, deux fois Z pour filer"),
-        ("Espace", "sauter, se débattre"),
-        ("Maj", "marcher sur la pointe des pieds"),
-        ("E", "prendre, parler, se servir"),
-        ("F", "l'autre idée : manger, coiffer…"),
-        ("Clic", "cogner, lancer, creuser, allumer"),
-        ("Clic droit", "lancer, ou boule de neige"),
-        ("R", "canne à pêche"),
-        ("1 à 6", "gestes"),
-        ("Tab", "carnet"),
-        ("C", "carte"),
+        (Cap::Walk, Say("courir", "courir, ou marcher à pas de loup")),
+        same(Cap::Of(Deed::Dash), "filer, les bras en arrière"),
+        same(Cap::Of(Deed::Jump), "sauter, se débattre"),
+        (Cap::Of(Deed::Tiptoe), Say("marcher sur la pointe des pieds", "à peine poussé : sur la pointe des pieds")),
+        same(Cap::Of(Deed::Use), "prendre, parler, se servir"),
+        same(Cap::Of(Deed::More), "l'autre idée : manger, coiffer…"),
+        same(Cap::Of(Deed::Hit), "cogner, lancer, creuser, allumer"),
+        same(Cap::Of(Deed::Aim), "lancer, ou boule de neige"),
+        same(Cap::Of(Deed::Rod), "canne à pêche"),
+        same(Cap::Moods, "gestes"),
+        same(Cap::Of(Deed::Book), "carnet"),
+        same(Cap::Of(Deed::Map), "carte"),
+        (Cap::Of(Deed::Zoom), Say("rapprocher ou éloigner la vue", "rapprocher ou éloigner la vue")),
     ];
     let node = Node { position_type: PositionType::Absolute, right: px(70), top: px(210), padding: UiRect::all(px(30)), ..column(11.0) };
     p.spawn((plank(node, PAPER, 30.0), Motion::new(1, vec2(1100.0, 0.0), 0.8), UiTransform::IDENTITY)).with_children(|p| {
         for (k, what) in list {
             p.spawn(row(16.0)).with_children(|p| {
-                p.spawn(Node { width: px(148), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|p| key(p, f, k));
-                p.spawn(f.text(what, 26.0, PLUM));
+                p.spawn(Node { width: px(148), justify_content: JustifyContent::FlexEnd, ..default() }).with_children(|p| cap(p, k));
+                p.spawn((f.text("", 26.0, PLUM), what));
             });
         }
     });
@@ -698,8 +783,8 @@ fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
     });
 }
 
-/// `busy` : on mène une journée, que l'on peut arrêter.
-fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
+/// `led` : où en est la partie que l'on mène, si c'est la nôtre.
+fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
         flex_direction: FlexDirection::Column,
@@ -732,7 +817,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
                         m.line(p, "Réglages", Act::Go(Page::Settings));
                         m.line(p, "Quitter", Act::Quit);
                     });
-                    hints(p, f, &[("Flèches", "choisir"), ("Entrée", "valider")]);
+                    hints(p, f, &[(Cap::Arrows, "choisir"), (Cap::Of(Deed::Ok), "valider")]);
                     let corner = Node {
                         position_type: PositionType::Absolute,
                         right: px(28),
@@ -780,14 +865,19 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
                     m.stepper(p, "Image", |_, s, _| ["légère", "belle", "grandiose"][s.image.min(2) as usize].into(), Act::Image);
                     m.stepper(p, "Musique", |_, s, _| s.music.to_string(), Act::Music);
                     m.stepper(p, "Bruitages", |_, s, _| s.sounds.to_string(), Act::Sounds);
-                    m.stepper(p, "Vitesse de la souris", |_, s, _| s.mouse.to_string(), Act::Mouse);
-                    toggle(p, &mut m, "Regard inversé", |_, s, _| yes(s.invert), Act::Invert);
+                    m.stepper(p, "Sensibilité de la souris", |_, s, _| format!("{} %", s.sense), Act::Sense);
                     toggle(p, &mut m, "Mise à jour automatique", |_, s, _| yes(s.updates), Act::Updates);
                     p.spawn(Node { height: px(8), ..default() });
-                    m.small(p, "Retour", Act::Back);
+                    p.spawn(row(18.0)).with_children(|p| {
+                        m.small(p, "Les touches", Act::Go(Page::Keys));
+                        m.small(p, "Retour", Act::Back);
+                    });
                 });
-                hints(p, f, &[("F11", "plein écran"), ("F12", "photo"), ("Échap", "retour")]);
+                hints(p, f, &[(Cap::Plain("F11"), "plein écran"), (Cap::Plain("F12"), "photo"), (Cap::Of(Deed::Close), "retour")]);
             });
+        }
+        Page::Keys => {
+            commands.spawn(screen(left)).with_children(|p| commands_page(p, &mut m));
         }
         Page::Radio => {
             commands.spawn(screen(left)).with_children(|p| {
@@ -800,7 +890,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
                         m.small(p, "Retour", Act::Back);
                     });
                 });
-                hints(p, f, &[("Flèches", "choisir"), ("Entrée", "écouter"), ("Échap", "retour")]);
+                hints(p, f, &[(Cap::Arrows, "choisir"), (Cap::Of(Deed::Ok), "écouter"), (Cap::Of(Deed::Close), "retour")]);
             });
         }
         Page::Pause => {
@@ -812,8 +902,12 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
                     UiTransform::IDENTITY,
                 ));
                 m.line(p, "Reprendre", Act::Go(Page::Play));
+                if led == Some(&Stage::Lobby) {
+                    m.line(p, "C'est parti !", Act::Start);
+                    m.line(p, "", Act::Longer);
+                }
                 m.line(p, "Réglages", Act::Go(Page::Settings));
-                if busy {
+                if matches!(led, Some(Stage::Day { .. } | Stage::Ceremony(_))) {
                     m.line(p, "Arrêter la journée", Act::Lobby);
                 }
                 m.line(p, "Rentrer au titre", Act::Title);
@@ -840,6 +934,49 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
         }
         Page::Play => {}
     }
+}
+
+/// Ce que l'on règle sous ses doigts : la sensibilité à gauche, chaque touche à droite.
+fn commands_page(p: &mut ChildSpawnerCommands, m: &mut Maker) {
+    let f = m.f;
+    let node =
+        Node { padding: UiRect::axes(px(38), px(26)), align_items: AlignItems::Stretch, align_self: AlignSelf::FlexStart, ..row(52.0) };
+    p.spawn((plank(node, PAPER, 34.0), Motion::new(0, vec2(-1500.0, 0.0), -0.4), UiTransform::IDENTITY)).with_children(|p| {
+        p.spawn(Node { width: px(610), ..column(17.0) }).with_children(|p| {
+            p.spawn(f.label("Clavier, souris et manette", 44.0, RED));
+            m.stepper(p, "Sensibilité de la souris", |_, s, _| format!("{} %", s.sense), Act::Sense);
+            m.stepper(p, "Sensibilité du stick", |_, s, _| format!("{} %", s.stick), Act::Stick);
+            toggle(p, m, "Regard inversé", |_, s, _| yes(s.invert), Act::Invert);
+            toggle(p, m, "La manette vibre", |_, s, _| yes(s.rumble), Act::Rumble);
+            let round = BorderRadius::all(px(18));
+            let node = Node { padding: UiRect::axes(px(20), px(14)), min_height: px(132), border_radius: round, ..row(0.0) };
+            p.spawn((node, BackgroundColor(hex(SHADE)))).with_children(|p| {
+                p.spawn((f.text("", 24.0, PLUM), Told));
+            });
+            p.spawn(f.text(
+                "Les flèches font toujours marcher, la croix fait des gestes, et une touche déjà prise s'échange.",
+                21.0,
+                0x7a5c80,
+            ));
+            p.spawn(Node { flex_grow: 1.0, ..default() });
+            p.spawn(row(18.0)).with_children(|p| {
+                m.small(p, "Retour", Act::Back);
+                m.small(p, "Tout remettre", Act::Defaults);
+            });
+        });
+        p.spawn(column(7.0)).with_children(|p| {
+            p.spawn(row(12.0)).with_children(|p| {
+                for (wide, name) in [(330.0, ""), (190.0, "Clavier"), (110.0, "Manette")] {
+                    p.spawn(Node { width: px(wide), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
+                        p.spawn(f.big(name, 24.0, RED));
+                    });
+                }
+            });
+            for (k, way) in WAYS.iter().enumerate() {
+                m.deed(p, k, way);
+            }
+        });
+    });
 }
 
 fn yes(on: bool) -> String {
@@ -985,6 +1122,26 @@ fn ticks(set: Res<Settings>, mut all: Query<(&Tick, &mut BackgroundColor), Added
         let found = SECRETS.iter().enumerate().filter(|(k, s)| s.kind == t.kind && set.found.contains(&(*k as u8))).count();
         if t.k < found {
             paint.0 = hex(t.color);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Deux fois le même composant sur un bouton, et le jeu se ferme en ouvrant la page.
+    #[test]
+    fn every_page_opens() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Font>().init_asset::<Image>();
+        let fonts = Fonts::from_world(app.world_mut());
+        let pages = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Keys, Page::Play, Page::Pause, Page::Radio];
+        for page in pages {
+            for led in [None, Some(&Stage::Lobby)] {
+                draw(&mut app.world_mut().commands(), &fonts, page, led);
+                app.world_mut().flush();
+            }
         }
     }
 }

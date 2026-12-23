@@ -22,6 +22,7 @@ use game::{Act, Event, PRANKS, secret, secrets};
 use self::cube::{Plastic, Watch};
 use self::frame::FnKey;
 use self::tube::{Case, Place, Tube};
+use crate::controls::{Controls, Deed};
 use crate::hud::{Hud, Regions, Slot, decide};
 use crate::look::sky::darkness;
 use crate::look::{Hour, Land};
@@ -74,6 +75,8 @@ pub struct Screens {
     pointer: Vec2,
     /// Depuis combien de temps elle n'a pas bougé.
     still: f32,
+    /// Sur la toile, la manette vient de mener la flèche : A clique. Sinon, il suit le lien choisi.
+    points: bool,
     /// Un essai joue à notre place.
     pilot: bool,
 }
@@ -152,8 +155,83 @@ const DIGITS: [KeyCode; 10] = [
     KeyCode::Digit9,
 ];
 
-/// Le seul endroit où l'on lit le clavier et la souris. Une vraie manette n'aurait qu'à remplir le même `Pad`.
-/// `writes` : les lettres servent à écrire.
+/// Ce que vaut chaque bouton de la manette devant cet écran ; `None` : le cube.
+fn thumbs(controls: &Controls, before: Option<Case>, points: &mut bool, pad: &mut Pad) {
+    use GamepadButton::*;
+    let mut on = |b: GamepadButton, bits: u16| {
+        pad.held |= if controls.pad_down(b) { bits } else { 0 };
+        pad.hit |= if controls.pad_hit(b) { bits } else { 0 };
+    };
+    match before {
+        Some(Case::Cabinet) => {
+            for (b, bits) in
+                [(South, key::A), (West, key::A), (East, key::B), (North, key::B), (Start, key::START), (LeftTrigger, key::BACK)]
+            {
+                on(b, bits);
+            }
+        }
+        Some(Case::Minitel) => {
+            for (b, bits) in [
+                (South, key::START),
+                (East, key::PREV),
+                (West, key::RUB),
+                (North, key::HOME),
+                (Start, key::START),
+                (LeftTrigger, key::PREV),
+                (RightTrigger, key::NEXT),
+                (RightThumb, key::AGAIN),
+            ] {
+                on(b, bits);
+            }
+            // Tenir la croix fait défiler les numéros.
+            pad.hit |= if controls.pad && controls.hit(Deed::Up) { key::UP } else { 0 };
+            pad.hit |= if controls.pad && controls.hit(Deed::Down) { key::DOWN } else { 0 };
+        }
+        Some(Case::Computer) => {
+            *points |= controls.gaze != Vec2::ZERO;
+            // Un lien ou une case choisis au bouton reprennent la main à la flèche.
+            *points &= ![LeftTrigger, RightTrigger, DPadUp, DPadDown, DPadLeft, DPadRight].into_iter().any(|b| controls.pad_hit(b));
+            let push = if *points { 0 } else { key::START | key::A };
+            for (b, bits) in [
+                (South, push),
+                (East, key::BACK),
+                (West, key::B),
+                (North, key::HOME),
+                (LeftTrigger, key::TAB | key::SHIFT),
+                (RightTrigger, key::TAB),
+            ] {
+                on(b, bits);
+            }
+            for b in [South, RightTrigger2] {
+                let clicks = b != South || *points;
+                pad.down |= clicks && controls.pad_down(b);
+                pad.click |= clicks && controls.pad_hit(b);
+            }
+        }
+        // Le cube : une tranche par bouton. La gâchette gauche les fait tourner à l'envers.
+        None => {
+            let back = controls.pad_down(LeftTrigger2);
+            for (b, c) in [(North, 'h'), (South, 'b'), (West, 'g'), (East, 'd'), (RightTrigger, 'a'), (LeftTrigger, 'p')] {
+                if controls.pad_hit(b) {
+                    pad.typed.push(if back { c.to_ascii_uppercase() } else { c }.into());
+                }
+            }
+            for (b, c) in [(Start, 'm'), (RightThumb, 'r')] {
+                if controls.pad_hit(b) {
+                    pad.typed.push(c.into());
+                }
+            }
+            on(RightTrigger2, key::BACK);
+        }
+    }
+    for (b, bit) in [(DPadUp, key::UP), (DPadDown, key::DOWN), (DPadLeft, key::LEFT), (DPadRight, key::RIGHT)] {
+        let (held, hit) = controls.lean(b);
+        pad.held |= if held { bit } else { 0 };
+        pad.hit |= if hit { bit } else { 0 };
+    }
+}
+
+/// Le seul endroit où l'on lit le clavier et la souris. `writes` : les lettres servent à écrire.
 fn read_pad(hands: &mut Hands, writes: bool, pointer: &mut Vec2, scale: f32) -> Pad {
     let mut pad = Pad::default();
     let letters = LETTERS.iter().filter(|_| !writes);
@@ -269,6 +347,7 @@ fn gossip(party: &Party, set: &Settings, land: &Land, mail: &[(String, String)])
         sky: state.fixtures.dragon.then(|| "Un dragon tourne au-dessus de l'île. Risque d'averses de flammes.".into()),
         guests: set.guests.clone(),
         visits: set.visits,
+        thumbs: false,
     }
 }
 
@@ -279,13 +358,13 @@ fn run(
     (time, clock): (Res<Time<Real>>, Res<Time>),
     (party, hero, land, hour): (Res<Party>, Res<Hero>, Res<Land>, Res<Hour>),
     (mut hud, mut screens, mut set, mut jingle): (ResMut<Hud>, ResMut<Screens>, ResMut<Settings>, ResMut<Jingle>),
-    mut hands: Hands,
-    (window, buttons): (Query<&Window, With<PrimaryWindow>>, Query<(&FnKey, &ComputedNode, &UiGlobalTransform)>),
+    (mut hands, controls): (Hands, Res<Controls>),
+    (mut window, buttons): (Query<&mut Window, With<PrimaryWindow>>, Query<(&FnKey, &ComputedNode, &UiGlobalTransform)>),
     (mut images, mut tubes, mut plastics): (ResMut<Assets<Image>>, ResMut<Assets<Tube>>, ResMut<Assets<Plastic>>),
     (mut regions, mut beeps): (ResMut<Regions>, MessageWriter<Beep>),
 ) {
     let screens = &mut *screens;
-    let Ok(window) = window.single() else { return };
+    let Ok(mut window) = window.single_mut() else { return };
     let want = if let Some(Sheet::Screen(k)) = hud.sheet { Some(k) } else { None };
     if screens.open.as_ref().map(|o| o.k) != want {
         screens.open = None;
@@ -341,17 +420,31 @@ fn run(
         open.told = party.turn;
         open.town = gossip(&party, &set, &land, &screens.mail);
     }
-    open.town.hour = oclock(party.phase());
+    (open.town.hour, open.town.thumbs) = (oclock(party.phase()), controls.pad);
 
     let writes = match &open.kind {
         Kind::Glass { screen, .. } => screen.writes(),
         Kind::Cube(_) => true,
     };
     let mut pad = read_pad(&mut hands, writes, &mut screens.pointer, window.scale_factor());
+    let before = match &open.kind {
+        Kind::Glass { screen, .. } => Some(case(open.k, screen.size())),
+        Kind::Cube(_) => None,
+    };
+    thumbs(&controls, before, &mut screens.points, &mut pad);
+    if before == Some(Case::Computer) && controls.gaze != Vec2::ZERO {
+        // Le stick droit pousse la vraie flèche : ce que l'on voit est ce que l'on vise.
+        let size = window.physical_size().as_vec2();
+        let speed = size.y * 0.9 * set.stick as f32 / 100.0;
+        screens.pointer = (screens.pointer + controls.gaze * vec2(1.0, -1.0) * speed * dt).clamp(Vec2::ZERO, size - 1.0);
+        window.set_physical_cursor_position(Some(screens.pointer.as_dvec2()));
+        pad.moved = true;
+    }
     screens.still = if pad.moved { 0.0 } else { screens.still + dt };
-    open.eager &= hands.keys.pressed(KeyCode::KeyE);
+    open.eager &= controls.down(Deed::Use);
     if open.eager {
         pad.typed.clear();
+        (pad.held, pad.hit) = (0, 0);
     }
     // Une touche de fonction, enfoncée du bout du curseur.
     let under = buttons.iter().find(|(_, node, place)| node.contains_point(**place, screens.pointer)).map(|(k, ..)| k.0);
@@ -450,7 +543,7 @@ fn case(k: u8, size: (i32, i32)) -> Case {
 
 fn dress(
     mut commands: Commands,
-    (screens, fonts, ui): (Res<Screens>, Res<Fonts>, Res<UiScale>),
+    (screens, fonts, ui, controls): (Res<Screens>, Res<Fonts>, Res<UiScale>, Res<Controls>),
     window: Query<&Window, With<PrimaryWindow>>,
     mut regions: ResMut<Regions>,
     mut watches: Query<&mut Text, With<Watch>>,
@@ -467,12 +560,12 @@ fn dress(
     let toy = screens.open.as_ref().filter(|o| matches!(o.kind, Kind::Cube(_))).and_then(|o| Some((screens.toy.as_deref()?, &o.town)));
     let above = GlobalZIndex(FRONT.0 + 1);
 
-    let want = place.map(|p| format!("{:?}{size}{unit}", p.case)).or(toy.map(|_| "cube".into()));
+    let want = place.map(|p| format!("{:?}{size}{unit}", p.case)).or(toy.map(|_| format!("cube{}", controls.pad)));
     regions.keep(&mut commands, Slot::Frame, want, |c, _| {
         c.spawn((full(), above, Pickable::IGNORE))
             .with_children(|p| match place {
                 Some(place) => frame::dress(p, f, &place, unit),
-                None => cube::help(p, f),
+                None => cube::help(p, f, controls.pad),
             })
             .id()
     });

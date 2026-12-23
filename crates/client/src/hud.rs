@@ -11,6 +11,8 @@ use game::{
 };
 use net::Status;
 
+use crate::caps::cap;
+use crate::controls::{Cap, Controls, Deed};
 use crate::gala::Gala;
 use crate::look::Land;
 use crate::menu::{Menu, Page, escape};
@@ -83,6 +85,15 @@ struct Question {
     ask: Ask,
     since: f32,
     chosen: Option<u8>,
+    /// La réponse visée à la manette.
+    aim: usize,
+}
+
+/// Passe d'une réponse à l'autre : elles sont rangées deux par deux.
+fn step_over(aim: usize, n: usize, way: IVec2) -> usize {
+    let to = ivec2(aim as i32 % 2, aim as i32 / 2) + way;
+    let k = to.y * 2 + to.x;
+    if (0..2).contains(&to.x) && (0..n as i32).contains(&k) { k as usize } else { aim }
 }
 
 struct Told {
@@ -96,8 +107,6 @@ struct Told {
 #[derive(Resource)]
 pub struct Hud {
     places: Places,
-    /// Durée choisie pour la journée ; 0 pour jouer sans fin.
-    minutes: u8,
     pub sheet: Option<Sheet>,
     ask: Option<Question>,
     told: Option<Told>,
@@ -124,7 +133,6 @@ impl FromWorld for Hud {
     fn from_world(world: &mut World) -> Self {
         Self {
             places: Places::new(&world.resource::<Land>().0),
-            minutes: LENGTHS[1],
             sheet: None,
             ask: None,
             told: None,
@@ -139,9 +147,6 @@ impl FromWorld for Hud {
         }
     }
 }
-
-/// Durées proposées pour une journée ; 0 pour jouer sans fin.
-const LENGTHS: [u8; 4] = [15, 25, 40, 0];
 
 impl Hud {
     /// Quelqu'un nous court après.
@@ -162,7 +167,7 @@ impl Hud {
     pub fn say(&mut self, text: &str, now: f32) {
         self.notice = Some((text.into(), now + 2.6 + text.chars().count() as f32 * 0.045));
     }
-    /// Tout oublier, sauf la durée choisie.
+    /// Tout oublier.
     fn clear(&mut self) {
         (self.sheet, self.ask, self.told, self.read, self.notice, self.over) = (None, None, None, None, None, None);
         (self.offers, self.zone, self.spade) = ([const { None }; 3], ("", -9.0), None);
@@ -189,6 +194,7 @@ impl Plugin for HudPlugin {
         app.init_resource::<Hud>()
             .init_resource::<Regions>()
             .add_systems(Startup, pile)
+            .add_systems(PreUpdate, answer.after(crate::controls::read))
             .add_systems(Update, (hear, decide, corners, middle, words, bars, expire).chain().after(escape));
     }
 }
@@ -362,7 +368,7 @@ fn hear(
             }
             Event::Read { title, text } => hud.read = Some((title.clone(), text.clone(), now + 5.0 + text.chars().count() as f32 * 0.05)),
             Event::Ask(ask) => {
-                (hud.ask, hud.told, hud.read) = (Some(Question { ask: ask.clone(), since: now, chosen: None }), None, None);
+                (hud.ask, hud.told, hud.read) = (Some(Question { ask: ask.clone(), since: now, chosen: None, aim: 0 }), None, None);
             }
             Event::Unask => hud.ask = None,
             Event::Told { right, answer, why } => {
@@ -432,9 +438,32 @@ fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query
 
 // ------------------------------------------------------------ ce qu'on décide
 
+/// Répond à la question posée. Passe avant tout le reste : le même appui ne doit ni faire sauter, ni rien attraper.
+fn answer(time: Res<Time>, (party, menu): (Res<Party>, Res<Menu>), (mut controls, mut hud): (ResMut<Controls>, ResMut<Hud>)) {
+    /// A sert aussi à sauter : une question qui nous surprend en plein bond n'a pas encore sa réponse.
+    const SURPRISE: f32 = 0.6;
+    let on = shown(&menu, &party) && hud.sheet.is_none() && !matches!(party.stage(), Some(Stage::Ceremony(_)));
+    let Some(q) = hud.ask.as_mut().filter(|q| on && q.chosen.is_none()) else { return };
+    let n = q.ask.options.len();
+    // À la manette, la croix choisit et A répond.
+    use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, South};
+    for (b, way) in [(DPadUp, IVec2::NEG_Y), (DPadDown, IVec2::Y), (DPadLeft, IVec2::NEG_X), (DPadRight, IVec2::X)] {
+        if controls.pad_hit(b) {
+            q.aim = step_over(q.aim, n, way);
+        }
+    }
+    let sure = controls.pad_hit(South) && time.elapsed_secs() > q.since + SURPRISE;
+    if let Some(k) = controls.number.map(usize::from).or(sure.then_some(q.aim)).filter(|k| *k < n) {
+        q.chosen = Some(k as u8);
+        party.act(Act::Answer(k as u8));
+        controls.eat();
+    }
+}
+
 /// Touches de l'interface, et ce qu'on peut faire là où l'on est.
 pub fn decide(
-    (time, keys, podium): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Gala>),
+    (time, podium): (Res<Time>, Res<Gala>),
+    (mut controls, mut set): (ResMut<Controls>, ResMut<Settings>),
     (party, land, hero): (Res<Party>, Res<Land>, Res<Hero>),
     (mut menu, mut hud, mut focus): (ResMut<Menu>, ResMut<Hud>, ResMut<Focus>),
 ) {
@@ -444,6 +473,7 @@ pub fn decide(
         hud.calm = now + 1.2;
     }
     let on = shown(&menu, &party);
+    let open = hud.sheet.is_some();
     let gala = matches!(party.stage(), Some(Stage::Ceremony(_)));
     if !on || gala {
         (hud.sheet, hud.offers) = (None, [const { None }; 3]);
@@ -452,58 +482,43 @@ pub fn decide(
         && gala
         && party.host
         && podium.feast()
-        && keys.just_pressed(KeyCode::Enter)
+        && controls.hit(Deed::Ok)
         && let Some(day) = party.state.as_ref().map(|s| s.day)
     {
         party.act(Act::Skip(day));
     }
     if on && !gala {
-        let hit = |k: KeyCode| keys.just_pressed(k);
-        if hit(KeyCode::Escape) {
-            hud.sheet = None;
-        }
-        // Devant un écran, le clavier lui appartient.
+        // Devant un écran, les mains sont à lui : un seul bouton le rend.
         let screen = matches!(hud.sheet, Some(Sheet::Screen(_)));
-        if hit(KeyCode::Tab) && !screen {
+        let close = if screen { controls.hit(Deed::Leave) } else { controls.hit(Deed::Close) || controls.hit(Deed::Pause) };
+        if hud.sheet.is_some() && close {
+            hud.sheet = None;
+            // Sinon le même bouton ferait autre chose dans la foulée.
+            controls.eat();
+        }
+        let hit = |d: Deed| controls.hit(d);
+        if hit(Deed::Book) && !screen {
             hud.sheet = if matches!(hud.sheet, Some(Sheet::Book(_))) { None } else { Some(Sheet::Book(0)) };
         }
-        if hit(KeyCode::KeyC) && !screen {
+        if hit(Deed::Map) && !screen {
             hud.sheet = if matches!(hud.sheet, Some(Sheet::Map)) { None } else { Some(Sheet::Map) };
         }
         if let Some(Sheet::Book(page)) = &mut hud.sheet {
-            let step = keys.any_just_pressed([KeyCode::ArrowRight, KeyCode::KeyD]) as usize
-                + (PAGES - 1) * keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) as usize;
+            let step = (hit(Deed::Next) || hit(Deed::Right)) as usize + (PAGES - 1) * (hit(Deed::Prev) || hit(Deed::Left)) as usize;
             *page = (*page + step) % PAGES;
         }
         if party.host && party.stage() == Some(&Stage::Lobby) && hud.sheet.is_none() && now > hud.calm {
-            if hit(KeyCode::Enter) {
-                party.act(Act::Start(hud.minutes));
+            if hit(Deed::Begin) {
+                party.act(Act::Start(set.minutes));
             }
-            if hit(KeyCode::KeyL) {
-                hud.minutes = LENGTHS[(LENGTHS.iter().position(|m| *m == hud.minutes).unwrap_or(0) + 1) % LENGTHS.len()];
-            }
-        }
-        if let Some(q) = hud.ask.as_mut().filter(|_| !screen) {
-            let digits = [
-                (KeyCode::Digit1, KeyCode::Numpad1),
-                (KeyCode::Digit2, KeyCode::Numpad2),
-                (KeyCode::Digit3, KeyCode::Numpad3),
-                (KeyCode::Digit4, KeyCode::Numpad4),
-                (KeyCode::Digit5, KeyCode::Numpad5),
-                (KeyCode::Digit6, KeyCode::Numpad6),
-                (KeyCode::Digit7, KeyCode::Numpad7),
-                (KeyCode::Digit8, KeyCode::Numpad8),
-                (KeyCode::Digit9, KeyCode::Numpad9),
-            ];
-            let k = digits.iter().take(q.ask.options.len()).position(|(a, b)| hit(*a) || hit(*b));
-            if let Some(k) = k.filter(|_| q.chosen.is_none()) {
-                q.chosen = Some(k as u8);
-                party.act(Act::Answer(k as u8));
+            if hit(Deed::Length) {
+                set.longer();
+                set.save();
             }
         }
         look_for_offers(hud, &party, &land, &hero);
         if hud.sheet.is_none() {
-            if hit(KeyCode::KeyE) {
+            if hit(Deed::Use) {
                 if hud.read.take().is_none()
                     && let Some(o) = &hud.offers[0]
                 {
@@ -524,7 +539,7 @@ pub fn decide(
                         act => party.act(act.clone()),
                     }
                 }
-            } else if hit(KeyCode::KeyF)
+            } else if hit(Deed::More)
                 && let Some(o) = &hud.offers[1]
             {
                 match &o.act {
@@ -539,6 +554,9 @@ pub fn decide(
         {
             hud.sheet = None;
         }
+    }
+    if hud.sheet.is_some() && !open {
+        controls.forget();
     }
     let want = Focus {
         busy: hud.sheet.is_some(),
@@ -565,7 +583,7 @@ fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
 fn corners(
     mut commands: Commands,
     (party, menu, fonts, hero, rod): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>, Res<Rod>),
-    hud: Res<Hud>,
+    (hud, set, controls): (Res<Hud>, Res<Settings>, Res<Controls>),
     mut regions: ResMut<Regions>,
 ) {
     let on = shown(&menu, &party);
@@ -700,9 +718,9 @@ fn corners(
     // L'accueil, tant que la journée n'a pas commencé.
     let lobby = state.filter(|s| s.stage == Stage::Lobby && hud.sheet.is_none()).map(|s| {
         let names: String = s.players.iter().filter(|p| p.online).map(|p| format!("{}{};", p.name, p.looks.cloth)).collect();
-        format!("{names}{}{}{:?}", hud.minutes, party.code, party.status.as_ref().map(std::mem::discriminant))
+        format!("{names}{}{}{}{:?}", controls.pad, set.minutes, party.code, party.status.as_ref().map(std::mem::discriminant))
     });
-    regions.keep(&mut commands, Slot::Lobby, lobby, |commands, fresh| welcome(commands, f, &party, hud.minutes, fresh));
+    regions.keep(&mut commands, Slot::Lobby, lobby, |commands, fresh| welcome(commands, f, &party, &set, controls.pad, fresh));
 }
 
 pub fn dot(p: &mut ChildSpawnerCommands, color: u32, size: f32) {
@@ -714,7 +732,7 @@ pub fn dot(p: &mut ChildSpawnerCommands, color: u32, size: f32) {
     ));
 }
 
-fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh: bool) -> Entity {
+fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, set: &Settings, pad: bool, fresh: bool) -> Entity {
     let node = Node { left: px(44), top: px(150), width: px(560), padding: px(32).all(), ..column(15.0) };
     commands
         .spawn((panel(pinned(node), PAPER, 34.0), slide(fresh, vec2(-800.0, 0.0), -0.8)))
@@ -750,18 +768,19 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh
             });
             p.spawn(Node { height: px(4), ..default() });
             if party.host {
-                let long = if minutes == 0 { "Journée sans fin".into() } else { format!("Journée de {minutes} minutes") };
-                for (k, what) in [("L", long.as_str()), ("Entrée", "C'est parti !")] {
+                // À la manette, les deux se trouvent dans le menu.
+                let how = if pad { [Cap::Of(Deed::Pause); 2] } else { [Cap::Of(Deed::Length), Cap::Of(Deed::Begin)] };
+                for (k, what, color) in [(how[0], set.day().as_str(), PLUM), (how[1], "C'est parti !", RED)] {
                     p.spawn(row(14.0)).with_children(|p| {
-                        key(p, f, k);
-                        p.spawn(f.label(what, 28.0, if k == "L" { PLUM } else { RED }));
+                        cap(p, k);
+                        p.spawn(f.label(what, 28.0, color));
                     });
                 }
             } else {
                 p.spawn(f.label("L'hôte donnera le départ.", 28.0, RED));
             }
             p.spawn(f.text(
-                if minutes == 0 && party.host {
+                if set.minutes == 0 && party.host {
                     "Pas de podium : on joue tant qu'on veut."
                 } else {
                     "Podium tous les soirs, puis une nouvelle journée commence. En attendant, l'île est à vous."
@@ -779,7 +798,7 @@ fn middle(
     mut commands: Commands,
     time: Res<Time>,
     (party, menu, fonts, hero, rod): (Res<Party>, Res<Menu>, Res<Fonts>, Res<Hero>, Res<Rod>),
-    hud: Res<Hud>,
+    (hud, controls): (Res<Hud>, Res<Controls>),
     mut regions: ResMut<Regions>,
 ) {
     let on = shown(&menu, &party) && !matches!(party.stage(), Some(Stage::Ceremony(_)));
@@ -923,15 +942,20 @@ fn middle(
     let [first, more, tool] = &hud.offers;
     // Le clic gauche fait déjà la même chose que F : une bulle suffit.
     let more = more.as_ref().filter(|m| tool.as_ref().is_none_or(|t| t.act != m.act));
-    let full = party.me().is_some_and(|m| m.hold.is_some() && !m.rod && m.seat.is_none());
-    let throw = match tool {
-        _ if !full => None,
-        Some(_) => Some(("Clic droit", "Lancer")),
-        None => Some(("Clic", "Lancer")),
-    };
-    let what = |k: &'static str, o: Option<&'_ Offer>| o.map(|o| (k, o.label.clone()));
-    let all =
-        [what("E", first.as_ref()), what("F", more), what("Clic gauche", tool.as_ref()), throw.map(|(k, label)| (k, label.to_string()))];
+    let hands = party.me().filter(|m| !m.rod && m.seat.is_none() && m.by.is_none());
+    let throw = hands.and_then(|m| match tool {
+        _ if m.hold.is_none() && m.carry.is_none() && m.snow > 0 => Some((Deed::Aim, "Lancer une boule de neige")),
+        _ if m.hold.is_none() => None,
+        Some(_) => Some((Deed::Aim, "Lancer")),
+        None => Some((Deed::Hit, "Lancer")),
+    });
+    let what = |d: Deed, o: Option<&'_ Offer>| o.map(|o| (Cap::Of(d), o.label.clone()));
+    let all = [
+        what(Deed::Use, first.as_ref()),
+        what(Deed::More, more),
+        what(Deed::Hit, tool.as_ref()),
+        throw.map(|(d, label)| (Cap::Of(d), label.to_string())),
+    ];
     let labels: Vec<_> = all.into_iter().flatten().filter(|_| quiet).collect();
     regions.keep(&mut commands, Slot::Offers, (!labels.is_empty()).then(|| format!("{labels:?}")), |commands, _| {
         commands
@@ -941,7 +965,7 @@ fn middle(
                 p.spawn((line, Pickable::IGNORE)).with_children(|p| {
                     for (k, label) in &labels {
                         p.spawn(panel(Node { padding: UiRect::axes(px(20), px(9)), ..row(14.0) }, PAPER, 22.0)).with_children(|p| {
-                            key(p, f, k);
+                            cap(p, *k);
                             p.spawn(f.label(label, 28.0, PLUM));
                         });
                     }
@@ -990,29 +1014,42 @@ fn middle(
 
     // Quand on ne peut plus bouger, dire pourquoi.
     let me = party.me().filter(|_| clear);
-    let stuck = me.and_then(|m| match () {
-        _ if m.by.is_some() => Some("On vous porte ! Martelez Espace pour vous débattre."),
-        _ if m.fx == Some(Fx::Snowman) => Some("Te voilà bonhomme de neige. Patience, ça fond."),
-        _ if matches!(m.seat, Some(game::Seat::Swing(_))) => Some("Z et S en rythme pour prendre de l'élan, Espace pour sauter."),
-        _ if m.seat == Some(game::Seat::Sled) => Some("Q et D pour tourner, Espace pour bondir."),
-        _ if m.fx == Some(Fx::Woozy) => Some("Tout tangue. Ce champignon n'était pas une bonne idée."),
-        _ if rod.fight.is_some() => None,
-        _ if rod.bites(m.id) => Some("ÇA MORD ! Clique !"),
-        _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => Some("Attends que le bouchon plonge…"),
-        _ if m.line.is_some() => None,
-        _ if m.rod && rod.charge.is_none() => Some("Garde le clic enfoncé pour viser, lâche pour lancer."),
-        _ if matches!(m.hold.and_then(|h| state?.prop(h)).map(|p| p.item), Some(Item::Hen | Item::GoldHen)) && !hero.walker.grounded => {
-            Some("Garde Espace enfoncé pour planer.")
-        }
-        _ => None,
+    let stuck = me.and_then(|m| {
+        let (jump, hit) = (controls.name(Deed::Jump), controls.name(Deed::Hit));
+        let two = |a: Deed, b: Deed, stick: &str| {
+            if controls.pad { stick.to_string() } else { format!("{} et {}", controls.name(a), controls.name(b)) }
+        };
+        Some(match () {
+            _ if m.by.is_some() => format!("On vous porte ! Martelez {jump} pour vous débattre."),
+            _ if m.fx == Some(Fx::Snowman) => "Te voilà bonhomme de neige. Patience, ça fond.".into(),
+            _ if matches!(m.seat, Some(game::Seat::Swing(_))) => {
+                let push = two(Deed::Ahead, Deed::Back, "Le stick, d'avant en arrière,");
+                format!("{push} en rythme pour prendre de l'élan, {jump} pour sauter.")
+            }
+            _ if m.seat == Some(game::Seat::Sled) => {
+                format!("{} pour tourner, {jump} pour bondir.", two(Deed::Left, Deed::Right, "Le stick"))
+            }
+            _ if m.fx == Some(Fx::Woozy) => "Tout tangue. Ce champignon n'était pas une bonne idée.".into(),
+            _ if rod.fight.is_some() => return None,
+            _ if rod.bites(m.id) => format!("ÇA MORD ! {hit} !"),
+            _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => "Attends que le bouchon plonge…".into(),
+            _ if m.line.is_some() => return None,
+            _ if m.rod && rod.charge.is_none() => format!("Garde « {hit} » enfoncé pour viser, lâche pour lancer."),
+            _ if matches!(m.hold.and_then(|h| state?.prop(h)).map(|p| p.item), Some(Item::Hen | Item::GoldHen))
+                && !hero.walker.grounded =>
+            {
+                format!("Garde « {jump} » enfoncé pour planer.")
+            }
+            _ => return None,
+        })
     });
-    regions.keep(&mut commands, Slot::Stuck, stuck.map(String::from), |commands, _| {
+    regions.keep(&mut commands, Slot::Stuck, stuck.clone(), |commands, _| {
         commands
             .spawn(strip(Node { bottom: px(206), ..default() }))
             .with_children(|p| {
                 let node = Node { padding: UiRect::axes(px(26), px(9)), border_radius: BorderRadius::all(px(22)), ..default() };
                 p.spawn((node, BackgroundColor(hex(DEEP).with_alpha(0.82)))).with_children(|p| {
-                    p.spawn(f.big(stuck.unwrap_or(""), 28.0, 0xfff8e2));
+                    p.spawn(f.big(stuck.as_deref().unwrap_or(""), 28.0, 0xfff8e2));
                 });
             })
             .id()
@@ -1033,13 +1070,18 @@ fn podium_line(p: &mut ChildSpawnerCommands, f: &Fonts, list: &[(String, u32, u3
 
 // ------------------------------------------------------------ questions et lectures
 
-fn words(mut commands: Commands, (party, menu, fonts): (Res<Party>, Res<Menu>, Res<Fonts>), hud: Res<Hud>, mut regions: ResMut<Regions>) {
+fn words(
+    mut commands: Commands,
+    (party, menu, fonts): (Res<Party>, Res<Menu>, Res<Fonts>),
+    (hud, controls): (Res<Hud>, Res<Controls>),
+    mut regions: ResMut<Regions>,
+) {
     let on = shown(&menu, &party) && hud.sheet.is_none();
     let f = &*fonts;
     let ask = hud.ask.as_ref().filter(|_| on);
     let told = hud.told.as_ref().filter(|_| on && ask.is_none());
     let want = match (ask, told) {
-        (Some(q), _) => Some(format!("{}{:?}", q.ask.text, q.chosen)),
+        (Some(q), _) => Some(format!("{}{:?}{:?}", q.ask.text, q.chosen, controls.pad.then_some(q.aim))),
         (None, Some(t)) => Some(format!("{}{}", t.answer, t.why)),
         _ => None,
     };
@@ -1051,7 +1093,7 @@ fn words(mut commands: Commands, (party, menu, fonts): (Res<Party>, Res<Menu>, R
                 let node = Node { width: px(1040), padding: UiRect::axes(px(32), px(22)), align_items: AlignItems::Center, ..column(14.0) };
                 p.spawn((panel(node, PAPER, 32.0), slide(fresh, vec2(0.0, 500.0), 0.0))).with_children(|p| {
                     if let Some(q) = ask {
-                        question(p, f, q);
+                        question(p, f, q, controls.pad);
                     } else if let Some(t) = told {
                         p.spawn(f.big(if t.right { "Bien vu !" } else { "Raté !" }, 44.0, if t.right { 0x3f9f4a } else { RED }));
                         p.spawn(f.big(&t.answer, 34.0, PLUM));
@@ -1075,7 +1117,7 @@ fn words(mut commands: Commands, (party, menu, fonts): (Res<Party>, Res<Menu>, R
                     p.spawn(f.label(title, 34.0, RED));
                     p.spawn(f.text(text, 29.0, PLUM));
                     p.spawn(Node { align_self: AlignSelf::FlexEnd, ..row(10.0) }).with_children(|p| {
-                        key(p, f, "E");
+                        cap(p, Cap::Of(Deed::Use));
                         p.spawn(f.text("refermer", 21.0, 0x7a5c80));
                     });
                 });
@@ -1084,7 +1126,7 @@ fn words(mut commands: Commands, (party, menu, fonts): (Res<Party>, Res<Menu>, R
     });
 }
 
-fn question(p: &mut ChildSpawnerCommands, f: &Fonts, q: &Question) {
+fn question(p: &mut ChildSpawnerCommands, f: &Fonts, q: &Question, pad: bool) {
     p.spawn(f.big(&q.ask.title, 30.0, RED));
     p.spawn(f.text(&q.ask.text, 30.0, PLUM));
     if let Some(big) = &q.ask.big {
@@ -1095,9 +1137,25 @@ fn question(p: &mut ChildSpawnerCommands, f: &Fonts, q: &Question) {
     p.spawn(Node { column_gap: px(16), row_gap: px(16), ..grid }).with_children(|p| {
         for (k, o) in q.ask.options.iter().enumerate() {
             let mine = q.chosen == Some(k as u8);
+            let aimed = pad && q.chosen.is_none() && q.aim == k;
             let node = Node { width: px(468), padding: UiRect::axes(px(16), px(9)), ..row(14.0) };
-            p.spawn(panel(node, if mine { GOLD } else { SHADE }, 18.0)).with_children(|p| {
-                key(p, f, &(k + 1).to_string());
+            p.spawn(panel(
+                node,
+                if mine {
+                    GOLD
+                } else if aimed {
+                    0xffe39a
+                } else {
+                    SHADE
+                },
+                18.0,
+            ))
+            .with_children(|p| {
+                match pad {
+                    true if aimed => cap(p, Cap::Button(GamepadButton::South)),
+                    true => dot(p, PAPER, 26.0),
+                    false => key(p, f, &(k + 1).to_string()),
+                }
                 p.spawn(Node { flex_shrink: 1.0, ..default() }).with_children(|p| {
                     p.spawn(f.label(o, if o.chars().count() > 26 { 21.0 } else { 27.0 }, PLUM));
                 });
@@ -1121,6 +1179,54 @@ fn bars(time: Res<Time>, mut all: Query<(&Bar, &mut Node)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cross_walks_over_the_answers() {
+        // Cinq réponses : deux, deux, une.
+        let go = |aim, x, y| step_over(aim, 5, ivec2(x, y));
+        assert_eq!((go(0, 1, 0), go(0, 0, 1), go(3, -1, 0), go(2, 0, 1)), (1, 2, 2, 4));
+        assert_eq!((go(0, -1, 0), go(0, 0, -1), go(1, 1, 0), go(4, 1, 0), go(3, 0, 1)), (0, 0, 1, 4, 3), "au bord, on reste");
+    }
+
+    /// A sert à sauter et à répondre : jamais les deux, et jamais avant d'avoir pu lire.
+    #[test]
+    fn one_press_answers_and_nothing_else() {
+        use crate::controls::wires::Desk;
+        let island = std::sync::Arc::new(world::Island::new());
+        let mut game = game::Game::new(island.clone(), 1);
+        game.join("Lila", default(), [1; 16]).unwrap();
+        let mut d = Desk::new();
+        d.app.insert_resource(Land(island)).init_resource::<Party>().init_resource::<Menu>().init_resource::<Hud>();
+        d.app.world_mut().resource_mut::<Party>().state = Some(game.state());
+        d.app.world_mut().resource_mut::<Menu>().page = Page::Play;
+        d.app.add_systems(PreUpdate, answer.after(crate::controls::read));
+        let since = d.app.world().resource::<Time>().elapsed_secs();
+        let ask = Ask { title: "Essai".into(), text: "2 + 2 ?".into(), big: None, options: vec!["3".into(), "4".into()], seconds: 16.0 };
+        d.app.world_mut().resource_mut::<Hud>().ask = Some(Question { ask, since, chosen: None, aim: 0 });
+        let said = |d: &Desk| d.app.world().resource::<Hud>().ask.as_ref().map(|q| (q.chosen, q.aim));
+        let (pad, a, right) = (d.pad, GamepadButton::South, GamepadButton::DPadRight);
+
+        // La question tombe en plein bond : on saute, on ne répond pas.
+        d.button(pad, a, true);
+        assert!(d.now().hit(Deed::Jump) && said(&d) == Some((None, 0)));
+        d.wait(60);
+        assert_eq!(said(&d), Some((None, 0)), "tenir A ne répond pas non plus");
+        d.button(pad, a, false);
+
+        // Le carnet la cache : rien ne la touche.
+        d.app.world_mut().resource_mut::<Hud>().sheet = Some(Sheet::Book(0));
+        for b in [right, a] {
+            d.button(pad, b, true);
+            d.button(pad, b, false);
+        }
+        assert_eq!(said(&d), Some((None, 0)));
+        d.app.world_mut().resource_mut::<Hud>().sheet = None;
+
+        d.button(pad, right, true);
+        d.button(pad, a, true);
+        assert_eq!(said(&d), Some((Some(1), 1)));
+        assert!(!d.now().hit(Deed::Jump) && !d.now().pad_any(), "l'appui a servi");
+    }
 
     #[test]
     fn numbers_read_well() {

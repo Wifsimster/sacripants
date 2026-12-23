@@ -5,8 +5,10 @@ use bevy::prelude::*;
 
 use super::cube::hint;
 use super::tube::{Case, Place};
+use crate::caps::{Say, cap};
+use crate::controls::{Cap, Deed};
 use crate::hud::panel;
-use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, column, hex, key, row};
+use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, column, hex, row};
 
 /// Une touche du Minitel que l'on enfonce à la souris. Zéro : raccrocher.
 #[derive(Component, Clone, Copy)]
@@ -85,11 +87,11 @@ fn cabinet(p: &mut ChildSpawnerCommands, f: &Fonts, place: &Place, desk: &Desk) 
     let node = Node { padding: UiRect::axes(px(14), px(13)), ..column(11.0) };
     p.spawn((panel(desk.at(left, -0.27, wide, node), PAPER, 18.0), Motion::settled(-1.6), UiTransform::IDENTITY)).with_children(|p| {
         p.spawn(f.label("Mode d'emploi", 23.0, RED));
-        hint(p, f, &["Flèches"], "ou Z Q S D : bouger");
-        hint(p, f, &["Espace"], "sauter, tirer, valider");
-        hint(p, f, &["Entrée"], "commencer, souffler");
-        hint(p, f, &["Retour arr."], "changer de jeu");
-        hint(p, f, &["Échap"], "rendre la borne");
+        hint(p, f, &[Cap::Arrows, Cap::Letters], "bouger");
+        hint(p, f, &[Cap::Fixed("Espace", GamepadButton::South)], "sauter, tirer, valider");
+        hint(p, f, &[Cap::Fixed("Entrée", GamepadButton::Start)], "commencer, souffler");
+        hint(p, f, &[Cap::Fixed("Retour arr.", GamepadButton::LeftTrigger)], "changer de jeu");
+        hint(p, f, &[Cap::Of(Deed::Leave)], "rendre la borne");
     });
     // Le monnayeur.
     let node = Node { padding: UiRect::axes(px(12), px(16)), align_items: AlignItems::Center, ..column(10.0) };
@@ -111,16 +113,16 @@ fn minitel(p: &mut ChildSpawnerCommands, f: &Fonts, place: &Place, desk: &Desk) 
     let left = place.mid.x + place.half.x + 0.066;
     let wide = (place.half.x + 0.255 - 0.030 - left).min(desk.aspect / 2.0 - left - 0.01);
     let keys = [
-        ("Sommaire", "Début", pad::HOME, PLASTIC),
-        ("Suite", "flèche droite", pad::NEXT, PLASTIC),
-        ("Retour", "flèche gauche", pad::PREV, PLASTIC),
-        ("Répétition", "Fin", pad::AGAIN, PLASTIC),
-        ("Correction", "Retour arr.", pad::RUB, PLASTIC),
-        ("Envoi", "Entrée", pad::START, 0x2f8f4e),
-        ("Raccrocher", "Échap", 0, 0xa8392f),
+        ("Sommaire", "Début", pad::HOME, PLASTIC, GamepadButton::North),
+        ("Suite", "flèche droite", pad::NEXT, PLASTIC, GamepadButton::RightTrigger),
+        ("Retour", "flèche gauche", pad::PREV, PLASTIC, GamepadButton::LeftTrigger),
+        ("Répétition", "Fin", pad::AGAIN, PLASTIC, GamepadButton::RightThumb),
+        ("Correction", "Retour arr.", pad::RUB, PLASTIC, GamepadButton::West),
+        ("Envoi", "Entrée", pad::START, 0x2f8f4e, GamepadButton::South),
+        ("Raccrocher", "Échap", 0, 0xa8392f, GamepadButton::Select),
     ];
     let tall = 0.069;
-    for (k, (name, short, code, face)) in keys.into_iter().enumerate() {
+    for (k, (name, short, code, face, button)) in keys.into_iter().enumerate() {
         // Raccrocher se tient un peu à l'écart : on ne coupe pas une communication par mégarde.
         let y = -0.452 + k as f32 * (tall + 0.0135) + if code == 0 { 0.030 } else { 0.0 };
         let node = Node {
@@ -140,7 +142,8 @@ fn minitel(p: &mut ChildSpawnerCommands, f: &Fonts, place: &Place, desk: &Desk) 
         ))
         .with_children(|p| {
             p.spawn(f.label(name, 0.0265 * desk.h, PAPER));
-            p.spawn(f.text(short, 0.0158 * desk.h, 0xe8d8bc));
+            p.spawn((f.text("", 0.0158 * desk.h, 0xe8d8bc), Say(short, "")));
+            cap(p, Cap::Only(button));
         });
     }
     // Un pense-bête de Célestine.
@@ -175,11 +178,12 @@ fn computer(p: &mut ChildSpawnerCommands, f: &Fonts, place: &Place, desk: &Desk)
     ))
     .with_children(|p| {
         p.spawn(f.label("Pour surfer", 26.0, RED));
-        p.spawn(f.text("La souris clique, la molette déroule.", 20.0, PLUM));
-        hint(p, f, &["Tab", "Entrée"], "passer de lien en lien");
-        hint(p, f, &["Retour arrière"], "la page d'avant");
+        let how = Say("La souris clique, la molette déroule.", "Le stick droit mène la flèche, le gauche déroule la page.");
+        p.spawn((f.text("", 20.0, PLUM), how));
+        hint(p, f, &[Cap::Fixed("Tab", GamepadButton::RightTrigger), Cap::Fixed("Entrée", GamepadButton::South)], "passer de lien en lien");
+        hint(p, f, &[Cap::Fixed("Retour arrière", GamepadButton::East)], "la page d'avant");
         p.spawn(row(8.0)).with_children(|p| {
-            key(p, f, "Échap");
+            cap(p, Cap::Of(Deed::Leave));
             p.spawn(f.text("éteindre", 20.0, PLUM));
         });
         p.spawn(f.text("Personne ne téléphone pendant ce temps !!!", 18.0, 0x7a5c80));
@@ -199,7 +203,7 @@ pub fn banner(p: &mut ChildSpawnerCommands, f: &Fonts, title: &str, sub: &str, u
             p.spawn(f.text(sub, 21.0, ink));
         }
         if urgent {
-            key(p, f, "Échap");
+            cap(p, Cap::Of(Deed::Leave));
         }
     });
 }

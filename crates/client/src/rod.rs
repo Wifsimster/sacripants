@@ -13,6 +13,7 @@ use world::Island;
 use world::island::DEEP as BELOW;
 
 use crate::cast::{Body, Shown};
+use crate::controls::{Controls, Deed};
 use crate::eye::Eye;
 use crate::hud::{Hud, Regions, Slot, panel, shown};
 use crate::look::library::{Library, WHITE, piece, tag};
@@ -131,7 +132,7 @@ const FAR: f32 = 21.0;
 /// Sortir la canne, lancer, ferrer, mouliner.
 pub fn angle(
     time: Res<Time>,
-    (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
+    controls: Res<Controls>,
     (party, focus, land, eye): (Res<Party>, Res<Focus>, Res<Land>, Res<Eye>),
     (mut hero, mut rod): (ResMut<Hero>, ResMut<Rod>),
     (mut heard, mut play): (MessageWriter<Heard>, MessageWriter<Play>),
@@ -140,15 +141,15 @@ pub fn angle(
     let rod = &mut *rod;
     let Some(me) = party.me() else { return };
     let free = !focus.busy && hero.stun <= 0.0 && !matches!(party.stage(), Some(Stage::Ceremony(_)));
-    if keys.just_pressed(KeyCode::KeyR) && free && me.by.is_none() && rod.fight.is_none() {
+    if controls.hit(Deed::Rod) && free && me.by.is_none() && rod.fight.is_none() {
         party.act(Act::Rod(!me.rod));
     }
     if !me.rod {
         (rod.charge, rod.mark, rod.fight, rod.pulling) = (None, None, None, false);
         return;
     }
-    let press = mouse.just_pressed(MouseButton::Left) || keys.just_pressed(KeyCode::KeyE);
-    let hold = mouse.pressed(MouseButton::Left) || keys.pressed(KeyCode::KeyE);
+    let press = controls.hit(Deed::Hit) || controls.hit(Deed::Use);
+    let hold = controls.down(Deed::Hit) || controls.down(Deed::Use);
 
     if let Some(mut fight) = rod.fight.take() {
         let fighting = me.line.is_some_and(|l| l.pull == Pull::Fight);
@@ -156,7 +157,7 @@ pub fn angle(
         if rod.known && !fighting {
             return;
         }
-        rod.pulling = !focus.busy && (hold || keys.pressed(KeyCode::Space));
+        rod.pulling = !focus.busy && (hold || controls.down(Deed::Jump));
         if let Some(l) = me.line {
             hero.walker.yaw = towards(hero.walker.at, Vec3::from(l.at)).unwrap_or(hero.walker.yaw);
         }
@@ -186,8 +187,8 @@ pub fn angle(
 
     if let Some(line) = me.line {
         (rod.charge, rod.mark) = (None, None);
-        // Pour E, l'interface s'en charge déjà.
-        if free && mouse.just_pressed(MouseButton::Left) && matches!(line.pull, Pull::Wait | Pull::Bite) {
+        // Pour l'autre touche, l'interface s'en charge déjà.
+        if free && controls.hit(Deed::Hit) && matches!(line.pull, Pull::Wait | Pull::Bite) {
             party.act(Act::Strike);
         }
         return;

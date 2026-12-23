@@ -31,17 +31,25 @@ Le jeu se met à jour tout seul : il télécharge la nouvelle version pendant qu
 la fois suivante, ou tout de suite avec **Relancer le jeu** dans le menu. Tout le monde a ainsi la même version, ce qu'il faut
 pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0.1 ne savent pas encore le faire : à remplacer à la main.
 
-| Touche | Pour |
-| --- | --- |
-| ZQSD, Espace, Maj | courir (deux fois Z pour filer), sauter, marcher sur la pointe des pieds |
-| E, F | prendre, parler, se servir ; l'autre idée |
-| Clic | se servir de ce qu'on tient (creuser, allumer la mèche…), sinon le lancer, ou cogner |
-| Clic droit | lancer ce qu'on tient ; boule de neige |
-| R | sortir la canne à pêche : garder le clic pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
-| 1 à 6 | gestes |
-| Tab, C | carnet, carte |
-| E devant la borne, le Minitel ou le cube | y jouer en plein écran ; Échap pour revenir au village |
-| F11, F12 | plein écran, photo |
+| Clavier et souris | Manette Xbox | Pour |
+| --- | --- | --- |
+| ZQSD | stick gauche | courir ; deux fois Z, Ctrl ou L3 pour filer |
+| Maj | stick à peine poussé | marcher sur la pointe des pieds |
+| Espace | A | sauter, se débattre |
+| souris, molette | stick droit, R3 | regarder, éloigner ou rapprocher la vue |
+| E, F | X, B | prendre, parler, se servir ; l'autre idée |
+| Clic | RT | se servir de ce qu'on tient (creuser, allumer la mèche…), sinon le lancer, ou cogner |
+| Clic droit | LT | lancer ce qu'on tient ; boule de neige |
+| R | Y | sortir la canne à pêche : garder le clic (ou RT) pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
+| 1 à 6 | la croix | gestes |
+| Tab, C | Vue, LB | carnet, carte |
+| E devant la borne, le Minitel ou le cube | X | y jouer en plein écran ; Échap (ou Vue) pour revenir au village |
+| Échap | Menu | pause |
+| F11, F12 | | plein écran, photo |
+
+Presque tout se change dans **Réglages, Les touches** : chaque touche et chaque bouton, la sensibilité de la souris et du
+stick, les vibrations. Les bulles du jeu montrent toujours la vraie touche, ou le bouton si l'on tient la manette. Il n'y a
+que deux choses à écrire au clavier : son nom, et le code d'un ami pour le rejoindre.
 
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
 

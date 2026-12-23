@@ -40,6 +40,10 @@ impl Mines {
         *self = Self { dice: self.dice.clone(), at: self.at, ..Self::new(0) };
     }
 
+    #[cfg(test)]
+    pub fn opened(&self) -> usize {
+        self.grid.iter().filter(|c| c.open).count()
+    }
     fn cell(&self, x: i32, y: i32) -> Option<Cell> {
         ((0..COLS).contains(&x) && (0..ROWS).contains(&y)).then(|| self.grid[(y * COLS + x) as usize])
     }

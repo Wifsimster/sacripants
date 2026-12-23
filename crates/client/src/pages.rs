@@ -15,6 +15,8 @@ use world::noise::smooth;
 use world::secrets::Kind;
 use world::signs::{HOME, signs};
 
+use crate::caps::cap;
+use crate::controls::{Cap, Deed};
 use crate::hud::{Hud, Regions, Slot, dot, paint, panel, shown};
 use crate::look::Land;
 use crate::menu::Menu;
@@ -22,7 +24,7 @@ use crate::party::Party;
 use crate::rod::tint;
 use crate::settings::Settings;
 use crate::stroll::Hero;
-use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button, column, hex, key, plural, row};
+use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button, column, hex, plural, row};
 
 /// Le cadran ouvert : à quel pupitre, et les signes déjà choisis.
 #[derive(Clone, PartialEq, Debug)]
@@ -219,7 +221,7 @@ fn dial(p: &mut ChildSpawnerCommands, f: &Fonts, d: &Dial, state: &State) {
             p.spawn(button(node, Face(SHADE, GOLD), 20.0, 40, Motion::settled(0.0), Press::Rub)).with_children(|p| {
                 p.spawn(f.big("Effacer", 28.0, PLUM));
             });
-            key(p, f, "Échap");
+            cap(p, Cap::Of(Deed::Close));
             p.spawn(f.text("refermer", 23.0, PLUM));
         });
     });
@@ -257,10 +259,9 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, c
             p.spawn(f.label(&title, 46.0, RED));
             p.spawn(f.label(&sub, 30.0, PLUM));
             p.spawn(row(12.0)).with_children(|p| {
-                key(p, f, "Q");
-                key(p, f, "D");
+                cap(p, Cap::Pages);
                 p.spawn(f.text("tourner la page", 23.0, PLUM));
-                key(p, f, "Tab");
+                cap(p, Cap::Of(Deed::Book));
                 p.spawn(f.text("refermer", 23.0, PLUM));
             });
         });
@@ -494,7 +495,7 @@ fn map(p: &mut ChildSpawnerCommands, f: &Fonts, land: &Land, chart: &Chart, stat
             }
             p.spawn(Node { height: px(12), ..default() });
             p.spawn(row(12.0)).with_children(|p| {
-                key(p, f, "C");
+                cap(p, Cap::Of(Deed::Map));
                 p.spawn(f.text("replier la carte", 23.0, PLUM));
             });
         });

@@ -280,9 +280,15 @@ pub struct Town {
     /// Le livre d'or, du plus ancien au plus récent.
     pub guests: Vec<String>,
     pub visits: u32,
+    /// Une manette dans les mains, plutôt qu'un clavier : les modes d'emploi en parlent.
+    pub thumbs: bool,
 }
 
 impl Town {
+    /// Le nom d'une touche, ou celui du bouton qui fait pareil.
+    pub fn hands<'a>(&self, key: &'a str, button: &'a str) -> &'a str {
+        if self.thumbs { button } else { key }
+    }
     pub fn best(&self, feat: Feat) -> Option<u32> {
         self.mine.iter().find(|m| m.0 == feat).map(|m| m.1)
     }

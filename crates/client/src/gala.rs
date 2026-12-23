@@ -3,6 +3,8 @@
 use bevy::prelude::*;
 use game::{Ceremony, PlayerInfo, Stage, podium};
 
+use crate::caps::cap;
+use crate::controls::{Cap, Deed};
 use crate::eye::Eye;
 use crate::hud::{Regions, Slot, dot, paint, panel, shown, spaced};
 use crate::look::Land;
@@ -10,7 +12,7 @@ use crate::look::specks::Specks;
 use crate::menu::{Menu, playing};
 use crate::party::Party;
 use crate::sound::{Noise, Play};
-use crate::ui::{Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, row};
+use crate::ui::{Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, row};
 
 /// Ce que montre la caméra.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -158,7 +160,7 @@ fn board(mut commands: Commands, (party, menu, fonts, gala): (Res<Party>, Res<Me
             .with_children(|p| {
                 p.spawn((f.label(&format!("Prochaine journée dans {} s", left.unwrap_or(0)), 30.0, 0xffffff), shadow()));
                 if party.host {
-                    key(p, f, "Entrée");
+                    cap(p, Cap::Of(Deed::Ok));
                     p.spawn((f.label("Tout de suite !", 30.0, 0xffffff), shadow()));
                 }
             })
