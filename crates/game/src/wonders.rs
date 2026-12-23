@@ -461,7 +461,7 @@ impl Game {
         let (mut loose, mut loose_by, mut shown, mut shown_by) = (0, None, 0, None);
         for p in self.props.iter().filter(|p| p.there() && p.holder.is_none()) {
             let by = p.touched_by(now);
-            if matches!(p.item, Item::Sheep | Item::Fish) && flat(p.at).length() < 2.75 && p.at.y < fountain.y + 2.0 {
+            if (p.item == Item::Sheep || p.make().slaps()) && flat(p.at).length() < 2.75 && p.at.y < fountain.y + 2.0 {
                 let prank = if p.item == Item::Sheep { Prank::SheepInFountain } else { Prank::FishInFountain };
                 done.extend(by.map(|b| (b, prank, p.at)));
             }

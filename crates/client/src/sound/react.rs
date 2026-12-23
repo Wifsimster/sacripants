@@ -12,14 +12,14 @@ use crate::decor::Clunk;
 use crate::eye::Eye;
 use crate::hud::Hud;
 use crate::look::Land;
-use crate::menu::{Menu, Page};
+use crate::menu::{Menu, Page, playing};
 use crate::party::{Heard, Party, folk};
 use crate::rod::Rod;
 use crate::settings::Settings;
 use crate::ui::{Order, Pick};
 
 pub fn plug(app: &mut App) {
-    app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem, reel));
+    app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem, reel.run_if(playing)));
 }
 
 /// Le cri d'une bête ou d'un objet.

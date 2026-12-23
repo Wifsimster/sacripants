@@ -93,9 +93,11 @@ impl Game {
     /// Lance le bouchon vers un endroit. Il vole pour de bon, et accroche ce qu'il touche.
     pub(crate) fn cast(&mut self, id: PlayerId, to: [f32; 3]) {
         let to = Vec3::from(to);
+        // Ranger puis ressortir la canne ne fait pas revenir le bouchon plus vite.
+        let flying = self.shots.iter().any(|s| s.shot == Shot::Lure && s.by == id as BodyId);
         let Some(p) = self.player_mut(id) else { return };
         let idle = p.info.line.is_none_or(|l| l.pull == Pull::Wait);
-        if !p.info.rod || !idle || p.airborne() || p.stance == Stance::Swim || !to.is_finite() {
+        if !p.info.rod || !idle || p.airborne() || p.stance == Stance::Swim || !to.is_finite() || flying {
             return;
         }
         let from = tip(p.at, p.yaw);
@@ -113,6 +115,10 @@ impl Game {
         let Some(p) = self.player_mut(id).filter(|p| p.info.rod && p.info.line.is_some_and(|l| l.pull == Pull::Fly)) else { return };
         p.info.line = None;
         let stood = p.at;
+        // Déplacé ailleurs pendant que le bouchon volait.
+        if flat(stood).distance(flat(end)) > REACH + 4.0 {
+            return;
+        }
         if let Some(o) = player {
             return self.hook_friend(id, o);
         }
@@ -287,6 +293,9 @@ impl Game {
     pub(crate) fn slap(&mut self, id: PlayerId, body: BodyId) {
         let now = self.now;
         let Some(to) = self.whereabouts(body).filter(|_| body < PROPS && body != id as BodyId) else { return };
+        if body < FOLK && !self.player(body as PlayerId).is_some_and(|p| p.info.online && p.info.by.is_none()) {
+            return;
+        }
         let armed = self.player(id).and_then(|p| p.info.hold).and_then(|h| self.prop(h)).is_some_and(|p| p.make().slaps());
         if !armed || !self.close(id, to, ARM) {
             return;

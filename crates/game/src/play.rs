@@ -316,6 +316,8 @@ impl Game {
             p.info.name = tidy(name);
             p.info.looks = looks;
             let (id, at, yaw) = (p.info.id, p.at, p.yaw);
+            // Un jeu relancé ne sait plus rien du combat en cours.
+            self.stow(id);
             self.tell(To::All, Event::Joined(id));
             self.teleport(id, at, yaw);
             return Ok(id);
@@ -466,7 +468,7 @@ impl Game {
         let mute = self.now + 0.35;
         if let Some(p) = self.player_mut(id) {
             (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
-            p.info.seat = None;
+            (p.info.seat, p.stance) = (None, Stance::Stand);
         }
         self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
     }

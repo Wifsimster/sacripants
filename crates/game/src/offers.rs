@@ -336,15 +336,17 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
     // De l'eau à portée de ligne : ce que l'on tient peut servir d'appât.
     let bait = made.filter(|m| m.edible() && !m.heavy());
-    if free || bait.is_some() {
+    let swims = v.island.water(v.at.x, v.at.z).is_some_and(|y| v.at.y < y - 0.6 && v.at.y > DEEP);
+    if (free || bait.is_some()) && !swims {
         let wet = |far: f32, side: f32| {
             let dir = vec2(ahead.x * side.cos() + ahead.y * side.sin(), ahead.y * side.cos() - ahead.x * side.sin());
             let p = v.at + vec3(dir.x, 0.0, dir.y) * far;
             Water::at(v.island, p).is_some_and(|(_, y)| y < v.at.y + 1.0 && v.at.y - y < 6.0)
         };
         if [2.0, 3.6].into_iter().any(|r| [-0.5, 0.0, 0.5].into_iter().any(|a| wet(r, a))) {
-            let label = bait.map_or("Pêcher".into(), |m| format!("Pêcher avec {}", m.name()));
-            add(use_, 4.0, label, Act::Rod(true), v.at);
+            // Poser reste le geste naturel de qui tient quelque chose.
+            let (key, label) = bait.map_or((use_, "Pêcher".into()), |m| (more, format!("Pêcher avec {}", m.name())));
+            add(key, 4.0, label, Act::Rod(true), v.at);
         }
     }
     all.sort_by(|a, b| a.rank.total_cmp(&b.rank));

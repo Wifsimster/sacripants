@@ -18,7 +18,7 @@ use crate::hud::{Hud, Regions, Slot, panel, shown};
 use crate::look::library::{Library, WHITE, piece, tag};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Land, Paints};
-use crate::menu::Menu;
+use crate::menu::{Menu, playing};
 use crate::party::{Heard, Party};
 use crate::rig::{Figure, Stance};
 use crate::sound::{Noise, Play};
@@ -101,8 +101,19 @@ impl Plugin for RodPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Rod>()
             .add_systems(Startup, spool)
+            .add_systems(Update, rest.run_if(not(playing)))
             .add_systems(Update, (listen, float, shoals, screen, needles).chain().after(crate::hud::decide))
             .add_systems(PostUpdate, spin.after(TransformSystems::Propagate));
+    }
+}
+
+/// En pause, les mains lâchent tout ; la partie finie, le poisson aussi.
+fn rest(party: Res<Party>, mut rod: ResMut<Rod>) {
+    if rod.charge.is_some() || rod.pulling || (rod.fight.is_some() && !party.on()) {
+        (rod.charge, rod.mark, rod.pulling) = (None, None, false);
+        if !party.on() {
+            rod.fight = None;
+        }
     }
 }
 
@@ -599,17 +610,19 @@ fn spin(
     mine: Query<(&Transform, &Figure), Without<Body>>,
     mut was: Local<bool>,
 ) {
-    if rod.bobs.is_empty() && !*was {
+    let Some(eye) = eye.iter().next().map(|e| e.translation()) else { return };
+    // Au loin, un fil ne se voit pas : autant ne pas le refaire à chaque image.
+    let near = |b: &Bob| b.at.distance(eye) < 60.0;
+    let any = rod.bobs.values().any(near);
+    if !std::mem::replace(&mut *was, any) && !any {
         return;
     }
-    *was = !rod.bobs.is_empty();
-    let Some(eye) = eye.iter().next().map(|e| e.translation()) else { return };
     let mut tips: HashMap<BodyId, Vec3> = others.iter().filter_map(|(b, at, f)| Some((b.id, f.tip(at)?))).collect();
     if let Some(tip) = mine.get(hero.body).ok().and_then(|(at, f)| f.tip(at)) {
         tips.insert(party.me as BodyId, tip);
     }
     let (mut pos, mut nrm, mut idx) = (vec![], vec![], vec![]);
-    for (id, b) in &rod.bobs {
+    for (id, b) in rod.bobs.iter().filter(|(_, b)| near(b)) {
         let Some(a) = tips.get(id) else { continue };
         let end = b.at + Vec3::Y * 0.22 * BOBBER;
         let long = a.distance(end);

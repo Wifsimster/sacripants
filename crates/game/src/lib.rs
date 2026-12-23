@@ -278,7 +278,7 @@ impl Motion {
     /// Rien d'absurde n'entre dans la simulation, même envoyé par un programme trafiqué.
     pub fn sane(&self) -> bool {
         let all = self.at.iter().chain(&self.vel).chain([&self.yaw, &self.pace]);
-        all.clone().all(|v| v.is_finite() && v.abs() < 1000.0) && self.at[0].abs() < 320.0 && self.at[2].abs() < 320.0
+        all.clone().all(|v| v.is_finite() && v.abs() < 1000.0) && self.at.iter().all(|v| v.abs() < 320.0)
     }
     pub fn at(&self) -> Vec3 {
         Vec3::from(self.at)

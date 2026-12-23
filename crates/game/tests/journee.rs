@@ -743,6 +743,55 @@ fn every_water_has_its_fish() {
 }
 
 #[test]
+fn a_line_does_not_cheat() {
+    let mut t = Table::new(3);
+    let i = island();
+    let pier = i.spot("ponton").at;
+    // Personne ne vit à mille mètres.
+    assert!(!Motion { at: [0.0, 999.5, 0.0], ..Default::default() }.sane());
+    // Ranger et ressortir la canne ne permet pas de lancer sans arrêt.
+    t.go(0, pier);
+    let casts = |t: &Table| t.heard.iter().filter(|(_, e)| matches!(e, Event::Shot { shot: Shot::Lure, .. })).count();
+    for _ in 0..5 {
+        t.g.act(0, Act::Rod(false));
+        t.g.act(0, Act::Rod(true));
+        t.g.act(0, Act::Cast { to: (pier + vec3(4.0, -1.0, 1.0)).to_array() });
+    }
+    t.hear();
+    assert_eq!(casts(&t), 1);
+    // Déplacé pendant le vol : le bouchon est perdu.
+    t.g.begin_flash(FlashKind::Lights);
+    t.wait(2.5);
+    assert_eq!(t.info(0).line, None);
+    // Revenir dans la partie range la canne.
+    assert!(t.info(0).rod);
+    t.g.join("Test 0", Looks::default(), [0; 16]).unwrap();
+    assert!(!t.info(0).rod);
+    // On ne gifle pas quelqu'un qui n'est plus là.
+    let mut fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    while fish.junk() {
+        fish = angle(&mut t, 0, pier, pier + vec3(4.0, -1.0, 1.0), None);
+    }
+    let here = t.g.player(0).unwrap().at;
+    t.go(1, here + vec3(0.9, 0.0, 0.0));
+    t.g.leave(1);
+    t.g.act(0, Act::Slap(1));
+    assert!(!t.did(0, Prank::FishSlap));
+    // Près de l'eau, poser ce que l'on tient passe avant l'appât ; et l'on ne pêche pas en nageant.
+    let places = Places::new(&i);
+    let state = t.g.state();
+    let bodies = |id: BodyId| t.g.whereabouts(id);
+    let see = |at: Vec3, me: u8| {
+        let all = offers(&View { island: &i, places: &places, state: &state, me, at, yaw: 0.0, bodies: &bodies });
+        all.into_iter().map(|o| (o.key, o.act)).collect::<Vec<_>>()
+    };
+    let held = see(here, 0);
+    assert_eq!(held.iter().find(|o| o.0 == Key::Use).map(|o| o.1.clone()), Some(Act::Drop), "{held:?}");
+    assert!(see(pier, 2).contains(&(Key::Use, Act::Rod(true))));
+    assert!(!see(vec3(6.0, -1.0, 112.0), 2).contains(&(Key::Use, Act::Rod(true))));
+}
+
+#[test]
 fn a_line_catches_more_than_fish() {
     let mut t = Table::new(2);
     let mayor = Who::Mayor.body();

@@ -551,6 +551,10 @@ impl Fish {
     pub fn kind(self) -> &'static Kind {
         &FISH[self.k as usize % FISH.len()]
     }
+    /// D'une espèce connue, et d'une taille qu'elle peut avoir.
+    pub(crate) fn sane(self) -> bool {
+        FISH.get(self.k as usize).is_some_and(|kind| (kind.size.0..=kind.size.1).contains(&self.cm))
+    }
     pub fn is(self, k: usize) -> bool {
         self.k as usize == k
     }
