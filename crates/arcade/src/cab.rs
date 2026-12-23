@@ -318,7 +318,7 @@ impl Cab {
                 if self.clock % 1.6 < 1.1 {
                     c.title(W / 2, 176, "INSÉREZ UN BOUTON", false, &[ink::WHITE, ink::LEMON, ink::GOLD], ink::DEEP);
                 }
-                c.shout_mid(W / 2, 200, "ESPACE", ink::PAPER);
+                c.shout_mid(W / 2, 200, town.hands("ESPACE", "BOUTON A"), ink::PAPER);
             }
             Scene::Attract(t) => {
                 self.sunset(c);
@@ -333,9 +333,9 @@ impl Cab {
                 if *paused {
                     c.veil(0, 0, W, H, ink::DEEP, 9);
                     c.title(W / 2, 74, "PAUSE", true, &[ink::LEMON, ink::GOLD, ink::ORANGE], ink::DEEP);
-                    c.shout_mid(W / 2, 124, "ENTRÉE  reprendre", ink::PAPER);
-                    c.shout_mid(W / 2, 140, "RETOUR ARRIÈRE  autre jeu", ink::PAPER);
-                    c.shout_mid(W / 2, 156, "ÉCHAP  quitter la borne", ink::PAPER);
+                    c.shout_mid(W / 2, 124, town.hands("ENTRÉE  reprendre", "MENU  reprendre"), ink::PAPER);
+                    c.shout_mid(W / 2, 140, town.hands("RETOUR ARRIÈRE  autre jeu", "LB  autre jeu"), ink::PAPER);
+                    c.shout_mid(W / 2, 156, town.hands("ÉCHAP  quitter la borne", "VUE  quitter la borne"), ink::PAPER);
                 }
             }
             Scene::Over(t) => {
@@ -370,14 +370,18 @@ impl Cab {
                 c.shout_mid(
                     W / 2,
                     166,
-                    if ready { "ENTRÉE pour signer" } else { "Tapez vos trois lettres" },
+                    if ready {
+                        town.hands("ENTRÉE pour signer", "A pour signer")
+                    } else {
+                        town.hands("Tapez vos trois lettres", "Choisissez vos trois lettres")
+                    },
                     if ready { ink::LEMON } else { ink::PAPER },
                 );
             }
             Scene::Table(t) => {
                 self.sunset(c);
                 self.board(c, self.feat(), town, *t * 2.2);
-                c.shout_mid(W / 2, H - 20, "ESPACE  continuer", ink::PAPER);
+                c.shout_mid(W / 2, H - 20, town.hands("ESPACE  continuer", "A  continuer"), ink::PAPER);
             }
         }
         // Un volet qui s'ouvre, d'un écran à l'autre.
@@ -498,12 +502,13 @@ impl Cab {
         c.bevel(x - 3, y - 3, w + 6, h + 6, ink::LEAD, ink::SILVER);
         c.window(&self.screen, from, x, y, w, h);
         let [what, keys] = games::pitch(feat);
+        let keys = if town.thumbs { keys.replace("ESPACE", "A").replace("FLÈCHES", "STICK") } else { keys.into() };
         let mut at = y + h + 9;
         for line in font::wrap(what, w, false) {
             c.text(x, at, &line, ink::PAPER);
             at += font::LINE;
         }
-        for (k, line) in font::wrap(keys, w, false).iter().enumerate() {
+        for (k, line) in font::wrap(&keys, w, false).iter().enumerate() {
             c.text(x, at + 2 + k as i32 * font::LINE, line, ink::MINT);
         }
         let mine = town.best(feat).map_or("jamais joué".into(), |p| format!("vous : {}", crate::spaced(p)));
@@ -512,7 +517,8 @@ impl Cab {
             c.text(x, 216, &format!("record : {} {}", b.tag, crate::spaced(b.points)), ink::LILAC);
         }
         c.rect(0, H - 13, W, 13, ink::DEEP);
-        c.text_mid(W / 2, H - 10, "↑ ↓ choisir    ESPACE jouer    ÉCHAP quitter", ink::PAPER);
+        let foot = town.hands("↑ ↓ choisir    ESPACE jouer    ÉCHAP quitter", "↑ ↓ choisir    A jouer    VUE quitter");
+        c.text_mid(W / 2, H - 10, foot, ink::PAPER);
     }
 
     /// Le tableau d'un jeu ; les lignes arrivent une à une.

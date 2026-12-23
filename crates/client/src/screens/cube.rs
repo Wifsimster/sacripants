@@ -6,8 +6,10 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
+use crate::caps::cap;
+use crate::controls::{Cap, Deed};
 use crate::hud::panel;
-use crate::ui::{Fonts, GOLD, Motion, PAPER, PLUM, RED, column, key, plural, row};
+use crate::ui::{Fonts, GOLD, Motion, PAPER, PLUM, RED, column, plural, row};
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 pub struct Look {
@@ -64,30 +66,53 @@ fn corner(node: Node) -> Node {
 }
 
 /// Une touche, ou plusieurs, et ce qu'elles font.
-pub fn hint(p: &mut ChildSpawnerCommands, f: &Fonts, keys: &[&str], what: &str) {
+pub fn hint(p: &mut ChildSpawnerCommands, f: &Fonts, keys: &[Cap], what: &str) {
     p.spawn(column(4.0)).with_children(|p| {
-        p.spawn(row(5.0)).with_children(|p| keys.iter().for_each(|k| key(p, f, k)));
+        p.spawn(row(5.0)).with_children(|p| keys.iter().for_each(|k| cap(p, *k)));
         p.spawn(f.text(what, 20.0, PLUM));
     });
 }
 
-pub fn help(p: &mut ChildSpawnerCommands, f: &Fonts) {
+/// Ce que fait chaque touche. `pad` : on tient une manette.
+pub fn help(p: &mut ChildSpawnerCommands, f: &Fonts, pad: bool) {
+    use GamepadButton::*;
     let node = Node { left: px(34), bottom: px(34), width: px(352), padding: UiRect::axes(px(22), px(18)), ..column(11.0) };
+    let line = |p: &mut ChildSpawnerCommands, k: Cap, what: &str| {
+        p.spawn(row(10.0)).with_children(|p| {
+            cap(p, k);
+            p.spawn(f.text(what, 20.0, PLUM));
+        });
+    };
     p.spawn(panel(corner(node), PAPER, 26.0)).with_children(|p| {
+        if pad {
+            p.spawn(f.label("À la manette", 25.0, RED));
+            line(p, Cap::Walk, "tourner tout le cube");
+            for (b, what) in [
+                (North, "la tranche du haut"),
+                (South, "celle du bas"),
+                (West, "celle de gauche"),
+                (East, "celle de droite"),
+                (RightTrigger, "celle de devant"),
+                (LeftTrigger, "celle de derrière"),
+                (LeftTrigger2, "tenu : à l'envers"),
+                (RightTrigger2, "revenir en arrière"),
+                (Start, "mélanger"),
+                (RightThumb, "remettre droit"),
+            ] {
+                line(p, Cap::Button(b), what);
+            }
+            line(p, Cap::Of(Deed::Leave), "reposer le cube");
+            return;
+        }
         p.spawn(f.label("À la souris", 25.0, RED));
         p.spawn(f.text("Tirez une couleur : sa tranche tourne. Tirez à côté : c'est tout le cube.", 20.0, PLUM));
         p.spawn(f.label("Au clavier", 25.0, RED));
-        hint(p, f, &["H", "B", "G", "D", "A", "P"], "haut, bas, gauche, droite, avant, arrière. Avec Maj, à l'envers.");
+        let six = ["H", "B", "G", "D", "A", "P"].map(Cap::Plain);
+        hint(p, f, &six, "haut, bas, gauche, droite, avant, arrière. Avec Maj, à l'envers.");
         for (k, what) in [("Z", "revenir en arrière"), ("M", "mélanger"), ("R", "remettre droit"), ("S", "laisser faire Célestine")] {
-            p.spawn(row(10.0)).with_children(|p| {
-                key(p, f, k);
-                p.spawn(f.text(what, 20.0, PLUM));
-            });
+            line(p, Cap::Plain(k), what);
         }
-        p.spawn(row(10.0)).with_children(|p| {
-            key(p, f, "Échap");
-            p.spawn(f.text("reposer le cube", 20.0, PLUM));
-        });
+        line(p, Cap::Of(Deed::Leave), "reposer le cube");
     });
 }
 
@@ -143,7 +168,7 @@ pub fn dash(p: &mut ChildSpawnerCommands, f: &Fonts, toy: &Toy, town: &Town, fre
         });
         if matches!(toy.phase, Phase::Done | Phase::Free) {
             p.spawn(panel(Node { padding: UiRect::axes(px(18), px(8)), ..row(12.0) }, PAPER, 20.0)).with_children(|p| {
-                key(p, f, "Entrée");
+                cap(p, Cap::Fixed("Entrée", GamepadButton::Start));
                 p.spawn(f.text("mélanger à nouveau", 22.0, PLUM));
             });
         }

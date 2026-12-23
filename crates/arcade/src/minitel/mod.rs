@@ -205,6 +205,10 @@ trait Service: Send + Sync {
     fn tick(&mut self, _dt: f32, _town: &Town) -> bool {
         false
     }
+    /// Ce que l'on peut avoir envie d'écrire ici, pour ceux qui n'ont pas de clavier sous la main.
+    fn phrases(&self) -> Vec<&'static str> {
+        vec![]
+    }
 }
 
 enum State {
@@ -224,6 +228,8 @@ pub struct Minitel {
     /// Combien de caractères sont arrivés.
     sent: f32,
     typed: String,
+    /// Ce texte vient de haut et bas, pas du clavier : on peut le remplacer sans rien faire perdre.
+    ready: bool,
     francs: f32,
     clock: f32,
     /// Un mot du terminal, en haut, un instant.
@@ -244,6 +250,7 @@ impl Default for Minitel {
             page: Page::new(),
             sent: 0.0,
             typed: String::new(),
+            ready: false,
             francs: 0.0,
             clock: 0.0,
             word: None,
@@ -257,7 +264,7 @@ impl Minitel {
     fn show(&mut self, town: &Town) {
         let mut p = Page::new();
         match &mut self.state {
-            State::Idle => idle(&mut p),
+            State::Idle => idle(&mut p, town),
             State::Dialing(_) => {
                 p.mid(10, 5, "APPEL EN COURS");
                 p.big((COLS - self.code.chars().count() as i32 * 2) / 2, 12, 7, 0, &self.code);
@@ -334,11 +341,46 @@ impl Minitel {
             && (self.typed.chars().count() as i32) < room
         {
             self.typed.push(c);
+            self.ready = false;
             out.bip(Sound::Key);
         }
     }
 
+    /// Haut et bas remplissent le champ sans clavier : un numéro, un code du sommaire, une lettre, ou une phrase toute prête.
+    fn spin(&mut self, up: i32, out: &mut Out) {
+        fn turn<'a>(all: &[&'a str], now: &str, by: i32) -> &'a str {
+            let n = all.len() as i32;
+            let k = all.iter().position(|a| *a == now).map_or(if by > 0 { 0 } else { n - 1 }, |k| (k as i32 + by).rem_euclid(n));
+            all[k as usize]
+        }
+        let ideas = if let State::On(s) = &self.state { s.phrases() } else { vec![] };
+        self.typed = match self.page.field {
+            Field::None => return,
+            Field::Digits { w, .. } => {
+                let top = 10_i32.pow(w.clamp(1, 4) as u32) - 1;
+                self.typed.parse::<i32>().map_or(1, |n| (n + up - 1).rem_euclid(top) + 1).to_string()
+            }
+            // Le code dont on ne parle pas se cache tout au bout de la liste.
+            Field::Code { .. } => {
+                let all: Vec<_> = services::CODES.iter().map(|c| c.0).chain([SECRET]).collect();
+                turn(&all, &self.typed, -up).into()
+            }
+            Field::Text { .. } if !ideas.is_empty() => turn(&ideas, &self.typed, -up).into(),
+            Field::Text { .. } => {
+                let k = self.typed.bytes().next().filter(u8::is_ascii_uppercase).map(|c| (c - b'A') as i32);
+                let k = k.map_or(if up < 0 { 0 } else { 25 }, |k| (k - up).rem_euclid(26));
+                ((b'A' + k as u8) as char).to_string()
+            }
+        };
+        self.ready = true;
+        out.bip(Sound::Key);
+    }
+
     fn buttons(&mut self, pad: &Pad, town: &Town, out: &mut Out) {
+        let up = pad.hit(key::UP) as i32 - pad.hit(key::DOWN) as i32;
+        if up != 0 && (town.thumbs || self.ready || self.typed.is_empty()) {
+            self.spin(up, out);
+        }
         let hit = [key::RUB, key::START, key::BACK, key::HOME, key::NEXT, key::PREV, key::AGAIN].into_iter().find(|k| pad.hit(*k));
         // Les flèches tournent les pages, comme un doigt sur le bord.
         let hit = hit.or(pad.hit(key::RIGHT).then_some(key::NEXT)).or(pad.hit(key::LEFT).then_some(key::PREV));
@@ -537,7 +579,7 @@ fn stamp(c: &mut Canvas, x: i32, y: i32, cell: Cell, lit: bool) {
 }
 
 /// L'écran d'accueil, avant d'appeler qui que ce soit.
-fn idle(p: &mut Page) {
+fn idle(p: &mut Page, town: &Town) {
     let mut art = Canvas::new(80, 27);
     art.clear(0);
     // Un petit Minitel, qui se regarde lui-même.
@@ -558,14 +600,14 @@ fn idle(p: &mut Page) {
     p.picture(0, 2, &art);
     p.big(9, 11, 7, 0, "BONSOIR ILE");
     p.mid(14, 5, "Composez le code du service,");
-    p.mid(15, 5, "puis la touche Envoi (Entrée)");
+    p.mid(15, 5, town.hands("puis la touche Envoi (Entrée)", "puis le bouton Envoi (A)"));
     p.tall(8, 17, 7, 0, "►");
     p.code_field(10, 18, 22);
     p.text(4, 20, 4, "3615 ILE");
     p.text(16, 20, 3, "le sommaire de l'île");
     p.text(4, 21, 4, "3611");
     p.text(16, 21, 3, "l'annuaire");
-    p.foot("Envoi : appeler     Échap : s'en aller");
+    p.foot(town.hands("Envoi : appeler     Échap : s'en aller", "Envoi : appeler     Vue : s'en aller"));
 }
 
 #[cfg(test)]
@@ -718,5 +760,39 @@ mod tests {
         assert_eq!(out.mails, vec!["Rendez-vous au phare".to_string()]);
         let out = drive(&mut m, "Encore", key::START, &town);
         assert!(out.mails.is_empty(), "un message par seconde, pas plus");
+    }
+
+    #[test]
+    fn arrows_never_eat_what_was_typed() {
+        let (mut m, mut town) = (Minitel::default(), town());
+        m.open("3615 AMIS", &town, &mut Out::default());
+        m.started = true;
+        let up = Pad { hit: key::UP, ..Pad::default() };
+        let step = |m: &mut Minitel, pad: &Pad, town: &Town| m.step(pad, 0.02, town, &mut Out::default());
+        for c in "Rendez-vous au phare".chars() {
+            step(&mut m, &Pad { typed: vec![c.into()], ..Pad::default() }, &town);
+        }
+        step(&mut m, &up, &town);
+        assert_eq!(m.typed, "Rendez-vous au phare");
+        // Avec une manette en main, haut et bas sont la seule façon d'écrire.
+        town.thumbs = true;
+        step(&mut m, &up, &town);
+        let first = m.typed.clone();
+        assert!(m.ready && first != "Rendez-vous au phare");
+        step(&mut m, &up, &town);
+        assert_ne!(m.typed, first);
+    }
+
+    #[test]
+    fn every_code_can_be_dialled_without_a_keyboard() {
+        let (mut m, town) = (Minitel::default(), town());
+        m.show(&town);
+        let mut seen = vec![];
+        for _ in 0..services::CODES.len() + 1 {
+            m.spin(-1, &mut Out::default());
+            seen.push(m.typed.clone());
+        }
+        assert_eq!(seen[0], "3615 ILE");
+        assert!(seen.last().is_some_and(|s| s == SECRET), "le code dont on ne parle pas vient en dernier : {seen:?}");
     }
 }

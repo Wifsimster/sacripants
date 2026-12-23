@@ -5,11 +5,13 @@ use bevy::ecs::system::NonSendMarker;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontWeight;
-use bevy::ui::Pressed;
+use bevy::ui::{Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::PrimaryWindow;
 use bevy::winit::WINIT_WINDOWS;
 use winit::window::Icon;
+
+use crate::controls::{Controls, Deed};
 
 pub const PLUM: u32 = 0x43154f;
 pub const DEEP: u32 = 0x2a0b36;
@@ -138,6 +140,10 @@ impl Motion {
 #[derive(Component, Clone, Copy)]
 pub struct Order(pub usize);
 
+/// Un cran en moins ou en plus : gauche et droite tournent le réglage sans avoir à viser l'un puis l'autre.
+#[derive(Component, Clone, Copy)]
+pub struct Nudge(pub i8);
+
 /// Le bouton visé, à la souris ou au clavier.
 #[derive(Resource, Default)]
 pub struct Pick(pub usize);
@@ -248,21 +254,68 @@ fn aim(all: Query<(&Hovered, &Order), Changed<Hovered>>, mut pick: ResMut<Pick>)
     }
 }
 
-/// Les flèches passent d'un bouton à l'autre, Entrée appuie dessus.
-fn keys(mut commands: Commands, mut keys: ResMut<ButtonInput<KeyCode>>, all: Query<(Entity, &Order)>, mut pick: ResMut<Pick>) {
-    let Some(last) = all.iter().map(|b| b.1.0).max() else { return };
-    let step = keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::ArrowRight]) as usize;
-    let back = keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::ArrowLeft]) as usize;
-    if step + back > 0 {
-        pick.0 = (pick.0.min(last) + step + (last + 1) * back - back) % (last + 1);
+/// Le voisin de `from` dans cette direction, parmi des boutons donnés par leur numéro et leur milieu. Au bord, on repart
+/// de l'autre côté.
+fn neighbour(from: Vec2, way: Vec2, all: &[(usize, Vec2)]) -> Option<usize> {
+    /// Deux boutons à moins de tant l'un de l'autre sont sur la même ligne.
+    const LINE: f32 = 26.0;
+    let gaps: Vec<_> = all.iter().map(|(k, at)| (*k, (at - from).dot(way), (at - from).perp_dot(way).abs())).collect();
+    let least = |list: Vec<(usize, f32)>| list.into_iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|a| a.0);
+    if way.y == 0.0 {
+        let near = gaps.iter().filter(|g| g.1 > 4.0 && g.2 < g.1).map(|g| (g.0, g.1 + 2.0 * g.2)).collect();
+        return least(near).or_else(|| least(gaps.iter().filter(|g| g.1 < -4.0 && g.2 < LINE).map(|g| (g.0, g.1)).collect()));
     }
-    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
-        && let Some((e, _)) = all.iter().find(|b| b.1.0 == pick.0)
-    {
-        commands.trigger(Activate { entity: e });
-        // Cet appui a servi : il ne doit pas en plus lancer la journée.
-        keys.clear_just_pressed(KeyCode::Enter);
-        keys.clear_just_pressed(KeyCode::NumpadEnter);
+    // De haut en bas, aucune ligne n'est sautée : la plus proche, puis son bouton le mieux aligné.
+    let ahead: Vec<_> = gaps.iter().filter(|g| g.1 > LINE).collect();
+    let rows = if ahead.is_empty() { gaps.iter().filter(|g| g.1 < -LINE).collect() } else { ahead };
+    let first = rows.iter().map(|g| g.1).min_by(f32::total_cmp)?;
+    least(rows.iter().filter(|g| g.1 < first + LINE).map(|g| (g.0, g.2)).collect())
+}
+
+type Place = (Entity, &'static Order, &'static ComputedNode, &'static UiGlobalTransform, &'static UiTransform, Option<&'static Nudge>);
+
+/// Les flèches, la croix ou le stick passent d'un bouton à l'autre ; Entrée ou A appuie dessus.
+fn keys(
+    mut commands: Commands,
+    (mut controls, mut raw): (ResMut<Controls>, ResMut<ButtonInput<KeyCode>>),
+    all: Query<Place>,
+    mut pick: ResMut<Pick>,
+) {
+    let ways = [(Deed::Up, Vec2::NEG_Y), (Deed::Down, Vec2::Y), (Deed::Prev, Vec2::NEG_X), (Deed::Next, Vec2::X)];
+    let way = ways.into_iter().find(|w| controls.hit(w.0)).map(|w| w.1);
+    let mut press = controls.hit(Deed::Ok);
+    if way.is_none() && !press {
+        return;
+    }
+    let Some(now) = all.iter().find(|b| b.1.0 == pick.0).or_else(|| all.iter().min_by_key(|b| b.1.0)) else { return };
+    pick.0 = now.1.0;
+    if let Some(way) = way {
+        let by = way.x as i8;
+        match now.5 {
+            Some(Nudge(n)) if by != 0 => {
+                if *n != by {
+                    pick.0 = pick.0.saturating_add_signed(by as isize);
+                }
+                press = true;
+            }
+            _ => {
+                // Sa place une fois posé, même s'il est encore en train d'arriver.
+                let middle = |b: &<Place as bevy::ecs::query::QueryData>::Item<'_, '_>| {
+                    let own = |v: Val| if let Val::Px(x) = v { x } else { 0.0 };
+                    let t = b.4.translation;
+                    b.3.translation * b.2.inverse_scale_factor() - vec2(own(t.x), own(t.y))
+                };
+                let list: Vec<_> = all.iter().filter(|b| b.1.0 != pick.0).map(|b| (b.1.0, middle(&b))).collect();
+                pick.0 = neighbour(middle(&now), way, &list).unwrap_or(pick.0);
+            }
+        }
+    }
+    if press && let Some(b) = all.iter().find(|b| b.1.0 == pick.0) {
+        commands.trigger(Activate { entity: b.0 });
+        // Cet appui a servi : il ne doit pas en plus lancer la journée, ni faire sauter le personnage.
+        controls.eat();
+        raw.clear_just_pressed(KeyCode::Enter);
+        raw.clear_just_pressed(KeyCode::NumpadEnter);
     }
 }
 
@@ -290,5 +343,26 @@ fn shake(
                 paint.0 = c;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_go_where_they_point() {
+        // Deux colonnes de trois lignes, et une dernière ligne d'un seul bouton, à gauche.
+        let mut all: Vec<_> = (0..6).map(|k| (k, vec2((k % 2) as f32 * 300.0, (k / 2) as f32 * 60.0))).collect();
+        all.push((6, vec2(20.0, 180.0)));
+        let from = |k: usize, way: Vec2| {
+            let rest: Vec<_> = all.iter().copied().filter(|b| b.0 != k).collect();
+            neighbour(all[k].1, way, &rest)
+        };
+        assert_eq!((from(0, Vec2::X), from(0, Vec2::Y), from(3, Vec2::NEG_X), from(3, Vec2::NEG_Y)), (Some(1), Some(2), Some(2), Some(1)));
+        // Du bas d'une colonne, on passe par la dernière ligne sans la sauter ; du bord, on fait le tour.
+        assert_eq!((from(5, Vec2::Y), from(6, Vec2::Y), from(0, Vec2::NEG_Y), from(1, Vec2::X)), (Some(6), Some(0), Some(6), Some(0)));
+        // Rien à côté : on ne bouge pas.
+        assert_eq!((from(6, Vec2::NEG_X), neighbour(Vec2::ZERO, Vec2::X, &[])), (None, None));
     }
 }

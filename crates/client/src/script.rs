@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
+use bevy::input::gamepad::{
+    GamepadConnection, GamepadConnectionEvent, RawGamepadAxisChangedEvent, RawGamepadButtonChangedEvent, RawGamepadEvent,
+};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::touch::TouchPhase;
@@ -36,6 +39,11 @@ enum Step {
     /// Appuie pendant tant de secondes.
     Hold(KeyCode, f32),
     Click(MouseButton, f32),
+    /// Branche une manette, puis enfonce un bouton pendant tant de secondes, ou pousse un stick et l'y laisse.
+    Plug,
+    Press(GamepadButton, f32),
+    /// Le stick gauche si vrai, le droit sinon.
+    Lean(bool, Vec2),
     /// Met le curseur sur une touche du cadran : `signe1` à `signe7` dans l'ordre de l'adresse, `dome` ou `effacer`.
     Point(String),
     /// Se pose devant le villageois, la bête ou l'objet le plus proche de ce nom, et le regarde.
@@ -91,6 +99,8 @@ fn code(name: &str) -> Option<KeyCode> {
         "B" => KeyB,
         "Q" => KeyQ,
         "R" => KeyR,
+        "T" => KeyT,
+        "X" => KeyX,
         "1" => Digit1,
         "2" => Digit2,
         "3" => Digit3,
@@ -99,6 +109,7 @@ fn code(name: &str) -> Option<KeyCode> {
         "6" => Digit6,
         "Espace" => Space,
         "Maj" => ShiftLeft,
+        "Ctrl" => ControlLeft,
         "Tab" => Tab,
         "Entree" => Enter,
         "Echap" => Escape,
@@ -115,6 +126,30 @@ fn code(name: &str) -> Option<KeyCode> {
     })
 }
 
+/// Un bouton de manette, sous son nom Xbox. Les flèches sont celles de la croix.
+fn button(name: &str) -> Option<GamepadButton> {
+    use GamepadButton::*;
+    Some(match name {
+        "A" => South,
+        "B" => East,
+        "X" => West,
+        "Y" => North,
+        "LB" => LeftTrigger,
+        "RB" => RightTrigger,
+        "LT" => LeftTrigger2,
+        "RT" => RightTrigger2,
+        "L3" => LeftThumb,
+        "R3" => RightThumb,
+        "Vue" => Select,
+        "Menu" => Start,
+        "Haut" => DPadUp,
+        "Bas" => DPadDown,
+        "Gauche" => DPadLeft,
+        "Droite" => DPadRight,
+        _ => return None,
+    })
+}
+
 fn parse(text: &str) -> Result<VecDeque<Step>, String> {
     let numbers = |s: &str| -> Vec<f32> { s.split(',').filter_map(|v| v.trim().parse().ok()).collect() };
     let one = |s: &str| {
@@ -126,6 +161,12 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "tiens" => Step::Hold(code(first)?, long.parse().ok()?),
             "clic" => Step::Click(MouseButton::Left, long.parse().or(first.parse()).unwrap_or(0.07)),
             "clicdroit" => Step::Click(MouseButton::Right, long.parse().or(first.parse()).unwrap_or(0.07)),
+            "manette" => Step::Plug,
+            "bouton" => Step::Press(button(first)?, if long.is_empty() { 0.1 } else { long.parse().ok()? }),
+            "stick" => match (first, &numbers(long)[..]) {
+                ("gauche" | "droit", [x, y]) => Step::Lean(first == "gauche", vec2(*x, *y)),
+                _ => return None,
+            },
             "va" => match numbers(rest)[..] {
                 [x, z] => Step::Go(vec2(x, z), None),
                 [x, z, y] => Step::Go(vec2(x, z), Some(y)),
@@ -187,14 +228,20 @@ pub fn asked() -> Option<ScriptPlugin> {
 pub struct ScriptPlugin(VecDeque<Step>);
 
 #[derive(Resource)]
-struct Script {
+pub struct Script {
     left: VecDeque<Step>,
     /// Secondes passées sur le geste en cours.
     spent: f32,
     begun: bool,
     /// Durées des images, pour la mesure en cours.
     frames: Vec<f32>,
+    /// La manette que l'on fait semblant de tenir.
+    pad: Option<Entity>,
 }
+
+/// Le moment de l'image où les gestes sont rejoués : ce qui lit les touches passe après.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Played;
 
 /// Vrai quand plus aucun shader ne se compile : avant, l'image est noire ou incomplète.
 #[derive(Resource, Clone, Default)]
@@ -212,8 +259,8 @@ impl Plugin for ScriptPlugin {
             // En fin d'image : plus tôt, les shaders tout juste demandés ne sont pas encore comptés.
             render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
-        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
-            .add_systems(PreUpdate, play.after(InputSystems));
+        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![], pad: None })
+            .add_systems(PreUpdate, play.after(InputSystems).in_set(Played));
     }
 }
 
@@ -222,13 +269,15 @@ fn play(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut script: ResMut<Script>,
-    (mut keys, mut mouse, mut typed, mut pointer, mut moves, mut wheel): (
+    (mut keys, mut mouse, mut typed, mut pointer, mut moves, mut wheel, mut plug, mut raw): (
         ResMut<ButtonInput<KeyCode>>,
         ResMut<ButtonInput<MouseButton>>,
         MessageWriter<KeyboardInput>,
         MessageWriter<WindowEvent>,
         MessageWriter<CursorMoved>,
         MessageWriter<MouseWheel>,
+        MessageWriter<GamepadConnectionEvent>,
+        MessageWriter<RawGamepadEvent>,
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
     (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
@@ -271,6 +320,42 @@ fn play(
                 pointer.write(WindowEvent::MouseButtonInput(MouseButtonInput { button: b, state, window: screen }));
             }
             over
+        }
+        Step::Plug => {
+            if !begun {
+                let gamepad = commands.spawn_empty().id();
+                let connection = GamepadConnection::Connected { name: "Manette d'essai".into(), vendor_id: None, product_id: None };
+                plug.write(GamepadConnectionEvent { gamepad, connection });
+                script.pad = Some(gamepad);
+            }
+            script.spent > 0.2
+        }
+        Step::Press(b, s) => {
+            let over = script.spent >= s;
+            let mut push = |value: f32| {
+                if let Some(pad) = script.pad {
+                    raw.write(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(pad, b, value)));
+                }
+            };
+            if !begun {
+                push(1.0);
+            } else if over {
+                push(0.0);
+            }
+            begun && over
+        }
+        Step::Lean(left, to) => {
+            let axes = if left {
+                [GamepadAxis::LeftStickX, GamepadAxis::LeftStickY]
+            } else {
+                [GamepadAxis::RightStickX, GamepadAxis::RightStickY]
+            };
+            if let Some(pad) = script.pad {
+                for (axis, value) in axes.into_iter().zip(to.to_array()) {
+                    raw.write(RawGamepadEvent::Axis(RawGamepadAxisChangedEvent::new(pad, axis, value)));
+                }
+            }
+            true
         }
         Step::Point(what) => {
             let nth = what.strip_prefix("signe").and_then(|n| n.parse::<usize>().ok());
@@ -469,6 +554,9 @@ mod tests {
         assert_eq!(s[4], Step::Click(MouseButton::Left, 0.4));
         assert_eq!(s[5], Step::Go(vec2(5.5, -63.0), None));
         assert_eq!(parse("ecris 3615 ILE").unwrap()[0], Step::Write("3615 ILE".into()));
-        assert!(parse("danse").unwrap_err().contains("danse"));
+        let s = parse("manette; bouton RT 0.8; bouton Haut; stick gauche 0,-1").unwrap();
+        assert_eq!((&s[1], &s[2]), (&Step::Press(GamepadButton::RightTrigger2, 0.8), &Step::Press(GamepadButton::DPadUp, 0.1)));
+        assert_eq!(s[3], Step::Lean(true, vec2(0.0, -1.0)));
+        assert!(parse("danse").unwrap_err().contains("danse") && parse("bouton Z").is_err());
     }
 }

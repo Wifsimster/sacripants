@@ -629,7 +629,7 @@ impl Game for Bricks {
                 banner(c, 146, &format!("MUR {}", self.run.level), WALLS[k % WALLS.len()].0);
             }
             Phase::Play if self.balls.iter().any(|b| b.stuck.is_some()) && self.clock % 1.0 < 0.65 => {
-                c.shout_mid(W / 2, 176, "ESPACE pour lancer", ink::PAPER);
+                c.shout_mid(W / 2, 176, "UN BOUTON pour lancer", ink::PAPER);
             }
             Phase::Clear(_) => banner(c, 120, "TOUT MANGÉ !", ""),
             _ => {}

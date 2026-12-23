@@ -32,3 +32,5 @@
 - **Ce que l'on tient doit dire à quoi il sert.** La pelle et la fusée fonctionnaient, mais rien ne le montrait. Règle : une bulle
   avec le bouton de la souris pour tout objet utilisable.
 - **Rien ne s'ouvre à l'écran pendant que quelqu'un joue.** Les essais passent par un bureau caché.
+- **Un appui ne sert qu'une fois.** Ce qui répond en premier (la question posée, puis la page, puis les jambes) mange l'appui.
+  Et ce qui était déjà tenu quand une page s'ouvre ne compte pas pour elle.

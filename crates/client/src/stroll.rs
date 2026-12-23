@@ -11,6 +11,7 @@ use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
 use world::{Did, Intent, Island, Repose, Scene, Walker};
 
+use crate::controls::{Controls, Deed};
 use crate::eye::Eye;
 use crate::hud::decide;
 use crate::look::specks::{Sort, Speck, Specks};
@@ -320,8 +321,8 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
 // ------------------------------------------------------------ le regard
 
 fn look_around(
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
+    time: Res<Time>,
+    (motion, scroll, controls): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>, Res<Controls>),
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     focus: Res<Focus>,
     set: Res<Settings>,
@@ -330,30 +331,33 @@ fn look_around(
     if focus.pointer || cursor.single().is_ok_and(|c| c.visible) {
         return;
     }
-    let quick = set.mouse as f32 / 5.0;
-    eye.yaw -= motion.delta.x * 0.0032 * quick;
-    eye.pitch = (eye.pitch + motion.delta.y * 0.0028 * quick * if set.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.35);
+    // La souris donne un angle, le stick une vitesse.
+    let stick = controls.gaze * vec2(3.1, -2.1) * time.delta_secs().min(0.1) * (set.stick as f32 / 100.0);
+    let turn = motion.delta * vec2(0.0032, 0.0028) * (set.sense as f32 / 100.0) + stick;
+    eye.yaw -= turn.x;
+    eye.pitch = (eye.pitch + turn.y * if set.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.35);
     eye.far = (eye.far - scroll.delta.y * 0.6).clamp(2.6, 12.0);
+    if controls.hit(Deed::Zoom) {
+        const STEPS: [f32; 3] = [3.4, 6.2, 10.0];
+        eye.far = STEPS.into_iter().find(|s| *s > eye.far + 0.3).unwrap_or(STEPS[0]);
+    }
 }
 
-const KONAMI: [KeyCode; 10] = [
-    KeyCode::ArrowUp,
-    KeyCode::ArrowUp,
-    KeyCode::ArrowDown,
-    KeyCode::ArrowDown,
-    KeyCode::ArrowLeft,
-    KeyCode::ArrowRight,
-    KeyCode::ArrowLeft,
-    KeyCode::ArrowRight,
-    KeyCode::KeyB,
+/// Un vieux code secret, au clavier et à la manette.
+const KONAMI: [(KeyCode, GamepadButton); 10] = {
+    const UP: (KeyCode, GamepadButton) = (KeyCode::ArrowUp, GamepadButton::DPadUp);
+    const DOWN: (KeyCode, GamepadButton) = (KeyCode::ArrowDown, GamepadButton::DPadDown);
+    const LEFT: (KeyCode, GamepadButton) = (KeyCode::ArrowLeft, GamepadButton::DPadLeft);
+    const RIGHT: (KeyCode, GamepadButton) = (KeyCode::ArrowRight, GamepadButton::DPadRight);
     // La touche A d'un clavier français est à la place du Q américain.
-    KeyCode::KeyQ,
-];
+    let (b, a) = ((KeyCode::KeyB, GamepadButton::East), (KeyCode::KeyQ, GamepadButton::South));
+    [UP, UP, DOWN, DOWN, LEFT, RIGHT, LEFT, RIGHT, b, a]
+};
 
 // ------------------------------------------------------------ les pieds
 
 fn steer(
-    (time, keys): (Res<Time>, Res<ButtonInput<KeyCode>>),
+    (time, keys, controls): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Controls>),
     (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
     (mut hero, mut eye, mut specks, mut toys): (ResMut<Hero>, ResMut<Eye>, ResMut<Specks>, ResMut<Toys>),
     (mut hour, rod): (ResMut<Hour>, Res<Rod>),
@@ -364,29 +368,26 @@ fn steer(
     let me = party.me().cloned();
     let ceremony = matches!(party.stage(), Some(Stage::Ceremony(_)));
 
-    // Les touches par leur place : ZQSD sur un clavier français, WASD ailleurs.
-    let axis = |a: [KeyCode; 2], b: [KeyCode; 2]| keys.any_pressed(a) as i32 as f32 - keys.any_pressed(b) as i32 as f32;
-    let mut held = vec2(
-        axis([KeyCode::KeyD, KeyCode::ArrowRight], [KeyCode::KeyA, KeyCode::ArrowLeft]),
-        axis([KeyCode::KeyW, KeyCode::ArrowUp], [KeyCode::KeyS, KeyCode::ArrowDown]),
-    );
-    let mut jump = keys.just_pressed(KeyCode::Space);
+    let mut held = controls.walk;
+    let mut jump = controls.hit(Deed::Jump);
     if focus.busy || ceremony {
         (held, jump) = (Vec2::ZERO, false);
     }
-    if let Some(k) = keys.get_just_pressed().next() {
-        hero.konami = if *k == KONAMI[hero.konami] { hero.konami + 1 } else { (*k == KONAMI[0]) as usize };
+    if keys.get_just_pressed().next().is_some() || controls.pad_any() {
+        let good = |k: usize| keys.just_pressed(KONAMI[k].0) || controls.pad_hit(KONAMI[k].1);
+        hero.konami = if good(hero.konami) { hero.konami + 1 } else { good(0) as usize };
         if hero.konami == KONAMI.len() {
             (hero.konami, toys.big_heads) = (0, !toys.big_heads);
             party.act(Act::Found(secret::KONAMI as u8));
         }
     }
     // Deux coups brefs vers l'avant : les bras en arrière, et on file.
-    if keys.any_just_pressed([KeyCode::KeyW, KeyCode::ArrowUp]) {
+    if controls.hit(Deed::Ahead) {
         hero.ninja = now - hero.tap < 0.28;
         hero.tap = now;
     }
-    hero.ninja &= held.y > 0.0;
+    hero.ninja |= controls.down(Deed::Dash);
+    hero.ninja &= held != Vec2::ZERO;
     hero.stun = (hero.stun - dt).max(0.0);
 
     let made = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.hold?)).map(|p| p.make());
@@ -470,7 +471,8 @@ fn steer(
         if hero.stun > 0.0 || frozen || rod.fight.is_some() {
             (dir, jump) = (Vec2::ZERO, false);
         }
-        let calm = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        // Un stick à peine poussé, c'est la pointe des pieds.
+        let calm = controls.down(Deed::Tiptoe) || held != Vec2::ZERO && held.length() < 0.55;
         let speed = match () {
             _ if hero.glow > 0.0 => 0.35,
             _ if carrying || made.is_some_and(|m| m.heavy()) => 0.72,
@@ -487,7 +489,7 @@ fn steer(
             Some(Fx::Tiny) => (-0.12, 0.0),
             _ => (0.0, 0.0),
         };
-        let held = keys.pressed(KeyCode::Space) && !focus.busy;
+        let held = controls.down(Deed::Jump) && !focus.busy;
         let intent = Intent { dir, run: !calm, jump, held, glide: hen, speed, spring, light };
         hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
         let w = &hero.walker;
@@ -700,7 +702,7 @@ fn aim(party: &Party, from: Vec3, look: Vec3, shot: Shot) -> Vec3 {
 
 fn hands(
     time: Res<Time>,
-    (keys, mouse): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
+    controls: Res<Controls>,
     (party, focus): (Res<Party>, Res<Focus>),
     eye: Res<Eye>,
     mut hero: ResMut<Hero>,
@@ -708,12 +710,10 @@ fn hands(
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
     let Some(me) = party.me() else { return };
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
     if !focus.asked
         && !focus.busy
         && hero.stun <= 0.0
-        && let Some(k) = digits.iter().position(|d| keys.just_pressed(*d))
-        && let Some(e) = game::Emote::from_u8(k as u8)
+        && let Some(e) = controls.number.and_then(game::Emote::from_u8).or(controls.mood)
     {
         party.act(Act::Emote(e));
     }
@@ -740,28 +740,28 @@ fn hands(
         party.act(Act::Dig);
     }
     if let Some(tool) = tool.filter(|_| hero.power.is_none() && now > hero.ready) {
-        // Un outil sert au clic gauche. La pelle continue tant que l'on tient le bouton.
-        if tool == Item::Shovel && mouse.pressed(MouseButton::Left) && hero.walker.grounded {
+        // La pelle continue tant que l'on tient le bouton.
+        if tool == Item::Shovel && controls.down(Deed::Hit) && hero.walker.grounded {
             (hero.ready, hero.spade) = (now + 0.66, Some(now + 0.24));
             hero.walker.yaw = face;
             hero.does(Stance::Dig, now + 0.52);
-        } else if tool != Item::Shovel && mouse.just_pressed(MouseButton::Left) {
+        } else if tool != Item::Shovel && controls.hit(Deed::Hit) {
             hero.ready = now + 0.4;
             party.act(Act::Eat);
         }
     }
     if full {
         // Le reste se lance, avec l'un ou l'autre bouton. Plus on tient, plus ça part loin.
-        let throws = |b: MouseButton| b == MouseButton::Right || tool.is_none();
-        let both = [MouseButton::Left, MouseButton::Right];
-        if both.into_iter().any(|b| throws(b) && mouse.just_pressed(b)) {
+        let throws = |d: Deed| d == Deed::Aim || tool.is_none();
+        let both = [Deed::Hit, Deed::Aim];
+        if both.into_iter().any(|d| throws(d) && controls.hit(d)) {
             hero.power = Some(0.0);
         }
         if let Some(p) = hero.power {
             hero.walker.yaw = face;
             let p = (p + dt / 0.8).min(1.0);
             hero.power = Some(p);
-            if !both.into_iter().any(|b| throws(b) && mouse.pressed(b)) {
+            if !both.into_iter().any(|d| throws(d) && controls.down(d)) {
                 hero.power = None;
                 let dir = (look + Vec3::Y * 0.3).normalize();
                 party.act(Act::Throw { dir: dir.to_array(), power: p });
@@ -770,7 +770,7 @@ fn hands(
         }
     } else {
         hero.power = None;
-        if mouse.just_pressed(MouseButton::Left) && now > hero.ready {
+        if controls.hit(Deed::Hit) && now > hero.ready {
             hero.ready = now + 0.34;
             hero.walker.yaw = face;
             hero.does(Stance::Punch, now + 0.24);
@@ -779,16 +779,15 @@ fn hands(
     }
 
     let from = hero.walker.at + Vec3::Y * 1.1;
-    let right = mouse.just_pressed(MouseButton::Right);
     if me.snow > 0 && !full {
         hero.glow = 0.0;
-        if mouse.pressed(MouseButton::Right) && now > hero.ready {
+        if controls.down(Deed::Aim) && now > hero.ready {
             hero.ready = now + 0.36;
             hero.walker.yaw = face;
             hero.does(Stance::Throw, now + 0.16);
             party.act(Act::Snowball { dir: aim(&party, from, look, Shot::Snow).to_array() });
         }
-    } else if full || !mouse.pressed(MouseButton::Right) || (hero.glow == 0.0 && !right) {
+    } else if full || !controls.down(Deed::Aim) || (hero.glow == 0.0 && !controls.hit(Deed::Aim)) {
         // Sans neige en poche, garder le bouton enfoncé rassemble une drôle de lumière.
         if hero.glow >= 1.0 && !full {
             hero.walker.yaw = face;

@@ -513,7 +513,13 @@ impl Web {
         let over = pad.at;
         self.hover = over.and_then(|(x, y)| self.link_at(x, y));
         if let Some(at) = self.mines_at() {
-            if let Some(time) = self.mines.step(pad, dt, at, out) {
+            // Les flèches choisissent une case : le lien que l'on visait n'est plus visé. Sinon, le bouton va au lien.
+            if (pad.hit & (key::UP | key::DOWN | key::LEFT | key::RIGHT)) != 0 {
+                self.focus = None;
+            }
+            let link = self.focus.is_some() && pad.hit(key::START);
+            let own = Pad { hit: pad.hit & !if link { key::A } else { 0 }, ..pad.clone() };
+            if let Some(time) = self.mines.step(&own, dt, at, out) {
                 let tag = if town.tag.len() == 3 { town.tag.clone() } else { crate::tag_of(&town.name) };
                 out.scores.push(Score { feat: Feat::Mines, points: time, tag });
             }
@@ -1023,5 +1029,24 @@ mod tests {
         web.doc.links[0] = "faq".into();
         web.step(&Pad { hit: key::START, ..Pad::default() }, 0.02, &town, &mut out);
         assert!(web.here.at == "faq" && web.past.last().is_some_and(|p| p.at == from));
+    }
+
+    /// À la manette, un seul bouton sert aux liens et aux cases : il ne doit jamais faire les deux.
+    #[test]
+    fn one_button_does_not_both_dig_and_start_over() {
+        let (mut web, town, mut out) = surf();
+        web.go("mines", &town, &mut out);
+        web.age = web.whole;
+        let both = Pad { hit: key::START | key::A, ..Pad::default() };
+        web.step(&Pad { hit: key::TAB, ..Pad::default() }, 0.02, &town, &mut out);
+        web.step(&Pad { hit: key::LEFT, ..Pad::default() }, 0.02, &town, &mut out);
+        assert_eq!(web.focus, None, "la croix quitte les liens pour les cases");
+        web.step(&both, 0.02, &town, &mut out);
+        assert!(web.here.at == "mines" && web.mines.opened() > 0, "la case s'ouvre, et la grille reste");
+        web.step(&Pad { hit: key::TAB, ..Pad::default() }, 0.02, &town, &mut out);
+        web.doc.links[0] = "mute".into();
+        let open = web.mines.opened();
+        web.step(&both, 0.02, &town, &mut out);
+        assert!(web.mute && web.mines.opened() == open, "le lien, et rien que lui");
     }
 }

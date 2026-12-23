@@ -284,7 +284,7 @@ impl Game {
                     self.bring(who, at, forts[1 - k].yaw + std::f32::consts::PI);
                 }
                 f.target = Some(col);
-                "Tout le monde au col ! Une touche, un point. Clic droit pour lancer.".into()
+                "Tout le monde au col ! Une touche, un point.".into()
             }
             FlashKind::Fishing => {
                 let pier = self.island.spot("ponton").at;

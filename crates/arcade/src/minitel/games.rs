@@ -549,6 +549,31 @@ impl Service for Quest {
         p.text_field(3, 22, 34);
         p.foot("Envoi : agir   Suite : aide   « sac »");
     }
+    /// Les chemins, puis ce qu'il y a à faire ici, mêlé à ce qui ne sert à rien : il faut bien chercher un peu.
+    fn phrases(&self) -> Vec<&'static str> {
+        let here = self.here();
+        let way = |c: char| match c {
+            'N' => "nord",
+            'S' => "sud",
+            'E' => "est",
+            'O' => "ouest",
+            'H' => "monter",
+            _ => "descendre",
+        };
+        let mut all: Vec<_> = WAYS.iter().filter(|w| w.0 == here).map(|w| way(w.1)).collect();
+        all.extend(match here {
+            Beach => ["nager", "creuser"],
+            Path => ["prendre le trèfle", "manger"],
+            Square => ["prendre la baguette", "crier"],
+            Hall => ["prendre la lampe", "prendre le discours"],
+            Meadow => ["prendre la clef", "donner le trèfle"],
+            Gate => ["ouvrir la porte", "donner la baguette"],
+            Stairs => ["allumer la lampe", "crier"],
+            Lantern => ["ouvrir le coffre", "dormir"],
+        });
+        all.extend(["enlever mes chaussures", "regarder", "sac", "aide"]);
+        all
+    }
     fn ask(&mut self, ask: Ask, _town: &Town, out: &mut Out) -> Go {
         match ask {
             Ask::Back => return Go::Home,
@@ -603,6 +628,38 @@ mod tests {
             q.act(m);
         }
         assert_eq!(q.here(), Lantern);
+        assert!(q.did("coffre"), "{:?}", q.done);
+    }
+
+    /// Tout ce qu'il faut dire se trouve dans les phrases toutes prêtes : l'aventure se finit sans clavier.
+    #[test]
+    fn it_can_be_finished_without_a_keyboard() {
+        let mut q = Quest::new();
+        let moves = [
+            "nord",
+            "prendre le trèfle",
+            "nord",
+            "prendre la baguette",
+            "enlever mes chaussures",
+            "nord",
+            "prendre la lampe",
+            "sud",
+            "sud",
+            "est",
+            "donner le trèfle",
+            "ouest",
+            "ouest",
+            "donner la baguette",
+            "ouvrir la porte",
+            "monter",
+            "allumer la lampe",
+            "monter",
+            "ouvrir le coffre",
+        ];
+        for m in moves {
+            assert!(q.phrases().contains(&m) && m.chars().count() <= 34, "« {m} » manque dans {:?}", q.here());
+            q.act(m);
+        }
         assert!(q.did("coffre"), "{:?}", q.done);
     }
 

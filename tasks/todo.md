@@ -110,7 +110,17 @@ l'écran. Trouvé en jouant : un villageois planté devant le Minitel prenait la
 écoutés ici, et la difficulté des sept jeux reste à juger par de vrais joueurs.
 
 **Lot « commandes »**
-- [ ] La manette Xbox, les touches au choix dans le menu, la sensibilité de la souris
+- [x] La manette Xbox : marcher, regarder, tous les gestes, les menus, les énigmes, les trois écrans, les vibrations
+- [x] Les touches du clavier et les boutons au choix, avec échange quand la touche est déjà prise
+- [x] La sensibilité de la souris et du stick, de 5 à 500 %
+
+Vérifié dans le vrai jeu, avec une manette simulée : menus, marche, bulles, énigme du Sphinx, radio, neige, borne, Minitel, cube,
+réattribution et annulation. Trouvé en jouant : ouvrir la page des touches fermait le jeu (un essai ouvre maintenant toutes les
+pages), les écrans parlaient encore du clavier. Aucune vraie manette n'a pu être branchée ici : les vibrations restent à sentir.
+
+La relecture a trouvé douze défauts, tous corrigés, avec des essais qui branchent un clavier et une manette pour de faux : sauter
+répondait à la question qui surgissait, un geste mis sur A partait avec la réponse, mettre en pause en courant faisait défiler le
+menu, les touches d'un clavier américain gardaient leur nom français, une valeur abîmée effaçait tous les réglages.
 
 **Lot « transports »**
 - [ ] Le vélo, qu'on doit pouvoir enfourcher

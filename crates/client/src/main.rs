@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod caps;
 mod cast;
+mod controls;
 mod decor;
 mod effects;
 mod eye;
@@ -79,6 +81,8 @@ fn main() {
         holidays::HolidaysPlugin,
         sound::SoundPlugin,
         screens::ScreensPlugin,
+        controls::ControlsPlugin,
+        caps::CapsPlugin,
     ));
     if photo {
         app.insert_resource(menu::Menu::photo());

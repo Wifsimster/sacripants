@@ -337,7 +337,10 @@ fn sweeper(town: &Town) -> Doc {
     (d.x, d.w) = (16 + mines::W + 14, w - mines::W - 14);
     d.p("*Dix-huit œufs pourris* sont cachés dans la paille.");
     d.p("Un chiffre dit combien d'œufs touchent sa case.");
-    d.p("*Clic :* fouiller. *Clic droit :* un drapeau. Au clavier : flèches, Espace, et B.");
+    d.p(town.hands(
+        "*Clic :* fouiller. *Clic droit :* un drapeau. Au clavier : flèches, Espace, et B.",
+        "*A :* fouiller. *X :* un drapeau. Le stick droit promène la flèche.",
+    ));
     d.p("Un clic sur un chiffre servi ouvre ses voisines.");
     d.flow("[redo|Nouvelle grille]", false);
     d.gap(5);
