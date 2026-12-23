@@ -5,6 +5,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
 pub use game::{Looks, Stance};
+use world::noise::Dice;
 
 use crate::look::Paints;
 use crate::look::library::{Library, WHITE, piece};
@@ -14,6 +15,19 @@ pub const HAIR: [u32; 9] = [0x5a3a22, 0x2e2a28, 0xc98a3a, 0xe8c66a, 0xa14a2a, 0x
 pub const CLOTH: [u32; 10] = [0xe4572e, 0x4f86c6, 0x76b041, 0xe8a93a, 0xa56cc1, 0x3fb8af, 0xe77fa1, 0x8a6f4d, 0x3c4a6e, 0xf0ead8];
 pub const HAIRS: u8 = 8;
 pub const TORSOS: u8 = 3;
+
+/// Un enfant tiré au sort.
+pub fn anyone(dice: &mut Dice) -> Looks {
+    let mut one = |n: usize| dice.index(n) as u8;
+    Looks {
+        skin: one(SKIN.len()),
+        hair: one(HAIRS as usize),
+        hair_color: one(HAIR.len()),
+        cloth: one(CLOTH.len()),
+        torso: one(TORSOS as usize),
+        ..default()
+    }
+}
 
 /// La tête et la tenue de quelqu'un.
 #[derive(Component, Clone, Copy, PartialEq)]

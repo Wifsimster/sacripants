@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use game::Looks;
+use game::{Looks, MAX_NAME};
+use world::noise::Dice;
 
-pub const MAX_NAME: usize = 14;
+use crate::rig::anyone;
 
 #[derive(Resource, Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -68,6 +69,11 @@ impl Settings {
         s.name = s.name.chars().take(MAX_NAME).collect();
         if s.token == [0; 16] {
             s.token = net::token();
+            // Première fois : une tête au hasard, sinon tous les nouveaux venus seraient jumeaux.
+            if s.looks == Looks::default() {
+                let [a, b, c, d, ..] = s.token;
+                s.looks = anyone(&mut Dice::new(u32::from_le_bytes([a, b, c, d])));
+            }
             s.save();
         }
         s

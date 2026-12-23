@@ -207,7 +207,8 @@ fn shrink(
         Screen,
         ImageNode::new(handle),
         Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
-        GlobalZIndex(-1),
+        // Derrière tout, même les noms.
+        GlobalZIndex(-2),
         Pickable::IGNORE,
     ));
 }

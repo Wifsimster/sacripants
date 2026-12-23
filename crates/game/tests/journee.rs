@@ -1023,3 +1023,20 @@ fn eight_robots_play_a_whole_day() {
     }
     assert_eq!(g.stage, Stage::Lobby);
 }
+
+#[test]
+fn namesakes_get_a_number() {
+    let mut g = Game::new(island(), 3);
+    let name = |g: &Game, id: u8| g.player(id).unwrap().info.name.clone();
+    for (k, n) in ["", "", "Léo", "léo", "Barbe-Rousse !", "Barbe-Rousse !"].into_iter().enumerate() {
+        g.join(n, Looks::default(), [k as u8 + 1; 16]).unwrap();
+    }
+    let all: Vec<String> = (0..6).map(|k| name(&g, k)).collect();
+    assert_eq!(all, ["Sacripant", "Sacripant 2", "Léo", "léo 2", "Barbe-Rousse !", "Barbe-Rousse 2"]);
+    // Revenir ou changer de tenue garde le même numéro.
+    g.join("", Looks::default(), [2; 16]).unwrap();
+    g.act(3, Act::Looks("léo".into(), Looks::default()));
+    assert_eq!((name(&g, 1), name(&g, 3)), ("Sacripant 2".into(), "léo 2".into()));
+    g.act(3, Act::Looks("Lila".into(), Looks::default()));
+    assert_eq!(name(&g, 3), "Lila");
+}

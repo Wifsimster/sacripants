@@ -971,9 +971,12 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
     postcard::from_bytes(bytes).ok()
 }
 
+/// La longueur d'un nom, en lettres.
+pub const MAX_NAME: usize = 14;
+
 /// Un nom présentable : court, sans caractères de contrôle.
 pub fn tidy(name: &str) -> String {
-    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " '-_.!?".contains(*c)).take(14).collect();
+    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " '-_.!?".contains(*c)).take(MAX_NAME).collect();
     let clean = clean.trim();
     if clean.is_empty() { "Sacripant".into() } else { clean.into() }
 }

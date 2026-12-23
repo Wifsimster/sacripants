@@ -170,6 +170,7 @@ fn bubbles(
                 .spawn((
                     Tag,
                     Node { position_type: PositionType::Absolute, width: px(380), justify_content: JustifyContent::Center, ..default() },
+                    BEHIND,
                     Visibility::Hidden,
                     Pickable::IGNORE,
                 ))
@@ -203,6 +204,9 @@ fn bubbles(
         }
     }
 }
+
+/// Les noms et les bulles passent derrière les fiches et les pages.
+const BEHIND: GlobalZIndex = GlobalZIndex(-1);
 
 /// Le nom d'un copain, au-dessus de sa tête.
 #[derive(Component)]
@@ -243,6 +247,7 @@ fn names(
             .spawn((
                 Name(p.id as BodyId, p.name.clone()),
                 Node { position_type: PositionType::Absolute, width: px(300), justify_content: JustifyContent::Center, ..default() },
+                BEHIND,
                 Visibility::Hidden,
                 Pickable::IGNORE,
             ))
