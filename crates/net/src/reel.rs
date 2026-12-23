@@ -12,12 +12,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
 use game::{talk::tidy_line, tidy_title};
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_FLAC, CODEC_ID_MP3, CODEC_ID_VORBIS};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::probe::{Hint, Probe};
+use symphonia::core::formats::well_known::FORMAT_ID_WAVE;
+use symphonia::core::formats::{FormatId, FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, StandardTag};
+use symphonia::default::formats::MpaReader;
+
+use crate::id3;
 
 /// Les fichiers que l'on propose dans la liste.
 pub const PLAYABLE: [&str; 6] = ["mp3", "wav", "flac", "ogg", "oga", "m4a"];
@@ -33,6 +38,14 @@ const PREAMBLE: u64 = 32 << 20;
 /// Secondes décodées d'avance, pour savoir si c'est vraiment de la musique, et les paquets que l'on y pardonne.
 const TASTE: f32 = 0.5;
 const SPOILT: u32 = 4;
+/// Voies, et échantillons par paquet : un décodeur réserve de quoi en tenir un avant d'avoir rien lu.
+const VOICES: usize = 8;
+const PACKET: u64 = 65_536;
+/// Les tables qu'un OGG décrit en tête : leurs octets, leurs mots, et les nombres qu'ils valent. Les vrais codeurs n'en font
+/// jamais plus de onze mille, vingt mille et quatre-vingt-dix mille ; aux limites, cela coûte deux cents mégaoctets.
+const HEADER: usize = 64 << 10;
+const WORDS: u64 = 64 << 10;
+const VALUES: u64 = 512 << 10;
 
 /// Un décodeur et son flux.
 pub(crate) struct Reel {
@@ -45,12 +58,20 @@ pub(crate) struct Reel {
 }
 
 impl Reel {
-    pub fn open(stream: MediaSourceStream<'static>, kind: &str) -> Result<Self> {
+    /// Le direct d'une station : du MP3, et rien d'autre. Elle ne choisit pas lequel de nos décodeurs elle réveille.
+    pub fn live(stream: MediaSourceStream<'static>) -> Result<Self> {
+        let mut only = Probe::new();
+        only.register_format::<MpaReader<'_>>();
+        Self::open(stream, "mp3", &only)
+    }
+
+    fn open(stream: MediaSourceStream<'static>, kind: &str, probe: &Probe) -> Result<Self> {
         let mut hint = Hint::new();
         hint.with_extension(kind);
-        let format = symphonia::default::get_probe().probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())?;
+        let format = probe.probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())?;
         let track = format.default_track(TrackType::Audio).context("aucune piste")?;
         let (id, params) = (track.id, track.codec_params.as_ref().and_then(|p| p.audio()).context("piste inconnue")?);
+        ensure!(modest(format.format_info().format, params), "le décodeur réserverait trop de place, ou n'est pas pour nous");
         let decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
         Ok(Self { format, decoder, track: id, both: vec![], spoilt: 0 })
     }
@@ -110,9 +131,43 @@ impl Reel {
     }
 }
 
+/// Ce qu'un décodeur réserve, il le réserve sur la seule parole du fichier, et une mémoire épuisée ferme le jeu : on lit donc
+/// ses chiffres avant lui. Un son brut n'a rien à faire ailleurs que dans un WAV, où la taille des paquets vient de la
+/// bibliothèque et non du fichier.
+fn modest(format: FormatId, p: &AudioCodecParameters) -> bool {
+    let known = match p.codec {
+        CODEC_ID_MP3 | CODEC_ID_AAC | CODEC_ID_FLAC => true,
+        CODEC_ID_VORBIS => p.extra_data.as_deref().is_some_and(small_tables),
+        _ => format == FORMAT_ID_WAVE,
+    };
+    known && p.max_frames_per_packet.is_none_or(|n| n <= PACKET) && p.channels.as_ref().is_none_or(|c| c.count() <= VOICES)
+}
+
+/// Six kilo-octets suffisent à décrire des tables Vorbis de plusieurs dizaines de gigaoctets. Chacune commence par le même mot de
+/// trois octets, à n'importe quel bit : on les cherche toutes, sans rien décoder de ce qui les sépare.
+fn small_tables(head: &[u8]) -> bool {
+    // Comme le lit le décodeur : les bits de chaque octet, du plus faible au plus fort.
+    let bit = |k: usize| head.get(k / 8).is_some_and(|b| b >> (k % 8) & 1 == 1) as u64;
+    let number = |at: usize, long: usize| (0..long).fold(0, |n, k| n | bit(at + k) << k);
+    let (mut last, mut words, mut values) = (0, 0, 0);
+    for at in 0..head.len().min(HEADER) * 8 {
+        last = last >> 1 | bit(at) << 23;
+        if last == 0x56_4342 {
+            let (wide, many) = (number(at + 1, 16), number(at + 17, 24));
+            // Plus grande encore, le décodeur la refuse de lui-même : ce n'est pas une table, ou le fichier ne passera pas.
+            if wide <= 32 && many <= 128 << 10 {
+                (words, values) = (words + many, values + many * wide);
+            }
+        }
+    }
+    head.len() <= HEADER && words <= WORDS && values <= VALUES
+}
+
 /// Le fichier, avec ce qu'il lui reste à lire avant de donner un son. Rend une erreur dès que l'on n'en veut plus.
 struct Shelf {
     file: File,
+    /// Où commence la musique, passé les étiquettes : pour qui la lit, c'est le début du fichier.
+    base: u64,
     long: u64,
     left: Arc<AtomicU64>,
     quit: Arc<AtomicBool>,
@@ -132,7 +187,8 @@ impl Read for Shelf {
 
 impl Seek for Shelf {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        self.file.seek(to)
+        let to = if let SeekFrom::Start(n) = to { SeekFrom::Start(n.saturating_add(self.base)) } else { to };
+        self.file.seek(to)?.checked_sub(self.base).ok_or(io::ErrorKind::InvalidInput.into())
     }
 }
 
@@ -141,7 +197,7 @@ impl MediaSource for Shelf {
         true
     }
     fn byte_len(&self) -> Option<u64> {
-        Some(self.long)
+        Some(self.long.saturating_sub(self.base))
     }
 }
 
@@ -176,14 +232,17 @@ impl Song {
         }
         let file = File::open(path).map_err(|_| Unread::Missing)?;
         let left = Arc::new(AtomicU64::new(PREAMBLE));
-        let shelf = Shelf { file, long: known.len(), left: left.clone(), quit };
+        let mut shelf = Shelf { file, base: 0, long: known.len(), left: left.clone(), quit };
+        let (base, tag) = id3::step_over(&mut shelf).map_err(|_| Unread::Garbled)?;
+        shelf.base = base;
         let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
         let (mut reel, taste) = taste(shelf, &kind).map_err(|e| {
             tracing::debug!("morceau illisible : {e:#}");
             Unread::Garbled
         })?;
         let name = || path.file_stem().map(|n| n.to_string_lossy().into_owned());
-        let title = tidy_title(&reel.title().or_else(name).unwrap_or_default());
+        let title = tag.into_iter().chain(reel.title()).max_by_key(String::len);
+        let title = tidy_title(&title.or_else(name).unwrap_or_default());
         Ok(Self { reel, title, left, taste })
     }
 
@@ -208,7 +267,7 @@ impl Song {
 
 /// Écoute le début, pour en avoir le cœur net.
 fn taste(shelf: Shelf, kind: &str) -> Result<(Reel, VecDeque<(u32, Vec<f32>)>)> {
-    let mut reel = Reel::open(MediaSourceStream::new(Box::new(shelf), Default::default()), kind)?;
+    let mut reel = Reel::open(MediaSourceStream::new(Box::new(shelf), Default::default()), kind, symphonia::default::get_probe())?;
     let (mut taste, mut long) = (VecDeque::new(), 0.0);
     while long < TASTE {
         let mut sound = vec![];
@@ -226,26 +285,26 @@ fn taste(shelf: Shelf, kind: &str) -> Result<(Reel, VecDeque<(u32, Vec<f32>)>)> 
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use super::*;
 
     /// Une note de 440 Hz, deux secondes, faite pour les essais.
-    const NOTE: &[u8] = include_bytes!("../tests/la.mp3");
+    pub const NOTE: &[u8] = include_bytes!("../tests/la.mp3");
 
     /// Un dossier à soi, effacé en partant.
-    struct Attic(PathBuf);
+    pub struct Attic(PathBuf);
 
     impl Attic {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("sacripants-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
-        fn put(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        pub fn put(&self, name: &str, bytes: &[u8]) -> PathBuf {
             let path = self.0.join(name);
             std::fs::write(&path, bytes).unwrap();
             path
@@ -258,12 +317,12 @@ mod tests {
         }
     }
 
-    fn open(path: &Path) -> Result<Song, Unread> {
+    pub fn open(path: &Path) -> Result<Song, Unread> {
         Song::open(path, Arc::default())
     }
 
     /// Tout le morceau : sa cadence, et ses échantillons.
-    fn play(song: &mut Song) -> (u32, Vec<f32>) {
+    pub fn play(song: &mut Song) -> (u32, Vec<f32>) {
         let (mut rate, mut out) = (0, vec![]);
         while let Some(r) = song.more(&mut out) {
             rate = r;
@@ -343,6 +402,8 @@ mod tests {
         let (_, heard) = play(&mut open(&attic.put("b.wav", &wav(16_000, 1, &odd, 32))).unwrap());
         assert!(heard.len() == 20_000 && heard.iter().all(|v| v.is_finite() && v.abs() <= 2.0));
         assert!(open(&attic.put("c.wav", &wav(3_000_000, 1, &odd, 32))).is_err(), "cette cadence n'existe pas");
+        assert!(open(&attic.put("d.wav", &wav(44_100, 16, &sound, 16))).is_err(), "ni un orchestre de seize voies");
+        assert!(open(&attic.put("e.wav", &wav(44_100, 8, &sound, 16))).is_ok());
     }
 
     #[test]
@@ -361,8 +422,31 @@ mod tests {
         assert_eq!(title(&both), "Un titre bien plus long que trente lettres");
     }
 
+    /// Une même note de huit dixièmes de seconde, faite pour les essais, dans les autres sortes de fichiers.
     #[test]
-    fn a_big_cover_is_stepped_over_and_a_monstrous_one_refused() {
+    fn every_kind_of_file_is_read_and_named_even_behind_a_tag() {
+        let attic = Attic::new("sortes");
+        let kinds: [(&str, &[u8]); 3] = [
+            ("ogg", include_bytes!("../tests/la.ogg")),
+            ("flac", include_bytes!("../tests/la.flac")),
+            ("m4a", include_bytes!("../tests/la.m4a")),
+        ];
+        for (kind, bytes) in kinds {
+            let tag = tagged(&[(b"TIT2", text("Un titre collé devant"))]);
+            let tag = &tag[..tag.len() - NOTE.len()];
+            for (front, title) in [(b"".as_slice(), format!("Un la en {kind}")), (tag, "Un titre collé devant".into())] {
+                let mut song = open(&attic.put(&format!("fichier.{kind}"), &[front, bytes].concat())).unwrap();
+                assert_eq!(song.title(), title);
+                let (rate, heard) = play(&mut song);
+                let middle = &heard[rate as usize / 5..rate as usize * 3 / 5];
+                let turns = middle.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+                assert!((345..360).contains(&turns), "{kind} : {turns}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_big_cover_is_stepped_over_and_a_monstrous_one_hides_the_title() {
         let attic = Attic::new("pochette");
         let cover = |size: usize| {
             let mut data = b"\0image/png\0\x03\0".to_vec();
@@ -372,7 +456,9 @@ mod tests {
         let mut song = open(&attic.put("a.mp3", &cover(6 << 20))).unwrap();
         assert_eq!(song.title(), "Avec pochette");
         assert!(play(&mut song).1.len() > 80_000);
-        assert_eq!(open(&attic.put("b.mp3", &cover(48 << 20))).err(), Some(Unread::Garbled));
+        // On ne va pas chercher un titre derrière cinquante mégaoctets d'image : la musique, elle, se lit quand même.
+        let mut song = open(&attic.put("b.mp3", &cover(48 << 20))).unwrap();
+        assert!(song.title() == "b" && play(&mut song).1.len() > 80_000);
     }
 
     #[test]

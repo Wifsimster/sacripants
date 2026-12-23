@@ -6,8 +6,11 @@
 mod code;
 mod guest;
 mod host;
+mod id3;
 mod radio;
 mod reel;
+#[cfg(test)]
+mod traps;
 mod update;
 mod voices;
 mod wire;

@@ -177,7 +177,7 @@ fn receive(url: &str, https: bool, tank: &Arc<Tank>) -> Result<()> {
 
 /// Décode au fil de l'eau, sans prendre trop d'avance sur ce qui s'écoute.
 fn decode(stream: MediaSourceStream<'static>, tank: &Tank) -> Result<()> {
-    let mut reel = Reel::open(stream, "mp3")?;
+    let mut reel = Reel::live(stream)?;
     let mut fresh: Vec<f32> = vec![];
     while let Some(rate) = reel.more(&mut fresh)? {
         tank.rate.store(rate, Ordering::Relaxed);
@@ -290,6 +290,15 @@ mod tests {
         assert!(wait(|| radio.lost()) && radio.ready().is_none());
         let junk = MediaSourceStream::new(Box::new(Cursor::new(b"<html>".repeat(500))), Default::default());
         assert!(decode(junk, &Tank::default()).is_err());
+    }
+
+    /// Une station ne choisit pas lequel de nos décodeurs elle réveille : ce qui n'est pas du MP3 n'est pas pour nous.
+    #[test]
+    fn a_station_that_is_not_mp3_is_not_decoded() {
+        for other in [include_bytes!("../tests/la.ogg").as_slice(), include_bytes!("../tests/la.flac"), include_bytes!("../tests/la.m4a")] {
+            let stream = MediaSourceStream::new(Box::new(Cursor::new(other)), Default::default());
+            assert!(decode(stream, &Tank::default()).is_err());
+        }
     }
 
     /// La vraie, sur Internet : `cargo test -p net radio -- --ignored --nocapture`.
