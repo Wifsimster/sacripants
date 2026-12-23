@@ -151,6 +151,12 @@ pub struct View<'a> {
     pub bodies: &'a dyn Fn(BodyId) -> Option<Vec3>,
 }
 
+/// Le bouton de l'autoradio : chez les joueurs, il ouvre le choix ; sinon, il passe au programme d'après, puis s'éteint.
+fn knob(radio: BodyId, on: u8) -> (String, Act) {
+    let text = if on == 0 { "Mettre de la musique" } else { "Changer de musique" };
+    (text.into(), Act::Tune(radio, (on + 1) % (radio::LAST + 1)))
+}
+
 /// Tout ce que l'on peut faire, le plus évident d'abord.
 pub fn offers(v: &View) -> Vec<Offer> {
     let Some(me) = v.state.player(v.me) else { return vec![] };
@@ -369,6 +375,10 @@ pub fn offers(v: &View) -> Vec<Offer> {
         if free && p.item == Item::Sheep {
             add(more, d, "Monter sur le mouton".into(), Act::Ride(p.id), at);
         }
+        if p.item == Item::Boombox {
+            let (text, act) = knob(p.id, fix.radio);
+            add(more, d, text, act, at);
+        }
     }
 
     // Ce que l'on fait de ce qu'on a en main, faute de mieux.
@@ -383,6 +393,9 @@ pub fn offers(v: &View) -> Vec<Offer> {
             add(more, 9.0, label.into(), Act::Eat, v.at);
         } else if item.as_hat().is_some() {
             add(more, 9.0, "Mettre sur sa tête".into(), Act::Wear, v.at);
+        } else if let (Item::Boombox, Some(radio)) = (item, me.hold) {
+            let (text, act) = knob(radio, fix.radio);
+            add(more, 9.0, text, act, v.at);
         }
     } else if me.hat.is_some_and(|h| h.as_item().is_some()) {
         add(more, 9.5, "Enlever son chapeau".into(), Act::Wear, v.at);

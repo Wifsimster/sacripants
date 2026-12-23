@@ -24,6 +24,7 @@ pub enum Sort {
     Halo,
     Ring,
     Ripple,
+    Note,
 }
 
 #[derive(Clone, Copy)]

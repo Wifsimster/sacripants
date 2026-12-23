@@ -153,7 +153,7 @@ pub fn browse() -> io::Result<()> {
 }
 
 async fn run(source: &Source, me: &Me, search: bool, tell: &Sender<Update>) -> Result<()> {
-    let client = client(source.https)?;
+    let client = client("game-updater", source.https)?;
     let latest = if search { Some(latest(&client, source).await) } else { None };
     // Le second jeu ouvert attend que le premier ait fini, et trouve le travail fait.
     let lock = File::options().write(true).create(true).truncate(false).open(&source.lock)?;
@@ -180,11 +180,11 @@ async fn run(source: &Source, me: &Me, search: bool, tell: &Sender<Update>) -> R
     done
 }
 
-fn client(https: bool) -> Result<Client> {
+pub(crate) fn client(agent: &str, https: bool) -> Result<Client> {
     // Un autre a pu s'en charger avant : il n'en faut qu'un, peu importe lequel.
     let _ = iroh::tls::default_provider().as_ref().clone().install_default();
     Ok(Client::builder()
-        .user_agent("game-updater")
+        .user_agent(agent)
         .https_only(https)
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))

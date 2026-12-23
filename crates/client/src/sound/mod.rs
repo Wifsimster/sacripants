@@ -4,6 +4,7 @@
 mod air;
 mod music;
 mod noises;
+mod radio;
 mod react;
 mod synth;
 mod takes;
@@ -92,6 +93,7 @@ impl Plugin for SoundPlugin {
             .add_systems(PostUpdate, (stock, emit).chain().before(TransformSystems::Propagate));
         react::plug(app);
         air::plug(app);
+        radio::plug(app);
     }
 }
 

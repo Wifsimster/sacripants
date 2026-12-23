@@ -82,9 +82,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         a = smoothstep(0.13, 0.05, abs(r - 0.8)) + smoothstep(0.8, 0.1, r) * 0.22;
         c *= 1.6;
         add = 0.4;
-    } else {
+    } else if (kind == 8) {
         a = smoothstep(0.16, 0.0, abs(r - 0.82)) * 0.8;
         c *= light;
+    } else {
+        // Une croche : la tête, la hampe, le crochet.
+        let head = length((u - vec2(-0.2, -0.56)) * vec2(1.0, 1.32) + vec2(0.0, -0.22) * (u.x + 0.2)) - 0.33;
+        let stem = max(abs(u.x - 0.07) - 0.065, abs(u.y - 0.14) - 0.7);
+        let x = clamp((u.x - 0.07) / 0.55, 0.0, 1.0);
+        let hook = max(abs(u.y - (0.7 - 0.75 * x * x - 0.12 * x)) - 0.17 * (1.0 - 0.75 * x), max(0.07 - u.x, u.x - 0.6));
+        a = smoothstep(0.05, -0.03, min(head, min(stem, hook)));
+        c *= 1.5;
     }
     a *= in.col.a;
     if (a < 0.004) { discard; }

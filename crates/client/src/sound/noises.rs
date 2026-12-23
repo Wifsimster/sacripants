@@ -25,7 +25,7 @@ noises! {
     // Les bêtes et les gens.
     Bleat, Honk, Cluck, Moo, Meow, Quack, Snore, Sneeze, Whistle, Caught, Cheer,
     // Les objets.
-    Bell, Horn, Cowbell, Cannon, Rocket, Boom, Swing, Latch,
+    Bell, Horn, Cowbell, Cannon, Rocket, Boom, Swing, Latch, Tuner,
     // L'interface.
     Tick, Click, Open, Close, Coin, Points, Prank, Secret, Ask, Right, Wrong, Notice, Flash, FlashOver, Joined, Gate, Countdown,
     // Les clins d'œil.
@@ -66,6 +66,12 @@ impl Noise {
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),
 
+            // Entre deux stations : du souffle, et un sifflement qui cherche.
+            Noise::Tuner => c(1.6)
+                .hiss(0.0, 1.55, 0.5, |u| (1700.0 + 900.0 * (u * 9.0).sin(), 0.9), |u| (0.6 + 0.4 * (u * 41.0).sin().abs()) * hold(u))
+                .tone(0.1, 0.7, 0.16, Sine, |u| 2300.0 - 1700.0 * (u * PI).sin(), swell)
+                .tone(0.85, 0.6, 0.12, Sine, |u| 500.0 + 1500.0 * u * u, swell)
+                .wav(0.2),
             Noise::Punch => c(0.26)
                 .hiss(0.0, 0.05, 1.0, |_| (1500.0, 0.8), ping)
                 .tone(0.0, 0.2, 1.3, Sine, slide(230.0, 52.0), ping)

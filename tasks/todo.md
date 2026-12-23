@@ -90,11 +90,15 @@ des marches du haut, et l'on y restait bloqué ; le nom des lieux passait sous l
 le panneau ; un géant disparaissait derrière les arbres. Les sons n'ont pas pu être écoutés ici, seulement regardés.
 
 **Lot « autoradio »** (branche `autoradio`)
-- [ ] De vraies radios, on peut l'attraper et le jeter ; y mettre une musique de son choix
+- [x] De vraies radios, on peut l'attraper et le jeter ; y mettre une musique de son choix : six stations, six cassettes
+
+Vérifié dans le vrai jeu : le direct arrive en une à trois secondes, suit le porteur, change de station au choc, fait danser le
+village ; sans réseau, une cassette prend le relais. Trouvé en jouant : la musique se coupait dès qu'on prenait le poste en
+main ; la note « ♪ » n'existe pas dans la police.
 
 **Lot « modèles »** (branche `poissons`)
-- [ ] Les poissons, bien plus détaillés
-- [ ] L'étal de la marchande de légumes
+- [x] Les poissons, bien plus détaillés
+- [x] L'étal de la marchande de légumes
 
 **Lot « écrans »** (branche `ecrans`)
 - [ ] La borne d'arcade : de vrais jeux, en plein écran
@@ -108,6 +112,11 @@ le panneau ; un géant disparaissait derrière les arbres. Les sons n'ont pas pu
 - [ ] Le vélo, qu'on doit pouvoir enfourcher
 - [ ] Un téléphérique, pour traverser l'île et prendre de la hauteur
 - [ ] Une course de bolides sur une partie de l'île
+
+**Lot « casino »**
+- [ ] Une besace : garder plusieurs objets sur soi, et pouvoir les miser
+- [ ] Un casino à visiter : roulette à plusieurs, machines à sous en plein écran
+- [ ] Miser objets ou boutons dorés, jamais autre chose, contre des lots de plus en plus rares
 
 **Lot « vocal »**
 - [ ] Le vocal de proximité : une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous

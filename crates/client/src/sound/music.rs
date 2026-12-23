@@ -20,10 +20,15 @@ pub enum Tune {
     Cave,
     /// L'air de la journée, à la fête.
     Party,
+    /// Trois cassettes de l'autoradio, comme on n'en fait plus : un générique de nuit, une console, un slow.
+    Neon,
+    Bits,
+    Slow,
 }
 
 impl Tune {
-    pub const ALL: [Tune; 6] = [Tune::Day, Tune::Chase, Tune::Evening, Tune::Flash, Tune::Cave, Tune::Party];
+    pub const ALL: [Tune; 9] =
+        [Tune::Day, Tune::Chase, Tune::Evening, Tune::Flash, Tune::Cave, Tune::Party, Tune::Neon, Tune::Bits, Tune::Slow];
 
     pub fn make(self) -> Vec<u8> {
         match self {
@@ -33,6 +38,9 @@ impl Tune {
             Tune::Evening => evening(),
             Tune::Flash => flash(),
             Tune::Cave => cave(),
+            Tune::Neon => neon(),
+            Tune::Bits => bits(),
+            Tune::Slow => slow(),
         }
     }
 }
@@ -263,8 +271,66 @@ impl Tape {
         });
     }
 
-    /// Mixe, réverbère et fabrique le fichier. La réverbération tourne deux fois : la seconde a déjà la queue de la première.
+    /// Synthétiseur : deux dents de scie qui se disputent, derrière un filtre qui s'ouvre d'un coup et se referme.
+    fn synth(&mut self, at: f32, beats: f32, note: f32, amp: f32, pan: f32, (open, shut): (f32, f32)) {
+        let long = beats * self.beat;
+        let f = hz(note);
+        let (mut p, mut soft) = ([0.0, 0.5_f32], Sieve::default());
+        self.lay(at, long, amp, pan, 0.45, |t| {
+            let shake = 1.0 + 0.006 * (t * TAU * 5.2).sin() * (t * 2.5 - 0.6).clamp(0.0, 1.0);
+            let mut v = 0.0;
+            for (p, off) in p.iter_mut().zip([0.9955, 1.0045]) {
+                *p = (*p + f * off * shake / RATE).fract();
+                v += 2.0 * *p - 1.0;
+            }
+            let cut = f * (1.2 + open * (-t * shut).exp());
+            soft.pass(v * 0.5, cut.min(8000.0), 1.1).0 * (t * 160.0).min(1.0) * ((long - t) * 30.0).clamp(0.0, 1.0)
+        });
+    }
+    /// La caisse claire de ces années-là : énorme, et coupée net.
+    fn gate(&mut self, at: f32, amp: f32) {
+        let mut dice = self.dice.clone();
+        let mut sieve = Sieve::default();
+        self.lay(at, 0.21, amp, 0.0, 0.7, |t| {
+            sieve.pass(dice.next() * 2.0 - 1.0, 1900.0, 0.6).1 * (t * 900.0).min(1.0) * (1.0 - t * 2.2) * ((0.21 - t) * 140.0).min(1.0)
+        });
+        self.dice.next();
+        self.kick(at, amp * 0.5);
+    }
+    /// Une voix de console : un carré, et rien autour.
+    fn blip(&mut self, at: f32, beats: f32, note: f32, amp: f32, pan: f32) {
+        let long = beats * self.beat;
+        let f = hz(note);
+        let mut p = 0.0_f32;
+        self.lay(at, long, amp, pan, 0.08, |t| {
+            p = (p + f / RATE).fract();
+            ((p * TAU).sin() * 5.0).tanh() * (0.45 + 0.55 * (-t * 9.0).exp()) * (t * 400.0).min(1.0) * ((long - t) * 60.0).clamp(0.0, 1.0)
+        });
+    }
+    /// Piano électrique : le marteau tinte, puis la note reste, ronde.
+    fn keys(&mut self, at: f32, note: f32, amp: f32, pan: f32) {
+        let f = hz(note) * TAU;
+        self.lay(at, 2.2, amp, pan, 0.45, |t| {
+            let ring = 1.4 * (-t * 3.2).exp() * (f * t).sin() + 0.35 * (-t * 14.0).exp() * (f * 14.0 * t).sin();
+            (f * t + ring).sin() * (-t * 1.7).exp() * (t * 300.0).min(1.0) * ((2.2 - t) * 6.0).min(1.0)
+        });
+    }
+
+    /// Pour l'autoradio : une seule voie, il n'a qu'un haut-parleur qui marche.
+    fn cassette(self, seconds: f32, wet: f32) -> Vec<u8> {
+        let both = self.mix(seconds, wet);
+        let mut one: Vec<f32> = both.chunks(2).map(|c| c[0] + c[1]).collect();
+        level(&mut one, 0.85);
+        wav(&one, 1)
+    }
     fn finish(self, seconds: f32, wet: f32, peak: f32) -> Vec<u8> {
+        let mut out = self.mix(seconds, wet);
+        level(&mut out, peak);
+        wav(&out, 2)
+    }
+
+    /// Mixe et réverbère. La réverbération tourne deux fois : la seconde a déjà la queue de la première.
+    fn mix(self, seconds: f32, wet: f32) -> Vec<f32> {
         let mut room = Room::new(seconds);
         let mut out = vec![0.0; self.left.len() * 2];
         for pass in 0..2 {
@@ -279,8 +345,7 @@ impl Tape {
         // Un compresseur très simple : les crêtes s'arrondissent, l'ensemble reste régulier.
         level(&mut out, 1.7);
         out.iter_mut().for_each(|v| *v = v.tanh());
-        level(&mut out, peak);
-        wav(&out, 2)
+        out
     }
 }
 
@@ -482,12 +547,147 @@ fn cave() -> Vec<u8> {
     t.finish(3.6, 0.7, 0.6)
 }
 
+const NEON_A: &str = "E5:3 C5 A4:2 C5:2 | A4:3 C5 F5:2 E5:2 | G5:3 E5 C5:2 E5:2 | D5:6 B4:2 | \
+                      E5:3 C5 A4:2 C5:2 | F5:3 E5 C5:2 A4:2 | D5:2 F5:2 A5:2 F5:2 | E5:6 r:2";
+const NEON_A_CHORDS: &str = "Am F C G | Am F Dm E";
+const NEON_B: &str = "A5:3 G5 F5:2 C5:2 | B5:3 A5 G5:2 D5:2 | C6:3 B5 A5:2 E5:2 | A5:6 G5 E5 | \
+                      A5:3 G5 F5:2 A5:2 | G5:3 A5 B5:2 G5:2 | C6:4 G5:2 E5:2 | B5:2 G#5:2 E5:4";
+const NEON_B_CHORDS: &str = "F G Am Am | F G C E";
+
+/// Une autoroute, la nuit, dans un film que l'on a loué trop de fois.
+fn neon() -> Vec<u8> {
+    let mut t = Tape::new(104.0, 128.0, 67);
+    let parts = [(NEON_A, NEON_A_CHORDS), (NEON_A, NEON_A_CHORDS), (NEON_B, NEON_B_CHORDS), (NEON_A, NEON_A_CHORDS)];
+    for (part, (tune, harmony)) in parts.into_iter().enumerate() {
+        let start = part as f32 * 32.0;
+        for (at, long, note) in read(tune).into_iter().filter(|_| part > 0) {
+            t.synth(start + at * 0.5, long * 0.5 * 0.96, note, 0.3, -0.1, (6.0, 1.5));
+            if part == 3 {
+                t.synth(start + at * 0.5, long * 0.5 * 0.96, note + 12.0, 0.1, 0.4, (3.0, 1.5));
+            }
+        }
+        for (bar, halves) in chords(harmony).into_iter().enumerate() {
+            let at = start + bar as f32 * 4.0;
+            let (root, kind) = chord(halves[0]);
+            let low = near(root, 33.0);
+            for k in 0..8 {
+                t.synth(at + k as f32 * 0.5, 0.42, if k == 7 { low + 12.0 } else { low }, 0.4, 0.0, (7.0, 14.0));
+                t.shaker(at + k as f32 * 0.5, if k % 2 == 1 { 0.3 } else { 0.16 });
+            }
+            // L'arpège monte et redescend, sans jamais s'arrêter.
+            for k in 0..16 {
+                let step = [0, 1, 2, 3, 4, 3, 2, 1][k % 8];
+                let tone = near(root, 57.0) + kind[step % 3] + 12.0 * (step / 3) as f32;
+                t.synth(at + k as f32 * 0.25, 0.22, tone, 0.13, if k % 2 == 0 { 0.5 } else { -0.5 }, (5.0, 20.0));
+            }
+            for (k, tone) in kind.iter().enumerate() {
+                t.synth(at, 3.9, near(root + tone, 52.0), 0.07, k as f32 * 0.6 - 0.6, (2.0, 0.4));
+            }
+            for k in 0..4 {
+                if part > 0 || bar >= 4 {
+                    t.kick(at + k as f32, 0.75);
+                }
+                if k % 2 == 1 && part > 0 {
+                    t.gate(at + k as f32, 0.5);
+                }
+            }
+            if bar == 7 {
+                for k in 0..4 {
+                    t.gate(at + 3.0 + k as f32 * 0.25, 0.24 + k as f32 * 0.06);
+                }
+            }
+        }
+    }
+    t.cassette(1.9, 0.34)
+}
+
+const BITS_A: &str = "C5 E5 G5 E5 C6:2 G5:2 | E5 G5 C6 G5 E6:2 C6:2 | A5 F5 A5 C6 F6:2 C6:2 | B5 G5 B5 D6 G5:2 r:2 | \
+                      C5 E5 G5 E5 C6:2 G5:2 | C6 B5 A5 G5 E5:2 A5:2 | F5 A5 C6 A5 G5 F5 E5 D5 | G5:2 B5 D6 G5:2 r:2";
+const BITS_A_CHORDS: &str = "C C F G | C Am F G";
+const BITS_B: &str = "A5:2 E5 A5 C6:2 A5:2 | B5:2 G5 B5 E6:2 B5:2 | C6:2 A5 C6 F6:2 C6:2 | G5 E5 G5 C6 E6:2 r:2 | \
+                      D6 C6 A5 F5 D5:2 F5:2 | G5 B5 D6 B5 G5:2 D6:2 | E6 C6 G5 C6 E6 C6 G5 C6 | D6:2 B5:2 G5:2 r:2";
+const BITS_B_CHORDS: &str = "Am Em F C | Dm G C G";
+
+/// Quatre voix, pas une de plus : la cartouche est pleine.
+fn bits() -> Vec<u8> {
+    let mut t = Tape::new(150.0, 128.0, 71);
+    let parts = [(BITS_A, BITS_A_CHORDS), (BITS_A, BITS_A_CHORDS), (BITS_B, BITS_B_CHORDS), (BITS_A, BITS_A_CHORDS)];
+    for (part, (tune, harmony)) in parts.into_iter().enumerate() {
+        let start = part as f32 * 32.0;
+        for (at, long, note) in read(tune) {
+            t.blip(start + at * 0.5, long * 0.5 * 0.85, note, 0.26, 0.0);
+        }
+        for (bar, halves) in chords(harmony).into_iter().enumerate() {
+            let at = start + bar as f32 * 4.0;
+            let (root, kind) = chord(halves[0]);
+            for (k, up) in [0.0, 7.0, 12.0, 7.0, 0.0, 7.0, 12.0, 7.0].into_iter().enumerate() {
+                t.bass(at + k as f32 * 0.5, near(root, 38.0) + up, 0.5);
+            }
+            // Un accord, joué une note à la fois mais très vite : la machine n'a pas d'autre moyen.
+            for k in 0..16 * (part > 0) as usize {
+                t.blip(at + k as f32 * 0.25, 0.2, near(root + kind[k % 3], 64.0), 0.08, 0.0);
+            }
+            for k in 0..8 {
+                t.tick(at + k as f32 * 0.5, if k % 2 == 1 { 0.16 } else { 0.3 }, 0.0, 6200.0, 0.8, 0.04);
+            }
+            for k in 0..4 {
+                if k % 2 == 0 { t.kick(at + k as f32, 0.6) } else { t.tick(at + k as f32, 0.6, 0.0, 2600.0, 0.6, 0.1) }
+            }
+        }
+    }
+    t.cassette(0.4, 0.12)
+}
+
+const SLOW_A: &str = "E5:4 D5:2 C5:2 | D5:6 B4:2 | C5:4 E5:2 A5:2 | A5:2 G5:2 F5:4 | E5:4 G5:2 E5:2 | D5:6 G4:2 | \
+                      A4:2 C5:2 F5:2 A5:2 | G5:6 r:2";
+const SLOW_A_CHORDS: &str = "C G Am F | C G F G";
+const SLOW_B: &str = "C6:4 B5:2 A5:2 | B5:4 G5:2 E5:2 | A5:4 C6:2 A5:2 | G5:6 E5:2 | F5:4 A5:2 F5:2 | D5:2 G5:2 B5:4 | \
+                      C6:4 A5:2 F5:2 | B5:4 G5:4";
+const SLOW_B_CHORDS: &str = "Am Em F C | Dm G F G";
+
+/// La lumière baisse, et il faut inviter quelqu'un.
+fn slow() -> Vec<u8> {
+    let mut t = Tape::new(72.0, 64.0, 73);
+    for (part, (tune, harmony)) in [(SLOW_A, SLOW_A_CHORDS), (SLOW_B, SLOW_B_CHORDS)].into_iter().enumerate() {
+        let start = part as f32 * 32.0;
+        for (at, long, note) in read(tune) {
+            t.synth(start + at * 0.5, long * 0.5 * 0.98, note, 0.24, 0.1, (3.2, 0.8));
+        }
+        for (bar, halves) in chords(harmony).into_iter().enumerate() {
+            let at = start + bar as f32 * 4.0;
+            let (root, kind) = chord(halves[0]);
+            for (when, up) in [(0.0, 0.0), (1.5, 0.0), (2.0, 0.0), (3.5, 7.0)] {
+                t.bass(at + when, near(root, 36.0) + up, 0.6);
+            }
+            // La main gauche balance l'accord, note après note.
+            for k in 0..8 {
+                let step = [0, 1, 2, 3, 2, 1, 2, 1][k];
+                t.keys(at + k as f32 * 0.5, near(root, 55.0) + kind[step % 3] + 12.0 * (step / 3) as f32, 0.2, 0.35 - k as f32 * 0.1);
+                t.shaker(at + k as f32 * 0.5, 0.12);
+            }
+            for (k, tone) in kind.iter().enumerate() {
+                t.pad(at - 0.4, 4.8, near(root + tone, 60.0), 0.1, k as f32 * 0.7 - 0.7);
+            }
+            t.kick(at, 0.65);
+            t.kick(at + 1.5, 0.35);
+            t.gate(at + 2.0, 0.42);
+        }
+    }
+    t.cassette(2.4, 0.42)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Tous les airs : mélodie, accords, croches par mesure.
-    const PAGES: [(&str, &str, f32); 7] = [
+    const PAGES: [(&str, &str, f32); 13] = [
+        (NEON_A, NEON_A_CHORDS, 8.0),
+        (NEON_B, NEON_B_CHORDS, 8.0),
+        (BITS_A, BITS_A_CHORDS, 8.0),
+        (BITS_B, BITS_B_CHORDS, 8.0),
+        (SLOW_A, SLOW_A_CHORDS, 8.0),
+        (SLOW_B, SLOW_B_CHORDS, 8.0),
         (DAY_A, DAY_A_CHORDS, 8.0),
         (DAY_B, DAY_B_CHORDS, 8.0),
         (CHASE, CHASE_CHORDS, 8.0),
@@ -534,7 +734,9 @@ mod tests {
     fn tunes_loop_without_a_click() {
         for t in Tune::ALL {
             let bytes = t.make();
-            let s: Vec<f32> = bytes[44..].chunks(4).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_767.0).collect();
+            // Une voie sur deux quand il y en a deux.
+            let s: Vec<f32> =
+                bytes[44..].chunks(bytes[22] as usize * 2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_767.0).collect();
             let seconds = s.len() as f32 / RATE;
             assert!((12.0..75.0).contains(&seconds), "{t:?} dure {seconds} s");
             let loud = (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();

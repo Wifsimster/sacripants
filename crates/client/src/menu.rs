@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
-use game::{MAX_NAME, Stage};
+use game::{BodyId, CASSETTES, MAX_NAME, STATIONS, Stage};
 use net::{Update, Updates};
 use world::Walker;
 use world::noise::Dice;
@@ -35,11 +35,15 @@ pub enum Page {
     Settings,
     Play,
     Pause,
+    /// Le choix de la musique, devant l'autoradio.
+    Radio,
 }
 
 #[derive(Resource, Default)]
 pub struct Menu {
     pub page: Page,
+    /// L'autoradio que l'on règle.
+    radio: BodyId,
     /// D'où l'on vient : les réglages s'ouvrent du titre comme de la pause.
     back: Page,
     code: String,
@@ -57,6 +61,9 @@ impl Menu {
     pub fn photo() -> Self {
         Self { page: Page::Play, photo: true, ..default() }
     }
+    pub fn tune(&mut self, radio: BodyId) {
+        (self.page, self.back, self.radio) = (Page::Radio, Page::Play, radio);
+    }
 }
 
 /// Ce que fait un bouton.
@@ -68,6 +75,8 @@ enum Act {
     Title,
     /// L'hôte arrête d'enchaîner les journées.
     Lobby,
+    /// Un programme de l'autoradio.
+    Tune(u8),
     Dial,
     Name,
     Skin(u8),
@@ -132,7 +141,7 @@ pub fn playing(menu: Res<Menu>) -> bool {
 
 /// Vrai aussi pendant la pause : la partie, elle, continue.
 pub fn inside(menu: Res<Menu>) -> bool {
-    matches!(menu.page, Page::Play | Page::Pause) || menu.page == Page::Settings && menu.back == Page::Pause
+    matches!(menu.page, Page::Play | Page::Pause | Page::Radio) || menu.page == Page::Settings && menu.back == Page::Pause
 }
 
 // ------------------------------------------------------------ gestes
@@ -176,6 +185,10 @@ fn press(
         }
         Act::Lobby => {
             party.act(game::Act::Lobby);
+            menu.page = Page::Play;
+        }
+        Act::Tune(k) => {
+            party.act(game::Act::Tune(menu.radio, k));
             menu.page = Page::Play;
         }
         Act::Quit => {
@@ -502,12 +515,14 @@ fn live(
 }
 
 /// Entoure ce qui est choisi en ce moment.
-fn choices(set: Res<Settings>, mut all: Query<(&Act, &mut Outline)>) {
+fn choices(set: Res<Settings>, party: Res<Party>, mut all: Query<(&Act, &mut Outline)>) {
+    let radio = party.state.as_ref().map_or(0, |s| s.fixtures.radio);
     for (act, mut ring) in &mut all {
         let on = match *act {
             Act::Skin(k) => set.looks.skin == k,
             Act::HairColor(k) => set.looks.hair_color == k,
             Act::Cloth(k) => set.looks.cloth == k,
+            Act::Tune(k) => radio == k,
             _ => continue,
         };
         let color = if on { hex(RED) } else { Color::NONE };
@@ -566,6 +581,23 @@ impl Maker<'_> {
         p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(16), ..default() }).with_children(|p| {
             for (k, c) in colors.iter().enumerate() {
                 self.swatch(p, *c, act(k as u8));
+            }
+        });
+    }
+    /// Les programmes de l'autoradio, deux par ligne ; le premier porte ce numéro.
+    fn programmes(&mut self, p: &mut ChildSpawnerCommands, title: &str, names: &[&str], from: u8) {
+        p.spawn(self.f.label(title, 28.0, PLUM));
+        p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(14), row_gap: px(16), ..default() }).with_children(|p| {
+            for (k, name) in names.iter().enumerate() {
+                let n = self.n;
+                self.n += 1;
+                let node = Node { width: px(330), padding: UiRect::axes(px(18), px(9)), ..default() };
+                let motion = Motion::new(k / 2 + 1, vec2(-900.0, 0.0), 0.0);
+                p.spawn(button(node, Face(0xffffff, 0xfff0c2), 18.0, n, motion, Act::Tune(from + k as u8)))
+                    .insert(Outline::new(px(4), px(1), Color::NONE))
+                    .with_children(|p| {
+                        p.spawn(self.f.big(name, 26.0, PLUM));
+                    });
             }
         });
     }
@@ -755,6 +787,20 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
                     m.small(p, "Retour", Act::Back);
                 });
                 hints(p, f, &[("F11", "plein écran"), ("F12", "photo"), ("Échap", "retour")]);
+            });
+        }
+        Page::Radio => {
+            commands.spawn(screen(left)).with_children(|p| {
+                p.spawn(sheet(766.0)).with_children(|p| {
+                    p.spawn(f.label("L'autoradio", 54.0, RED));
+                    m.programmes(p, "En direct, de vraies radios", &STATIONS.map(|s| s.name), 1);
+                    m.programmes(p, "Les cassettes", &CASSETTES, STATIONS.len() as u8 + 1);
+                    p.spawn(Node { margin: UiRect::top(px(8)), ..row(18.0) }).with_children(|p| {
+                        m.small(p, "Éteindre", Act::Tune(0));
+                        m.small(p, "Retour", Act::Back);
+                    });
+                });
+                hints(p, f, &[("Flèches", "choisir"), ("Entrée", "écouter"), ("Échap", "retour")]);
             });
         }
         Page::Pause => {

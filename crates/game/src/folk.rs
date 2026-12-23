@@ -812,6 +812,16 @@ impl Game {
             does(Deed::Wet(by));
             (f.mood, f.asleep) = (Mood::Routine, false);
         }
+        // De la musique tout près de son poste ? Il plante tout là et vient danser.
+        let bored = f.mood == Mood::Routine && !f.asleep && !f.who.rooted() && matches!(f.pose, Stance::Stand | Stance::Sit);
+        let busy = f.who == Who::Mayor && day && (SPEECH.0..SPEECH.1).contains(&self.phase);
+        if let Some(at) = self.music().filter(|at| bored && !busy && at.distance(post) < radio::EARS) {
+            goal = flat(at) + Vec2::from_angle(f.who.body() as f32 * 2.4) * 2.6;
+            face = facing(flat(here), flat(at));
+            if here.distance(at) < radio::FLOOR {
+                f.pose = Stance::Dance;
+            }
+        }
         // Le chemin.
         let gap = goal.distance(flat(here));
         let mut dir = Vec2::ZERO;

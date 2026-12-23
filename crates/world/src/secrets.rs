@@ -525,9 +525,10 @@ pub const SECRETS: [Secret; 52] = [
     s(
         Retro,
         "Volume à fond",
-        "Appuyer sur LECTURE",
+        // Un vrai objet, que la partie pose là : on l'allume, on l'emporte, on le lance.
+        "",
         &["Boum tchak, boum-boum tchak ! Tapez dans vos mains.", "Face B. Il manque la bande : elle est autour de l'arbre."],
-        "boombox",
+        "",
         9.0,
         57.5,
         250.0,

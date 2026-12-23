@@ -108,7 +108,10 @@ impl Plugin for RodPlugin {
 }
 
 /// En pause, les mains lâchent tout ; la partie finie, le poisson aussi.
-fn rest(party: Res<Party>, mut rod: ResMut<Rod>) {
+fn rest(party: Res<Party>, mut rod: ResMut<Rod>, mut hero: ResMut<Hero>) {
+    if hero.power.is_some() || hero.glow > 0.0 {
+        (hero.power, hero.glow) = (None, 0.0);
+    }
     if rod.charge.is_some() || rod.pulling || (rod.fight.is_some() && !party.on()) {
         (rod.charge, rod.mark, rod.pulling) = (None, None, false);
         if !party.on() {
