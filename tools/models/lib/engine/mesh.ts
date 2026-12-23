@@ -26,8 +26,8 @@ export interface MeshData {
 
 /** Which part of the picture may be recoloured for each instance. */
 export type Tint = 0 | 1 | 2;
-/** 0: never; 1: a window, lit when someone is home; 2: a flame or an ember, always; 3: a lantern, at night; 4: the film of light inside the great ring. */
-export type Glow = 0 | 1 | 2 | 3 | 4;
+/** 0: never; 1: a window, lit when someone is home; 2: a flame or an ember, always; 3: a lantern, at night; 4: the film of light inside the great ring; 5: no glow but a sheen, as on combed hair. */
+export type Glow = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface Stuff {
   color?: string;
@@ -272,8 +272,8 @@ export class Builder {
   }
 
   /** A ball, squashed and dented at will. */
-  ball(rx: number, ry = rx, rz = rx, options: { detail?: number; rough?: number; flat?: boolean; light?: number; under?: number; shape?: (v: Vec3) => number } = {}): this {
-    const { detail = 1, rough = 0, flat = false, light = 1, under = 1, shape } = options;
+  ball(rx: number, ry = rx, rz = rx, options: { detail?: number; rough?: number; flat?: boolean; light?: number; under?: number; shape?: (v: Vec3) => number; /** Lights the dents too, instead of the ball they were made in. */ carved?: boolean; paint?: (v: Vec3) => number } = {}): this {
+    const { detail = 1, rough = 0, flat = false, light = 1, under = 1, shape, carved = false, paint } = options;
     const { points, faces } = sphere(plain && !flat ? (detail > 1 ? detail - 1 : Math.max(rx, ry, rz) < 0.06 ? 0 : detail) : detail);
     const c = this.shade(light);
     const seed = this.random() * 100;
@@ -289,9 +289,18 @@ export class Builder {
       for (const [a, b, d] of faces) this.face([at[a], at[b], at[d]], 1, tone((points[a][1] + points[b][1] + points[d][1]) / 3).map((x) => x * (1 + (this.random() - 0.5) * 0.08)) as unknown as Vec3);
       return this;
     }
+    const relief: Vec3[] = carved ? points.map((): Vec3 => [0, 0, 0]) : [];
+    if (carved) {
+      for (const f of faces) {
+        const out = cross(sub(at[f[1]], at[f[0]]), sub(at[f[2]], at[f[0]]));
+        for (const k of f) for (let a = 0; a < 3; a++) relief[k][a] += out[a];
+      }
+    }
     const ids = points.map((v, k) => {
-      const nrm = unit([v[0] / rx, v[1] / ry, v[2] / rz]);
-      return this.vertex(at[k][0], at[k][1], at[k][2], nrm[0], nrm[1], nrm[2], tone(v[1]));
+      const nrm = unit(carved ? relief[k] : [v[0] / rx, v[1] / ry, v[2] / rz]);
+      const own = tone(v[1]);
+      const dab = paint ? paint(v) : 1;
+      return this.vertex(at[k][0], at[k][1], at[k][2], nrm[0], nrm[1], nrm[2], [own[0] * dab, own[1] * dab, own[2] * dab]);
     });
     for (const [a, b, d] of faces) this.i.push(ids[a], ids[b], ids[d]);
     return this;
@@ -305,7 +314,9 @@ export class Builder {
     let side: Vec3 = [1, 0, 0];
     path.forEach((v, k) => {
       const dir = unit(sub(path[Math.min(path.length - 1, k + 1)], path[Math.max(0, k - 1)]));
-      side = unit(cross(Math.abs(dir[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0], dir));
+      // The section follows the bend without ever spinning around it.
+      const lean = side[0] * dir[0] + side[1] * dir[1] + side[2] * dir[2];
+      side = unit(k === 0 || Math.abs(lean) > 0.95 ? cross(Math.abs(dir[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0], dir) : [side[0] - dir[0] * lean, side[1] - dir[1] * lean, side[2] - dir[2] * lean]);
       const up = cross(dir, side);
       const r = typeof radius === 'number' ? radius : radius[k];
       rows.push(

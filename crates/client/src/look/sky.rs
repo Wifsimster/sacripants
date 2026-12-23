@@ -179,7 +179,7 @@ pub fn light(phase: f32, wink: bool) -> (Sky, Grade) {
         sand: soil(0xf2daa4, 0.6),
         earth: soil(0xd2ac7a, 0.7),
         shallow: soil(0x5bd0c4, 0.8),
-        deep: tone(0x1a72a4, 1.0).lerp(tone(0x22405e, 1.0), dark * 0.6).extend(0.0),
+        deep: tone(0x1477b4, 1.0).lerp(tone(0x22405e, 1.0), dark * 0.6).extend(0.0),
         moon: vec3(0.40, 0.52, -0.76).normalize().extend(if wink { 1.0 } else { 0.0 }),
         ring: Vec4::ZERO,
     };

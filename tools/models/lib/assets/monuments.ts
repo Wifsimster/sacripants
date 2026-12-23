@@ -249,7 +249,7 @@ export const hall = (): MeshData => {
     b.turn(s, () => {
       for (let k = 0; k < 7; k++) b.use(WOOD).move(-0.69 + k * 0.23, 0.38, 0.525, () => b.box(0.06, 0.5, 0.05, { bevel: 0.01 }));
       b.use(WOOD).move(0, 0.38, 0.527, () => b.box(1.46, 0.05, 0.05, { bevel: 0.01 }));
-      b.move(0, 0.85, 0.527, () => b.box(1.46, 0.055, 0.06, { bevel: 0.01 }));
+      b.move(0, 0.795, 0.527, () => b.box(1.46, 0.055, 0.06, { bevel: 0.01 }));
       for (const x of [-0.575, -0.345, 0.345, 0.575]) b.move(x, 0.63, 0.53, () => window(b, 0.12, 0.26, false, false));
     });
   }

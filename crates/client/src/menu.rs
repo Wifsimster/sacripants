@@ -74,6 +74,7 @@ enum Act {
     Fullscreen,
     Invert,
     Mouse(i8),
+    Image(i8),
     Music(i8),
     Sounds(i8),
 }
@@ -185,6 +186,7 @@ fn press(
         }
         Act::Fullscreen => set.fullscreen = !set.fullscreen,
         Act::Invert => set.invert = !set.invert,
+        Act::Image(d) => set.image = set.image.saturating_add_signed(d).min(2),
         Act::Mouse(d) => set.mouse = set.mouse.saturating_add_signed(d).clamp(1, 10),
         Act::Music(d) => set.music = set.music.saturating_add_signed(d).min(10),
         Act::Sounds(d) => set.sounds = set.sounds.saturating_add_signed(d).min(10),
@@ -364,7 +366,9 @@ fn turn_page(
                 specks.dust(at.translation + Vec3::Y * 0.5, 12, 2.2);
             }
         }
-        commands.entity(hero.body).insert((Visibility::Inherited, Figure::new(true, 0.3), Wears(set.looks)));
+        let mut figure = Figure::new(true, 0.3);
+        figure.pack = true;
+        commands.entity(hero.body).insert((Visibility::Inherited, figure, Wears(set.looks)));
         eye.glide(1.3);
         (eye.yaw, eye.pitch, eye.far, eye.now) = (tableaux::HOME.yaw, 0.24, 6.2, 6.2);
         eye.target = hero.walker.at + Vec3::Y * 1.35;
@@ -664,6 +668,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                 p.spawn(sheet(690.0)).with_children(|p| {
                     p.spawn(f.label("Réglages", 54.0, RED));
                     toggle(p, &mut m, "Plein écran", |_, s, _| yes(s.fullscreen), Act::Fullscreen);
+                    m.stepper(p, "Image", |_, s, _| ["légère", "belle", "grandiose"][s.image.min(2) as usize].into(), Act::Image);
                     m.stepper(p, "Musique", |_, s, _| s.music.to_string(), Act::Music);
                     m.stepper(p, "Bruitages", |_, s, _| s.sounds.to_string(), Act::Sounds);
                     m.stepper(p, "Vitesse de la souris", |_, s, _| s.mouse.to_string(), Act::Mouse);

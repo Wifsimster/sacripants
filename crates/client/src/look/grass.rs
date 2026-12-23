@@ -15,17 +15,17 @@ use world::noise::{Dice, smooth, value};
 use super::{Land, Paints};
 
 const SIDE: f32 = 10.0;
-/// Touffes par mètre carré, tout près.
-const DENSE: f32 = 11.0;
 
 /// Jusqu'où l'herbe se voit ; réglable selon la machine.
-#[derive(Resource)]
+#[derive(Resource, Clone, Copy)]
 pub struct Lawn {
     pub reach: f32,
+    /// Touffes par mètre carré, tout près.
+    pub dense: f32,
 }
 impl Default for Lawn {
     fn default() -> Self {
-        Self { reach: 52.0 }
+        Self { reach: 52.0, dense: 11.0 }
     }
 }
 
@@ -45,6 +45,13 @@ pub fn grow(
     mut patches: Local<HashMap<IVec2, Patch>>,
 ) {
     let Some(eye) = eye.iter().next() else { return };
+    if lawn.is_changed() {
+        for p in patches.drain().map(|(_, p)| p) {
+            if let Patch::There(Some(e)) = p {
+                commands.entity(e).despawn();
+            }
+        }
+    }
     let reach = lawn.reach;
     let at = eye.translation().xz();
     let near = |c: IVec2| {
@@ -65,7 +72,8 @@ pub fn grow(
             let c = IVec2::new(i, j);
             if near(c) < reach && !patches.contains_key(&c) {
                 let island = land.0.clone();
-                patches.insert(c, Patch::Growing(pool.spawn(async move { sow(&island, c, reach) })));
+                let lawn = *lawn;
+                patches.insert(c, Patch::Growing(pool.spawn(async move { sow(&island, c, lawn) })));
             }
         }
     }
@@ -89,12 +97,12 @@ fn map_index(x: f32, z: f32) -> usize {
     k(z) * MAP + k(x)
 }
 
-fn sow(island: &Island, c: IVec2, reach: f32) -> Option<(Mesh, Aabb)> {
+fn sow(island: &Island, c: IVec2, Lawn { reach, dense }: Lawn) -> Option<(Mesh, Aabb)> {
     let mut dice = Dice::new((c.x as u32).wrapping_mul(7919) ^ (c.y as u32).wrapping_mul(104_729));
     let (mut pos, mut nrm, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
     let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     let corner = c.as_vec2() * SIDE;
-    for _ in 0..(SIDE * SIDE * DENSE) as usize {
+    for _ in 0..(SIDE * SIDE * dense) as usize {
         let p = corner + vec2(dice.next(), dice.next()) * SIDE;
         let (roll, seed) = (dice.next(), dice.next());
         if p.abs().max_element() > HALF - 2.0 {

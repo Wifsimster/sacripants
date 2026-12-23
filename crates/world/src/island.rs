@@ -301,6 +301,20 @@ fn plan() -> Plan {
             p.small("bench", (a + 0.28).sin() * 11.0, (a + 0.28).cos() * 11.0, a + 0.28 + PI, 3.4).solid = Solid::Hull;
         }
     }
+    // Des fanions d'un réverbère à l'autre : c'est jour de fête.
+    for (a, b) in [(0.5_f32, 1.35_f32), (1.35, 2.1), (3.95, 4.7), (4.7, 5.6), (5.6, 0.5)] {
+        let (from, to) = (vec2(a.sin(), a.cos()) * 13.5, vec2(b.sin(), b.cos()) * 13.5);
+        let mid = (from + to) / 2.0;
+        // Au-dessus de la route, la corde est plus longue mais ne descend pas plus bas.
+        let (model, long) = if from.distance(to) > 12.0 { ("buntingLong", 15.0) } else { ("bunting", 10.0) };
+        p.put(model, mid.x, mid.y, facing(from, to) - PI / 2.0, from.distance(to) / long).solid = Solid::None;
+        p.lift(2.68);
+    }
+    for (x, z) in [(-5.6, -16.4), (5.6, -16.4), (-4.2, 15.6), (4.6, 15.6), (10.4, -14.6), (-19.0, 1.4)] {
+        p.small("planter", x, z, x, 1.0).solid = Solid::Post(0.46, 0.45);
+    }
+    p.small("marelle", -6.4, 6.4, -0.8, 1.0).solid = Solid::None;
+    p.small("bicycle", 12.2, -16.2, 0.9, 1.0).solid = Solid::Hull;
     p.spot("banc", (0.78_f32).sin() * 11.0, (0.78_f32).cos() * 11.0, 0.78 + PI, 0.0);
     for (k, (x, z)) in [(-15.0, -9.5), (-17.0, 3.8), (13.5, 11.5)].iter().enumerate() {
         p.small(&format!("stall{k}"), *x, *z, facing(vec2(*x, *z), o), 4.6);
@@ -392,6 +406,19 @@ fn plan() -> Plan {
     p.put("buoy", -14.0, 96.0, 0.0, 1.3).solid = Solid::None;
     p.put("buoy", 34.0, 98.0, 0.0, 1.3).solid = Solid::None;
     p.small("signpost", 2.0, 47.0, 0.3, 1.0).solid = Solid::Post(0.12, 3.0);
+    // La plage : un parasol, une barque au sec, ce que la mer a rendu.
+    for (model, x, z, yaw) in [
+        ("beachNest", -39.5, 58.6, 0.3),
+        ("beachNest", 25.0, 69.2, -0.5),
+        ("rowboat", -31.0, 57.2, 1.1),
+        ("driftwood", -24.0, 55.2, 0.4),
+        ("driftwood", -63.0, 56.6, 2.0),
+    ] {
+        p.small(model, x, z, yaw, 1.0).solid = if model == "beachNest" { Solid::None } else { Solid::Mesh };
+        p.clear.push((vec2(x, z), 2.6));
+        // Le sable est en pente : chacun a tassé le sien.
+        p.flats.push(Flat { at: vec2(x, z), r: 2.2, blend: 2.6, y: None });
+    }
 
     // ------------------------------------------------------- le phare
     p.flats.push(Flat { at: vec2(100.0, 81.0), r: 8.0, blend: 7.0, y: Some(9.0) });
@@ -432,6 +459,7 @@ fn plan() -> Plan {
     p.spot("enclos", 80.5, 25.0, 0.0, 0.0);
     p.spot("pre", 98.0, -4.0, 0.0, 0.0);
     p.small("cart", 48.0, 9.0, 0.9, 3.6).solid = Solid::Hull;
+    p.small("barrow", 82.6, -3.6, -0.7, 1.0).solid = Solid::Hull;
 
     // ------------------------------------------------------- le moulin
     p.flats.push(Flat { at: vec2(64.0, -48.0), r: 7.5, blend: 22.0, y: Some(15.0) });
@@ -491,6 +519,9 @@ fn plan() -> Plan {
     p.clear.push((LAKE, LAKE_R + 1.0));
     p.spot("lac", LAKE.x, LAKE.y, 0.0, 0.0);
     p.spot("rive", -38.0, 0.5, -2.4, 0.0);
+    p.small("picnic", -31.6, -7.4, 0.5, 1.0).solid = Solid::None;
+    p.spot("goûter", -31.6, -7.4, 0.5, 0.0);
+    p.clear.push((vec2(-31.6, -7.4), 1.8));
 
     // ------------------------------------------------ le fort et son canon
     p.flats.push(Flat { at: vec2(-96.0, 43.0), r: 10.0, blend: 7.0, y: Some(10.5) });
@@ -1114,6 +1145,7 @@ impl Island {
             let (r, k) = match name.as_str() {
                 n if n.starts_with("porte") => (2.6, 0.8),
                 "bac" | "toboggan" | "balancoire" | "tourniquet" => (4.6, 0.9),
+                "goûter" => (3.0, 0.9),
                 "tarte" | "campement" | "epee" | "canon" | "clairiere" | "mairie" | "marche" | "forge" | "bibliotheque" | "estrade" => {
                     (5.0, 0.7)
                 }

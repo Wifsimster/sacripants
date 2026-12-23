@@ -34,8 +34,12 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let hx = noise(qa + e.xy).r + noise(qb + e.xy).g * 0.6;
     let hz = noise(qa + e.yx).r + noise(qb + e.yx).g * 0.6;
     let far_eye = distance(view.world_position.xyz, P);
-    let calm = (1.0 - 0.6 * in.lake) * mix(1.0, 0.35, smoothstep(30.0, 220.0, far_eye));
-    let N = normalize(vec3((h0 - hx) * 2.4 * calm, 1.0, (h0 - hz) * 2.4 * calm));
+    // Au loin, les vagues se fondent en grands plis au lieu de grésiller.
+    let away = smoothstep(25.0, 260.0, far_eye);
+    let calm = (1.0 - 0.6 * in.lake) * mix(1.0, 0.16, away);
+    let q3 = p * 1.7 + vec2(t * 0.045, -t * 0.03);
+    let chop = (vec2(noise(q3).r, noise(q3 + 0.5).r) - 0.5) * 0.12 * (1.0 - smoothstep(8.0, 60.0, far_eye)) * (1.0 - 0.5 * in.lake);
+    let N = normalize(vec3((h0 - hx) * 2.4 * calm + chop.x, 1.0, (h0 - hz) * 2.4 * calm + chop.y));
     let lace = noise(p * 0.34 + vec2(t * 0.014, 0.0)).a;
     let sparkle = noise(p * 1.9 + vec2(t * 0.05, -t * 0.03)).b;
     if (d < 0.0) { discard; }
@@ -45,16 +49,19 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var body = mix(sky.shallow.rgb, sky.deep.rgb, smoothstep(0.0, 0.95, deep));
     body = mix(body, sky.deep.rgb * 0.72, far);
     body *= 0.93 + 0.18 * smoothstep(0.45, 0.7, n1) * (1.0 - deep * 0.4);
+    // De larges courants, plus clairs ou plus sombres.
+    let stream = noise(p * vec2(0.021, 0.034) + vec2(t * 0.0011, 0.0)).g;
+    body *= 0.84 + 0.36 * smoothstep(0.3, 0.7, stream) * (0.4 + 0.6 * far);
 
     let V = normalize(view.world_position.xyz - P);
     let sh = shadow_at(P, vec3(0.0, 1.0, 0.0), in.clip.xy) * cloud_at(P.xz);
     let light = sky.sun_col.rgb * sh * 0.62 + sky.top.rgb * 0.85;
     var c = body * light;
     let fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
-    let mirror = mix(sky.haze.rgb, sky.zenith.rgb, clamp(reflect(-V, N).y * 1.6, 0.0, 1.0));
-    c = mix(c, mirror * 0.92, clamp(fres * 0.85 + 0.04, 0.0, 0.72));
+    let mirror = sky_at(reflect(-V, N).y);
+    c = mix(c, mirror * 0.95, clamp(fres * 0.8 + 0.04, 0.0, mix(0.72, 0.5, away)));
     let H = normalize(V + sky.sun.xyz);
-    let spec = pow(clamp(dot(N, H), 0.0, 1.0), 90.0);
+    let spec = smoothstep(0.35, 0.75, pow(clamp(dot(N, H), 0.0, 1.0), 260.0)) * 0.8;
     let spark = step(0.8, sparkle) * pow(clamp(dot(N, H), 0.0, 1.0), 22.0);
     c += sky.sun_col.rgb * sh * (spec + spark * 0.5) * calm;
     c += lamps_at(P, N, P.y) * (0.35 + 0.5 * n2) * mix(vec3(1.0), body * 2.0, 0.5);
@@ -68,7 +75,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let band = smoothstep(0.1, 0.0, abs(d - at)) * smoothstep(0.0, 0.25, f) * (1.0 - f * 0.35);
         wave = max(wave, band * smoothstep(0.7, 0.34, lace));
     }
-    let foam = clamp(brim + wave * 0.85 * (1.0 - in.lake), 0.0, 1.0);
+    // Des moutons, au large : un trait d'écume naît sur une crête, s'étire et s'éteint.
+    let life = noise(p * 0.06 + vec2(t * 0.006, 3.0)).r;
+    let ridge = noise(p * vec2(0.16, 0.5) + vec2(t * 0.02, t * 0.008)).g;
+    let sheep = smoothstep(0.735, 0.76, ridge + (life - 0.5) * 0.3) * smoothstep(1.6, 3.0, d) * (1.0 - in.lake) * (1.0 - smoothstep(60.0, 260.0, far_eye)) * smoothstep(0.62, 0.4, lace);
+    let foam = clamp(brim + wave * 0.85 * (1.0 - in.lake) + sheep * 0.8, 0.0, 1.0);
     c = mix(c, vec3(0.95, 0.98, 1.0) * (sky.sun_col.rgb * sh * 0.55 + sky.top.rgb * 0.9), foam);
     var a = clamp(mix(0.3, 1.0, smoothstep(0.0, 0.62, deep)) + foam + fres * 0.4, 0.0, 1.0);
     a *= smoothstep(0.0, 0.035, d);

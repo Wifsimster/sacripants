@@ -36,6 +36,8 @@ Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même versi
 | Tab, C | carnet, carte |
 | F11, F12 | plein écran, photo |
 
+Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
+
 ## Ce que l'on y fait
 
 - **Des bêtises**, à deviner dans le carnet : chiper la tarte, coiffer la statue, laver un mouton dans la fontaine…

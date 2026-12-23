@@ -11,11 +11,11 @@ pour remplir leur carnet de bêtises. À la nuit tombée : remise de prix.
 - [x] Attraper les autres joueurs et les lancer
 - [x] Donner un coup de poing
 - [x] Anneau activable : iris, pupitre, signes à trouver sur l'île, grotte cachée derrière
-- [ ] semantic-release sur le dépôt privé `Wifsimster/sacripants` : la première version suit la fusion de la PR 1
+- [ ] semantic-release sur le dépôt privé `Wifsimster/sacripants` : la première version suit la fusion de la PR 3
 - [x] Quatre images pour donner envie, et la jaquette (`presentation`, `tools/affiche`)
 - [x] Menu
 - [x] La pêche, à fond
-- [ ] De meilleurs modèles, un meilleur rendu
+- [x] De meilleurs modèles, un meilleur rendu
 
 ## La pêche
 
@@ -33,8 +33,19 @@ maintenant tous les défis éclairs qui déplacent les joueurs.
 
 ## Le rendu
 
-- [ ] État des lieux : une photo de chaque lieu, à plusieurs heures
-- [ ] Ciel, horizon et mer au loin
-- [ ] Lumière, ombres, végétation, matières
-- [ ] Personnages et objets les plus vus
-- [ ] Avant et après, à 60 images par seconde avec huit joueurs
+- [x] État des lieux : une photo de chaque lieu, à plusieurs heures
+- [x] Ciel, horizon et mer au loin : nuages peints, volcan qui fume, îles, voiliers
+- [x] Lumière, ombres, végétation, matières : roche en blocs, neige bleutée, pâquerettes, chemins de terre
+- [x] Personnages et objets les plus vus : cheveux coiffés, yeux, tenues, sac à dos ; fanions, barque, vélo, marelle…
+- [x] Avant et après, à 60 images par seconde avec huit joueurs : 351 en moyenne, 208 dans le pire centième (RTX 4070 Ti SUPER)
+- [x] Réglage « Image » : légère, belle, grandiose
+
+Mesuré par les chronomètres de la carte, en 4K : belle 2,3 ms, grandiose 2,5 ms, légère 1,1 ms. Presque tout tient au nombre
+de points : la première « légère », qui réduisait l'herbe et les ombres, ne gagnait que 10 %. La 3D y est maintenant calculée
+aux deux tiers de l'écran, sous une interface restée nette. Pas essayé sur un vrai petit PC.
+
+## La première publication ratée
+
+La version 1.0.0 n'est pas sortie avec la PR 1. Sans carte graphique, une image prend plus d'une seconde : le jeu se fermait
+avant d'avoir écrit ses photos. Et le stockage d'artefacts du compte, partagé entre tous ses dépôts, était plein.
+Le jeu attend maintenant ses photos, et le `.zip` passe d'une machine à l'autre par le cache du dépôt.

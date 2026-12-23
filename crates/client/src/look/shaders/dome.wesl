@@ -11,27 +11,94 @@ fn vertex(@location(0) position: vec3<f32>) -> Out {
     return out;
 }
 
+// Des bulles rondes, de plus en plus fines : ce qui fait mousser un nuage de dessin animé.
+// Les facteurs sont des septièmes : un tour d'horizon vaut sept carreaux, et chaque couche doit s'y raccorder.
+fn froth(p: vec2<f32>) -> f32 {
+    let a = 1.0 - noise0(p).a;
+    let b = 1.0 - noise0(p * (15.0 / 7.0) + 0.31).a;
+    let c = 1.0 - noise0(p * (32.0 / 7.0) + 0.73).a;
+    return a * 0.56 + b * 0.29 + c * 0.15;
+}
+
+struct Cloud {
+    cover: f32,
+    // De 0, le dessous à l'ombre, à 1, la crête au soleil.
+    light: f32,
+}
+
+// Les grands nuages de beau temps, assis sur l'horizon comme des montagnes.
+fn bank(turn: f32, up: f32, at: vec2<f32>, seed: f32) -> Cloud {
+    var out: Cloud;
+    let drift = globals.time * 0.00035;
+    let u = turn + drift + seed;
+    let foot = 0.022 + seed * 0.06;
+    // De grosses masses rondes : le bruit, lu flou.
+    let mass = textureSampleLevel(noise_map, tiled, vec2(u * 3.0, seed + 0.11), 3.0).r * 0.62 + textureSampleLevel(noise_map, tiled, vec2(u * 6.0, seed + 0.57), 3.0).g * 0.38;
+    let tall = smoothstep(0.33 + seed * 0.1, 0.7, mass) * (0.32 - seed * 0.36);
+    let p = vec2(u * 7.0, up * 1.15);
+    let f = froth(p);
+    // Une crête bosselée, une base plate.
+    let rise = clamp((up - foot) / max(tall, 0.02), 0.0, 1.0);
+    let edge = foot + tall + (f - 0.72) * min(tall, 0.09) * 1.5 - up;
+    out.cover = smoothstep(0.0, 0.006, edge) * smoothstep(foot - 0.01, foot + 0.004 + 0.02 * f, up) * smoothstep(0.004, 0.02, tall);
+    let toward = froth(p + at * 0.03);
+    out.light = clamp(0.3 + rise * 0.45 + (f - toward) * 2.6 + (f - 0.62) * 0.8, 0.0, 1.0);
+    return out;
+}
+
+// Et ceux qui passent au-dessus des têtes.
+fn flock(q: vec2<f32>, at: vec2<f32>) -> Cloud {
+    var out: Cloud;
+    let t = globals.time * 0.0016;
+    let p = q * 0.05 + vec2(t, t * 0.4);
+    let mass = textureSampleLevel(noise_map, tiled, p, 2.0).r * 0.7 + textureSampleLevel(noise_map, tiled, p * 2.3 + 0.2, 2.0).g * 0.3;
+    let f = froth(q * 0.17 + vec2(t * 3.4, t * 1.36));
+    let body = mass - 0.52 + (f - 0.6) * 0.34;
+    out.cover = smoothstep(0.0, 0.03, body);
+    let toward = froth(q * 0.17 + vec2(t * 3.4, t * 1.36) + at * 0.035);
+    out.light = clamp(0.62 + (f - toward) * 2.4 - smoothstep(0.02, 0.2, body) * 0.22, 0.0, 1.0);
+    return out;
+}
+
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
     let d = normalize(in.dir);
     let up = max(d.y, 0.0);
-    var c = mix(sky.haze.rgb, sky.zenith.rgb, smoothstep(0.0, 0.55, pow(up, 0.75)));
     let s = dot(d, sky.sun.xyz);
     let day = 1.0 - smoothstep(0.4, 0.8, sky.sun.w);
+    // Un bleu qui se creuse vite, puis une bande claire posée sur la mer.
+    var c = sky_at(up);
+    let flat_sun = normalize(sky.sun.xz + vec2(1e-4, 0.0));
+    let side = dot(normalize(d.xz + vec2(1e-5, 0.0)), flat_sun);
+    c += sky.sun_col.rgb * (0.05 + 0.1 * pow(clamp(side * 0.5 + 0.5, 0.0, 1.0), 3.0)) * exp(-up * 13.0) * day;
     // Le soleil, un disque franc et son halo.
     let glow = sky.sun_col.rgb * (pow(max(s, 0.0), 900.0) * 1.2 + pow(max(s, 0.0), 40.0) * 0.16 + pow(max(s, 0.0), 5.0) * 0.07);
     c += glow * day;
     c = mix(c, vec3(1.0, 0.93, 0.7) * 3.2, smoothstep(0.99885, 0.99915, s) * day);
 
-    // Des nuages peints, en deux couches qui glissent.
-    let q = d.xz / (up + 0.16);
-    let t = globals.time * 0.0016;
-    let a = noise0(q * 0.055 + vec2(t, t * 0.4)).r * 0.62 + noise0(q * 0.16 + vec2(t * 1.6, 0.2)).g * 0.38;
-    let b = noise0((q + sky.sun.xz * 0.35) * 0.055 + vec2(t, t * 0.4)).r * 0.62 + noise0((q + sky.sun.xz * 0.35) * 0.16 + vec2(t * 1.6, 0.2)).g * 0.38;
-    let cover = smoothstep(0.47, 0.58, a) * smoothstep(0.01, 0.13, up);
-    let lightness = clamp(0.62 + (a - b) * 3.2, 0.25, 1.1);
-    let puff = sky.top.rgb * 1.1 + sky.sun_col.rgb * 0.38 * lightness;
-    c = mix(c, puff, cover * 0.86);
+    // Les nuages : la crête prend le soleil, le ventre garde le bleu du ciel.
+    let lit_top = sky.sun_col.rgb * 0.5 + sky.top.rgb * 0.62;
+    let lit_low = mix(sky.haze.rgb, sky.zenith.rgb, 0.38) * 0.82 + sky.sun_col.rgb * 0.05;
+    let shine = sky.sun_col.rgb * pow(max(s, 0.0), 12.0) * 0.35 * day;
+    let turn = atan2(d.x, d.z) / 6.2831853;
+    let across = vec2(d.z * flat_sun.x - d.x * flat_sun.y, sky.sun.y + 0.2);
+    var cover = 0.0;
+    if (up < 0.5) {
+        for (var k = 1; k >= 0; k--) {
+            let b = bank(turn, up, across, f32(k) * 0.37);
+            let far = 0.3 + 0.3 * f32(k);
+            var puff = mix(lit_low, lit_top, smoothstep(0.1, 0.9, b.light)) + shine;
+            puff = mix(puff, sky.haze.rgb, far * exp(-up * 7.0));
+            c = mix(c, puff, b.cover * 0.97);
+            cover = max(cover, b.cover);
+        }
+    }
+    if (up > 0.02) {
+        let b = flock(d.xz / (up + 0.16), sky.sun.xz);
+        let there = b.cover * smoothstep(0.1, 0.34, up);
+        c = mix(c, mix(lit_low, lit_top, smoothstep(0.05, 0.85, b.light)) + shine, there * 0.95);
+        cover = max(cover, there);
+    }
 
     // Les étoiles, et la lune qui a un visage.
     if (sky.zenith.w > 0.0) {

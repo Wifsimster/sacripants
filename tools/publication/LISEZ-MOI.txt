@@ -12,4 +12,5 @@ SACRIPANTS !
 3. Si la personne qui a créé la partie s'en va, la partie s'arrête.
 
 Les touches sont rappelées dans le menu Pause (Échap).
+Si l'image saccade : Réglages, Image, « légère ».
 Les réglages sont gardés dans %APPDATA%\sacripants : supprimez ce dossier pour tout effacer.

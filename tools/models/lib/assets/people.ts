@@ -26,6 +26,11 @@ export const torso = (v: number): MeshData => {
     b.use('#ffffff', cloth).lathe([[0, -0.03], [0.15, -0.055], [0.158, -0.045], [0.122, 0.07], [0.124, 0.14], [0.112, 0.2], [0.07, 0.245], [0, 0.255]], 14);
     b.use('#7a5236', { snow: 0 }).move(0, 0.052, 0, () => b.lathe([[0.129, 0], [0.133, 0.004], [0.13, 0.034], [0.122, 0.036]], 14));
     b.use('#e8c15a', { snow: 0 }).move(0, 0.069, 0.13, () => b.box(0.036, 0.032, 0.012, { bevel: 0.004, middle: true }));
+    // A darker hem, a turned-down collar with its lace, a patch that has seen some trees.
+    b.use('#c4c0c8', cloth).move(0, -0.05, 0, () => b.lathe([[0.152, -0.008], [0.163, -0.003], [0.161, 0.014], [0.154, 0.02]], 14));
+    b.use('#fff3dd', { snow: 0, vary: 0 }).move(0, 0.205, 0, () => b.lathe([[0.118, -0.006], [0.124, 0], [0.092, 0.036], [0.07, 0.044]], 14));
+    b.use('#c8442c', { snow: 0, vary: 0 }).tube([[-0.022, 0.176, 0.128], [-0.004, 0.2, 0.126], [0.004, 0.2, 0.126], [0.022, 0.176, 0.128]], 0.006, 5);
+    b.use('#b9b4c2', cloth).move(0.068, 0, 0.131, () => b.turn(0.5, () => b.pitch(-0.24, () => b.box(0.05, 0.042, 0.008, { bevel: 0.003, middle: true }))));
   } else if (v === 1) {
     // A longer dress with a pale apron.
     b.use('#ffffff', cloth).lathe([[0, -0.1], [0.175, -0.125], [0.183, -0.112], [0.118, 0.07], [0.12, 0.14], [0.11, 0.2], [0.07, 0.245], [0, 0.255]], 14);
@@ -60,7 +65,7 @@ export const arm = (): MeshData => {
   const b = new Builder(711);
   b.use('#ffffff', { tint: 1, vary: 0, snow: 0.1 }).tube([[0, 0.012, 0], [0.012, -0.07, 0], [0.012, -0.135, 0.008]], [0.044, 0.043, 0.05], 9);
   b.move(0, 0.012, 0, () => b.ball(0.044));
-  b.use('#fff3dd', { snow: 0 }).tube([[0.012, -0.132, 0.008], [0.012, -0.146, 0.009]], [0.05, 0.048], 9);
+  b.use('#fff3dd', { snow: 0, vary: 0 }).move(0.012, -0.139, 0.0085, () => b.lathe([[0.046, -0.012], [0.055, -0.009], [0.055, 0.009], [0.048, 0.013]], 11));
   b.use('#ffffff', { tint: 2, vary: 0, snow: 0 }).move(0.012, -0.172, 0.011, () => b.ball(0.038, 0.041, 0.04, { detail: 2 }));
   b.move(-0.012, -0.163, 0.04, () => b.ball(0.014, 0.018, 0.014));
   return b.build(0.2);
@@ -70,8 +75,13 @@ export const HAND: Vec3 = [0.012, -0.172, 0.02];
 export const leg = (): MeshData => {
   const b = new Builder(712);
   b.use('#7b5c46', { vary: 0, snow: 0 }).tube([[0, 0.03, 0], [0, -0.09, 0], [0, -0.165, 0]], [0.062, 0.055, 0.05], 9);
-  b.use('#4f3a2c', { vary: 0.02, snow: 0.2 }).tube([[0, -0.145, 0], [0, -0.215, 0]], [0.057, 0.052], 9);
-  b.move(0, -0.218, 0.02, () => b.ball(0.055, 0.034, 0.08, { detail: 2 }));
+  // Socks that never match the trousers, boots with a sole and a turned cuff.
+  b.use('#fff3dd', { vary: 0, snow: 0 }).tube([[0, -0.118, 0], [0, -0.15, 0]], [0.056, 0.0565], 10);
+  b.use('#e4572e', { vary: 0, snow: 0 }).tube([[0, -0.128, 0], [0, -0.138, 0]], [0.0585, 0.0585], 10);
+  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).tube([[0, -0.145, 0], [0, -0.215, 0]], [0.057, 0.052], 10);
+  b.use('#83603f', { vary: 0, snow: 0.2 }).move(0, -0.158, 0, () => b.lathe([[0.057, -0.012], [0.066, -0.008], [0.066, 0.012], [0.057, 0.016]], 12));
+  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).move(0, -0.212, 0.02, () => b.ball(0.055, 0.036, 0.08, { detail: 2 }));
+  b.use('#3a2a22', { vary: 0, snow: 0 }).move(0, -0.24, 0.02, () => b.size(1, 1, 1.42, () => b.lathe([[0, -0.008], [0.052, -0.008], [0.058, 0], [0.056, 0.01], [0, 0.01]], 14)));
   return b.build(0.2);
 };
 
@@ -96,8 +106,9 @@ export const eyes = (open: boolean): MeshData => {
   for (const s of [-1, 1]) {
     const at = onFace(s * 0.077, 0.198);
     if (open) {
-      b.use('#2c1d18', { vary: 0, snow: 0 }).move(at[0], at[1], at[2] - 0.006, () => b.turn(s * 0.36, () => b.ball(0.022, 0.031, 0.012, { detail: 2 })));
-      b.use('#ffffff', { vary: 0, snow: 0 }).move(at[0] + 0.007, at[1] + 0.012, at[2] + 0.005, () => b.ball(0.0075, 0.0085, 0.004));
+      b.use('#2c1d18', { vary: 0, snow: 0 }).move(at[0], at[1], at[2] - 0.006, () => b.turn(s * 0.36, () => b.ball(0.0245, 0.034, 0.012, { detail: 2 })));
+      b.use('#ffffff', { vary: 0, snow: 0 }).move(at[0] + 0.0075, at[1] + 0.0135, at[2] + 0.005, () => b.ball(0.009, 0.0105, 0.004, { detail: 2 }));
+      b.move(at[0] - 0.008, at[1] - 0.013, at[2] + 0.005, () => b.ball(0.0042, 0.0048, 0.003));
     } else {
       b.use('#2c1d18', { vary: 0, snow: 0 }).tube([-1, -0.4, 0.4, 1].map((k) => onFace(s * 0.077 + k * 0.026, 0.192 - (1 - k * k) * 0.011)), 0.0055, 4);
     }
@@ -127,50 +138,97 @@ export const redNose = (): MeshData => {
 /** Eight ways to wear one's hair. */
 export const hair = (v: number): MeshData => {
   const b = new Builder(721 + v);
-  const stuff = { tint: 1 as const, vary: 0.02, snow: 0.35 };
-  b.use('#ffffff', stuff);
-  /** A cap over the skull, kept off the face below `brow`. */
-  const cap = (grow: number, brow: number, nape: number): void => {
+  const stuff = { tint: 1 as const, vary: 0.02, snow: 0.35, glow: 5 as const };
+  b.use('#e4e4e4', stuff);
+  /** Thick strands combed down from the crown: how far this point is from the parting between two of them. */
+  const strand = (n: Vec3, many: number): { comb: number; far: number } => {
+    const up = n[1] * 0.88 - n[2] * 0.475;
+    const around = Math.atan2(n[0], n[1] * 0.475 + n[2] * 0.88);
+    const far = Math.acos(Math.max(-1, Math.min(1, up)));
+    const s = (around / (Math.PI * 2)) * many + 0.35 * Math.sin(far * 2.3 + around * 3) + 100;
+    return { comb: (1 - Math.abs((s % 1) * 2 - 1)) ** 0.6, far };
+  };
+  /** A combed cap over the skull, its locks ending in points above `brow` and below `nape`. */
+  const cap = (grow: number, brow: number, nape: number, many = 12, detail = 4): void => {
     b.move(SKULL[0], SKULL[1] + 0.012, SKULL[2] - 0.012, () =>
       b.ball(HEAD[0] * grow, HEAD[1] * grow, HEAD[2] * grow, {
-        detail: 3,
+        detail,
+        carved: true,
         shape: (n) => {
-          const front = n[2] > 0.12 ? (n[1] < brow + n[0] * 0.18 ? 0.84 : 1) : 1;
-          const low = n[1] < nape ? 0.86 : 1;
-          return Math.min(front, low) * (1 + Math.sin(Math.atan2(n[0], n[2]) * 13) * 0.012);
+          const { comb, far } = strand(n, many);
+          const front = n[2] > 0.1 && n[1] < brow + 0.1 + n[0] * 0.18 - comb * 0.24;
+          const low = n[1] < nape + 0.08 - comb * 0.2;
+          return front ? 0.84 : low ? 0.86 : 1.015 + (comb - 0.5) * 0.075 * Math.min(1, far * 1.2) + 0.02 * Math.max(0, far - 1);
         },
+        paint: (n) => 0.72 + 0.4 * strand(n, many).comb,
       }),
     );
   };
-  const lock = (path: Vec3[], r: number[]): void => void b.tube(path, r, 7);
+  /** A lock of hair: a tube bent smoothly through its points. */
+  const lock = (path: Vec3[], r: number[]): void => {
+    const steps = 3;
+    const bend = (a: number, p: number, q: number, c: number, t: number): number =>
+      0.5 * (2 * p + (q - a) * t + (2 * a - 5 * p + 4 * q - c) * t * t + (3 * p - a - 3 * q + c) * t * t * t);
+    const at: Vec3[] = [];
+    const wide: number[] = [];
+    for (let k = 0; k < path.length - 1; k++) {
+      const [o, p, q, n] = [path[Math.max(0, k - 1)], path[k], path[k + 1], path[Math.min(path.length - 1, k + 2)]];
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        at.push([bend(o[0], p[0], q[0], n[0], t), bend(o[1], p[1], q[1], n[1], t), bend(o[2], p[2], q[2], n[2], t)]);
+        wide.push(r[k] + (r[k + 1] - r[k]) * t);
+      }
+    }
+    at.push(path[path.length - 1]);
+    wide.push(r[r.length - 1]);
+    b.tube(at, wide, 9);
+  };
   if (v === 0) {
     cap(1.08, 0.42, -0.35);
-    for (let k = 0; k < 3; k++) lock([[0.02 - k * 0.03, 0.4, 0.05], [0.04 - k * 0.045, 0.45, 0.03], [0.07 - k * 0.07, 0.465, -0.01]], [0.03, 0.022, 0.003]);
+    for (let k = 0; k < 4; k++) lock([[0.03 - k * 0.022, 0.39, 0.03 - k * 0.03], [0.045 - k * 0.035, 0.455, 0.02 - k * 0.035], [0.075 - k * 0.055, 0.49 - (k % 2) * 0.02, -0.03 - k * 0.03]], [0.036, 0.026, 0.003]);
   } else if (v === 1) {
     cap(1.1, 0.4, -0.95);
-    for (const s of [-1, 1]) b.move(s * 0.205, 0.13, 0.02, () => b.ball(0.05, 0.12, 0.09, { detail: 2 }));
-    b.move(0, 0.12, -0.13, () => b.ball(0.2, 0.13, 0.1, { detail: 2 }));
+    // A bob: one row of locks all around, curling in under the jaw.
+    for (let k = 0; k < 13; k++) {
+      const a = 0.88 + (k / 12) * (Math.PI * 2 - 1.76);
+      const [x, z] = [Math.sin(a), Math.cos(a)];
+      lock([[x * 0.18, 0.33, z * 0.17 - 0.01], [x * 0.236, 0.15, z * 0.224 - 0.012], [x * 0.226, 0.04, z * 0.212 - 0.012], [x * 0.17, -0.005, z * 0.16 - 0.01]], [0.052, 0.062, 0.05, 0.008]);
+    }
   } else if (v === 2) {
     cap(1.07, 0.45, -0.4);
     b.use('#e4572e', { snow: 0 }).move(0, 0.33, -0.2, () => b.ball(0.036));
-    b.use('#ffffff', stuff);
-    lock([[0, 0.33, -0.2], [0, 0.31, -0.3], [0, 0.18, -0.33], [0, 0.06, -0.29]], [0.045, 0.065, 0.055, 0.006]);
+    b.use('#e4e4e4', stuff);
+    for (const [x, y] of [[0, 0], [-0.034, -0.012], [0.034, -0.02], [0, 0.03]] as const) {
+      lock([[x * 0.6, 0.33 + y * 0.5, -0.2], [x * 1.1, 0.33 + y, -0.29], [x * 1.3, 0.2 + y, -0.345], [x * 0.7, 0.05 + y * 2, -0.3 + y]], [0.036, 0.05, 0.043, 0.004]);
+    }
   } else if (v === 3) {
     cap(1.07, 0.46, -0.45);
-    b.move(0, 0.44, -0.06, () => b.ball(0.085, 0.075, 0.085, { detail: 2, shape: (n) => 1 + Math.sin(Math.atan2(n[0], n[2]) * 6 + n[1] * 5) * 0.04 }));
+    // A bun, wound like a snail, held by a band, and two locks that got away.
+    const wound = (n: Vec3): number => (1 - Math.abs((((Math.atan2(n[0], n[2]) / (Math.PI * 2)) * 2 + (1 - n[1]) * 1.9 + 10) % 1) * 2 - 1)) ** 0.6;
+    b.move(0, 0.45, -0.07, () => b.ball(0.094, 0.08, 0.094, { detail: 3, carved: true, shape: (n) => 0.95 + wound(n) * 0.09, paint: (n) => 0.74 + 0.38 * wound(n) }));
+    b.use('#f3c74d', { snow: 0 }).move(0, 0.4, -0.065, () => b.pitch(-0.3, () => b.lathe([[0.06, -0.01], [0.074, 0.003], [0.06, 0.017]], 14)));
+    b.use('#e4e4e4', stuff);
+    for (const s of [-1, 1]) lock([[s * 0.205, 0.27, 0.075], [s * 0.232, 0.19, 0.085], [s * 0.226, 0.11, 0.08], [s * 0.236, 0.07, 0.066]], [0.022, 0.025, 0.016, 0.003]);
   } else if (v === 4) {
-    cap(1.02, 0.45, -0.5);
+    // Hardly seen between the curls.
+    cap(1.02, 0.45, -0.5, 12, 3);
     for (let k = 0; k < 34; k++) {
       const y = 1 - (k / 34) * 1.35;
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const a = k * 2.4;
       const z = Math.cos(a) * r;
       if (z > 0.35 && y < 0.5) continue;
-      b.move(Math.sin(a) * r * 0.225, 0.22 + y * 0.21, z * 0.215 - 0.01, () => b.ball(0.056, 0.054, 0.056, { detail: 1 }));
+      b.move(Math.sin(a) * r * 0.225, 0.22 + y * 0.21, z * 0.215 - 0.01, () => b.ball(0.056, 0.054, 0.056, { detail: 2 }));
     }
   } else if (v === 5) {
     cap(1.09, 0.4, -0.95);
-    b.move(0, 0.06, -0.13, () => b.ball(0.185, 0.25, 0.09, { detail: 2 }));
+    // Long hair, lock beside lock, down the back.
+    for (let k = -4; k <= 4; k++) {
+      const a = Math.PI + k * 0.29;
+      const [x, z] = [Math.sin(a), Math.cos(a)];
+      const end = -0.17 - 0.035 * ((k + 4) % 2) + Math.abs(k) * 0.012;
+      lock([[x * 0.17, 0.3, z * 0.16], [x * 0.232, 0.13, z * 0.2 - 0.012], [x * 0.225, -0.03, z * 0.185 - 0.012], [x * 0.2, end, z * 0.2 - 0.02]], [0.05, 0.057, 0.05, 0.004]);
+    }
     for (const s of [-1, 1]) lock([[s * 0.2, 0.28, 0.06], [s * 0.225, 0.12, 0.06], [s * 0.19, -0.06, 0.03]], [0.04, 0.045, 0.006]);
   } else if (v === 6) {
     cap(1.05, 0.44, -0.35);
@@ -185,9 +243,9 @@ export const hair = (v: number): MeshData => {
   } else {
     cap(1.07, 0.42, -0.5);
     for (const s of [-1, 1]) {
-      for (let k = 0; k < 5; k++) b.move(s * (0.225 + k * 0.006), 0.13 - k * 0.055, 0.03 + k * 0.012, () => b.ball(0.042 - k * 0.003, 0.036, 0.042 - k * 0.003));
+      for (let k = 0; k < 5; k++) b.move(s * (0.225 + k * 0.006), 0.13 - k * 0.055, 0.03 + k * 0.012, () => b.ball(0.042 - k * 0.003, 0.036, 0.042 - k * 0.003, { detail: 2 }));
       b.use('#f3c74d', { snow: 0 }).move(s * 0.25, -0.125, 0.08, () => b.ball(0.024));
-      b.use('#ffffff', stuff);
+      b.use('#e4e4e4', stuff);
     }
   }
   return b.build(0.2);

@@ -54,6 +54,9 @@ fn noise(p: vec2<f32>) -> vec4<f32> { return textureSample(noise_map, tiled, p);
 fn noise0(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(noise_map, tiled, p, 0.0); }
 fn dots(p: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
+// La couleur du ciel à cette hauteur, sans soleil ni nuages.
+fn sky_at(up: f32) -> vec3<f32> { return mix(sky.haze.rgb, sky.zenith.rgb, 1.0 - exp(-max(up, 0.0) * 4.2)); }
+
 fn shadow_at(P: vec3<f32>, N: vec3<f32>, frag: vec2<f32>) -> f32 {
     if (lights.n_directional_lights == 0u) { return 1.0; }
     let z = dot(vec4(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z, view.view_from_world[3].z), vec4(P, 1.0));
@@ -115,7 +118,9 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
     light += sun * leaf * through * 0.55 * vec3(1.0, 0.95, 0.55);
     var amb = mix(sky.gnd.rgb, sky.top.rgb, N.y * 0.5 + 0.5);
     amb += sky.sun_col.rgb * 0.07 * clamp(-ndl * 0.5 + 0.5, 0.0, 1.0);
-    let open = mix(ao * ao, 1.0, 0.12);
+    // Le cœur d'un feuillage n'est jamais noir : la lumière y rebondit, verte et tiède.
+    let open = mix(mix(ao * ao, 1.0, 0.12), mix(ao, 1.0, 0.4), leaf);
+    amb += sky.sun_col.rgb * vec3(0.11, 0.13, 0.05) * leaf * (1.0 - ao * 0.6);
     light = light * mix(1.0, ao, 0.45) + amb * open;
     light += (lamps_at(P, N, P.y) + ring_at(P, N)) * mix(0.55, 1.0, ao);
     // Un liseré de ciel détache les formes du sol.

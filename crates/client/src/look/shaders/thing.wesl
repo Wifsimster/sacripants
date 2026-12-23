@@ -89,6 +89,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         c = mix(c, vec3(1.0, 0.56, 0.2) * 4.5, smoothstep(0.15, 0.6, night));
     } else if (glow == 4) {
         c = veil(in.local.xy);
+    } else if (glow == 5) {
+        // Une mèche peignée brille en travers, comme une couronne posée sur la tête.
+        let V = normalize(view.world_position.xyz - in.pos);
+        let T = normalize(vec3(0.0, 1.0, 0.0) - N * N.y + vec3(1e-4, 0.0, 0.0));
+        let H = normalize(V + normalize(sky.sun.xyz + vec3(0.0, 0.9, 0.0)));
+        let along = dot(T, H) + (n - 0.5) * 0.12;
+        let band = smoothstep(0.93, 1.0, sqrt(max(0.0, 1.0 - along * along))) * smoothstep(0.1, 0.5, dot(N, H));
+        c += (albedo * 1.7 + 0.09) * (sky.sun_col.rgb * 0.34 + sky.top.rgb * 0.4) * band * in.col.a;
     }
     return vec4(hazed(c, in.pos), 1.0);
 }

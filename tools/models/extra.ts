@@ -666,6 +666,36 @@ const medal = (v: number): MeshData => {
   b.pitch(Math.PI / 2, () => b.use(['#f5c63c', '#cfd8e0', '#cd8b56'][v], still).move(0, -0.02, 0.05, () => b.lathe([[0, 0], [0.1, 0], [0.11, 0.02], [0.1, 0.04], [0.08, 0.04], [0.075, 0.03], [0, 0.03]], 16)));
   return b.build(0);
 };
+/** What every rascal carries: a leather bag, a rolled blanket, and the notebook sticking out. Worn on the back of a torso. */
+const pack = (): MeshData => {
+  const b = new Builder(891);
+  const leather = { vary: 0.02, snow: 0.1 };
+  b.move(0, 0.03, -0.165, () => {
+    b.use('#a8683a', leather).box(0.19, 0.15, 0.085, { bevel: 0.026 });
+    b.use('#8a522c', leather).move(0, 0.074, -0.012, () => b.box(0.2, 0.085, 0.092, { bevel: 0.024 }));
+    for (const s of [-1, 1]) {
+      b.use('#6b3d20', leather).move(s * 0.05, 0.012, -0.058, () => b.box(0.018, 0.12, 0.008, { bevel: 0.003 }));
+      b.use('#f0c75e', { vary: 0, snow: 0 }).move(s * 0.05, 0.055, -0.064, () => b.box(0.028, 0.026, 0.008, { bevel: 0.004, middle: true }));
+      b.use('#b8763f', leather).move(s * 0.105, 0.012, 0, () => b.box(0.034, 0.075, 0.062, { bevel: 0.014 }));
+    }
+    // The blanket, striped, with its two straps.
+    b.move(0, 0.186, -0.002, () => b.roll(Math.PI / 2, () => {
+      b.use('#4f9fb0', { vary: 0.02, snow: 0.1 }).lathe([[0, -0.125], [0.03, -0.125], [0.042, -0.115], [0.042, 0.115], [0.03, 0.125], [0, 0.125]], 14);
+      b.use('#fff3dd', { vary: 0, snow: 0.1 });
+      for (const y of [-0.095, 0.07]) b.move(0, y, 0, () => b.lathe([[0.041, 0], [0.0435, 0.003], [0.0435, 0.022], [0.041, 0.025]], 14));
+      b.use('#6b3d20', leather);
+      for (const y of [-0.052, 0.036]) b.move(0, y, 0, () => b.lathe([[0.042, 0], [0.047, 0.002], [0.047, 0.014], [0.042, 0.016]], 14));
+    }));
+    // The notebook of mischief.
+    b.use('#e4442e', { vary: 0, snow: 0 }).move(0.108, 0.09, 0.004, () => b.roll(-0.16, () => b.box(0.018, 0.092, 0.062, { bevel: 0.004 })));
+    b.use('#fff8e2', { vary: 0, snow: 0 }).move(0.108, 0.093, 0.007, () => b.roll(-0.16, () => b.box(0.012, 0.094, 0.06, { bevel: 0.002 })));
+  });
+  b.use('#7a4726', leather);
+  for (const s of [-1, 1]) {
+    b.tube([[s * 0.07, 0.17, -0.125], [s * 0.078, 0.25, -0.05], [s * 0.076, 0.238, 0.055], [s * 0.082, 0.15, 0.115], [s * 0.1, 0.06, 0.1], [s * 0.115, 0.05, 0]], 0.0125, 5);
+  }
+  return b.build(0.35);
+};
 /** A cape for the children, tied at the neck, hanging behind. */
 const cape = (): MeshData => {
   const b = new Builder(890);
@@ -713,5 +743,5 @@ export const EXTRA: Record<string, () => MeshData> = {
   goose, duck, cat, cow, gnome,
   pie, cheese, fish, oldBoot, tomato, apple, carrot, pumpkin, bucket, crate, keg, underpants, topHat, kepi, crown, trophy, cowbell, button, rocket, shovel, horn, lantern, moustache,
   medal0: () => medal(0), medal1: () => medal(1), medal2: () => medal(2),
-  cape, mask, disc, orb, block,
+  pack, cape, mask, disc, orb, block,
 };

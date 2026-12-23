@@ -38,6 +38,8 @@ pub struct Figure {
     pub grip: Transform,
     pub scarf: bool,
     pub cape: bool,
+    /// Le sac des garnements, avec le carnet qui dépasse.
+    pub pack: bool,
     pub size: f32,
     /// Tête énorme : un code secret y pense.
     pub big_head: f32,
@@ -62,6 +64,7 @@ impl Figure {
             grip: Transform::IDENTITY,
             scarf: false,
             cape: false,
+            pack: false,
             size: if child { 1.25 } else { 1.7 },
             big_head: 1.0,
             squash: 0.0,
@@ -134,6 +137,7 @@ enum Part {
     Hat,
     Scarf,
     Cape,
+    Pack,
     Hold,
 }
 
@@ -144,6 +148,7 @@ struct Worn {
     hold: Option<&'static str>,
     scarf: bool,
     cape: bool,
+    pack: bool,
 }
 
 /// Où se pose un chapeau, dans le repère de la tête.
@@ -222,6 +227,21 @@ impl Plugin for RigPlugin {
     }
 }
 
+/// Une pièce du corps ; au loin, sa version allégée si elle en a une.
+fn wear(c: &mut ChildSpawnerCommands, library: &Library, paints: &Paints, part: Part, model: &str, a: u32, b: u32) {
+    const NEAR: f32 = 16.0;
+    const FAR: f32 = 170.0;
+    let mut put = |model: &str, from: f32, to: f32| {
+        c.spawn((part, piece(library, paints, model, a, b), Transform::default(), VisibilityRange::abrupt(from, to)));
+    };
+    if library.far(model).is_some() {
+        put(model, 0.0, NEAR);
+        put(&format!("{model}~"), NEAR, FAR);
+    } else {
+        put(model, 0.0, FAR);
+    }
+}
+
 /// Habille ceux qui viennent d'apparaître ou de changer de tête.
 fn dress(
     mut commands: Commands,
@@ -258,7 +278,7 @@ fn dress(
         }
         commands.entity(who).insert(Worn::default()).with_children(|c| {
             for (part, model, a) in set {
-                c.spawn((part, piece(&library, &paints, model, a, skin), Transform::default(), VisibilityRange::abrupt(0.0, 170.0)));
+                wear(c, &library, &paints, part, model, a, skin);
             }
         });
     }
@@ -273,12 +293,12 @@ fn accessorize(
     parts: Query<&Part>,
 ) {
     for (who, f, Wears(l), mut worn, children) in &mut all {
-        let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape };
+        let now = Worn { hat: f.hat, hold: f.hold, scarf: f.scarf, cape: f.cape, pack: f.pack && !f.cape };
         if *worn == now {
             continue;
         }
         for c in children {
-            if matches!(parts.get(*c), Ok(Part::Hat | Part::Hold | Part::Scarf | Part::Cape)) {
+            if matches!(parts.get(*c), Ok(Part::Hat | Part::Hold | Part::Scarf | Part::Cape | Part::Pack)) {
                 commands.entity(*c).despawn();
             }
         }
@@ -288,10 +308,11 @@ fn accessorize(
             now.hold.map(|m| (Part::Hold, m, WHITE, WHITE)),
             now.scarf.then_some((Part::Scarf, "hat:scarf", cloth, skin)),
             now.cape.then_some((Part::Cape, "cape", 0xd8303a, skin)),
+            now.pack.then_some((Part::Pack, "pack", cloth, skin)),
         ];
         commands.entity(who).with_children(|c| {
             for (part, model, a, b) in set.into_iter().flatten() {
-                c.spawn((part, piece(&library, &paints, model, a, b), Transform::default(), VisibilityRange::abrupt(0.0, 170.0)));
+                wear(c, &library, &paints, part, model, a, b);
             }
         });
         *worn = now;
@@ -590,6 +611,8 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
                 Part::Head | Part::Hair | Part::Beard | Part::Eyes | Part::EyesShut | Part::Talk | Part::Smile | Part::Sad => head,
                 Part::Hat => head * hat_fit(f.hat.unwrap_or("")),
                 Part::Scarf => trunk * Transform::from_xyz(0.0, NECK, 0.0),
+                // Il ballotte à chaque pas.
+                Part::Pack => trunk * Transform::from_xyz(0.0, (f.stride * 2.0).sin() * 0.008 * f.pace, 0.0),
                 Part::Cape => {
                     trunk * Transform::from_xyz(0.0, 0.02, -0.03).with_rotation(turned(0.35 * f.pace + 0.1 * (t * 9.0).sin() * f.pace))
                 }
