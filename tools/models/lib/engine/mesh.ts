@@ -78,13 +78,13 @@ interface TurnOptions {
 
 /** True while a model is being built for a distant view. */
 let plain = false;
+export const sketching = (): boolean => plain;
 /**
  * The same model with what cannot be seen from afar left out: straight edges
  * instead of bevelled ones, fewer sides, half the leaves, each a little
  * larger. The dice fall the same way, so nothing moves or changes colour from
  * one to the other.
  */
-export const sketching = (): boolean => plain;
 export function sketch(make: () => MeshData): MeshData {
   plain = true;
   try {
@@ -355,8 +355,8 @@ export class Builder {
    * anticlockwise from one row to the next: along the first, then up to the second.
    */
   skin(rows: ReadonlyArray<readonly Vec3[]>, paint: (row: number, k: number) => string, sway: (row: number, k: number) => number = () => this.stuff.sway): this {
-    // From afar, one row and one point out of two are enough.
-    const half = (n: number): number[] => Array.from({ length: n }, (_, k) => k).filter((k) => !plain || n < 5 || k % 2 === 0 || k === n - 1);
+    // From afar, one row and one point out of two are enough; a square limb keeps its four sides, or it goes flat.
+    const half = (n: number): number[] => Array.from({ length: n }, (_, k) => k).filter((k) => !plain || n < 6 || k % 2 === 0 || k === n - 1);
     const [down, along] = [half(rows.length), half(rows[0].length)];
     const lit = new Map<string, [number, number, number]>();
     const key = (v: Vec3): string => `${Math.round(v[0] * 1e5)},${Math.round(v[1] * 1e5)},${Math.round(v[2] * 1e5)}`;

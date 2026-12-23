@@ -54,7 +54,7 @@ impl Scene {
                 Solid::Mesh | Solid::Hull | Solid::Bounce => {
                     let shape = shapes.entry((t.model.clone(), t.scale.to_bits())).or_insert_with(|| {
                         let all = models();
-                        let m = if t.solid == Solid::Mesh { all.far(&t.model).unwrap_or(all.get(&t.model)) } else { all.get(&t.model) };
+                        let m = if t.solid == Solid::Mesh { all.body(&t.model) } else { all.get(&t.model) };
                         let pts = scaled(m, t.scale);
                         if t.solid == Solid::Mesh {
                             let idx: Vec<[u32; 3]> = m.idx.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
@@ -471,6 +471,36 @@ mod tests {
             }
             let past = (w.at - island.chute[0]).dot(vec3(ahead.x, 0.0, ahead.y));
             assert!(past > 0.0, "resté sur l'échelle du toboggan : {:?} ({fps} images/s, {side} m, arrêts : {stops})", w.at);
+        }
+
+        // Les étals : la marchandise tient sur le comptoir, et l'on en repart quel que soit le côté où l'on saute dedans.
+        for k in 0..3 {
+            let stall = island.spot(&format!("etal{k}"));
+            for x in [-0.75, -0.25, 0.25, 0.75] {
+                let top = scene.floor(stall.local(x, 0.7, 0.25)).unwrap() - stall.at.y;
+                assert!((top - 0.19 * 4.6).abs() < 0.03, "le comptoir {k} est à {top}");
+            }
+            for side in 0..8 {
+                let a = side as f32 * std::f32::consts::FRAC_PI_4;
+                let from = stall.at + vec3(a.sin(), 0.0, a.cos()) * 3.2;
+                let mut w = Walker::new(from.with_y(island.ground(from.x, from.z) + 0.3), 0.0);
+                let dir = -vec2(a.sin(), a.cos());
+                for jump in [true, false, true, true] {
+                    let mut did = vec![];
+                    w.step(
+                        &scene,
+                        &island,
+                        Intent { dir, run: true, jump, held: true, ..still },
+                        QueryFilter::default(),
+                        1.0 / 60.0,
+                        &mut did,
+                    );
+                    run(&scene, &island, &mut w, Intent { dir, run: true, held: true, ..still }, 0.6);
+                }
+                let there = w.at;
+                run(&scene, &island, &mut w, Intent { dir: -dir, run: true, ..still }, 0.8);
+                assert!(w.at.distance(there) > 1.5, "coincé dans l'étal {k} : {there} puis {}", w.at);
+            }
         }
 
         // Le champignon géant fait trampoline.

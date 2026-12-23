@@ -174,13 +174,7 @@ export const eggplant: Green = (b, r, fine = 1) => {
   }
   stem(b, [[0, r * 0.065, r * 0.34], [0, r * 0.09, r * 0.44], [0, r * 0.14, r * 0.5]], r * 0.03, '#5b8f3c', fine);
 };
-export const zucchini: Green = (b, r, fine = 1) => {
-  b.use('#ffffff', wet);
-  const around = some(14, fine, 9);
-  limb(b, [[0, 0, -r * 0.46], [0, r * 0.01, -r * 0.1], [0, 0, r * 0.34]], [r * 0.07, r * 0.095, r * 0.07], (_, a) => (Math.round((a / Math.PI) * around * 0.5) % 2 ? '#3f7f3a' : '#6aa84a'), { around, n: some(9, fine, 5) });
-  b.use('#ffffff', matte);
-  limb(b, [[0, 0, r * 0.34], [0, r * 0.01, r * 0.44], [0, r * 0.03, r * 0.5]], [r * 0.05, r * 0.03, r * 0.036], '#a8c860', { around: 5, n: 4 });
-};
+
 export const pepper = (b: Builder, r: number, fine = 1, color = '#e8352c'): void => {
   b.use('#ffffff', wet);
   lump(b, [r * 0.86, r, r * 0.86], (v) => mix(color, lift(color, 0.4), clamp(v[1] * 0.5 + v[0] * 0.2, 0, 0.5)), { rows: some(14, fine, 7), around: some(24, fine, 12), dent: (v) => 1.06 - 0.17 * Math.abs(Math.cos(angle(v) * 2)) ** 4 * (1 - 0.6 * v[1] ** 2) - 0.32 * bump(v[1], 1, 0.16) - 0.16 * bump(v[1], -1, 0.12) - 0.1 * clamp(-v[1], 0, 1) });

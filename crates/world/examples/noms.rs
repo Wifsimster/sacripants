@@ -1,7 +1,7 @@
 //! Liste les modèles et leurs boîtes : `cargo run -p world --example noms`.
 fn main() {
     let all = world::models::models();
-    let mut names: Vec<_> = all.names().filter(|n| !n.ends_with('~')).collect();
+    let mut names: Vec<_> = all.names().filter(|n| !n.ends_with(['~', '^'])).collect();
     names.sort();
     for n in names {
         let m = all.get(n);

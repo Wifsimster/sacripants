@@ -52,7 +52,7 @@ export const cartouche = (): MeshData => {
   // The end one blows into.
   b.use('#2c2a36', still).move(0, -0.46, 0, () => b.box(0.62, 0.07, 0.1, slim));
   for (let q = 0; q < 13; q++) for (const s of [1, -1]) b.use(q % 2 ? '#f2c14e' : '#e8ae34', wet).move((q - 6) * 0.045, -0.465, s * 0.0515, () => b.box(0.028, 0.056, 0.008, slim));
-  for (const s of [1, -1]) { screw(b, s * 0.37, -0.39, -0.0752, 0); screw(b, s * 0.36, -0.36, 0.0752, 0.02); }
+  for (const s of [1, -1]) screw(b, s * 0.36, -0.36, 0.0752, 0.02);
   b.use(dark, still).move(0, -0.385, 0.0762, () => b.slab([[-0.035, 0.012], [0.0, -0.022], [0.035, 0.012]], 0.004));
   // The back, and the name of a previous owner.
   b.use('#e6dcc8', still).move(0, 0.02, -0.0765, () => b.box(0.5, 0.3, 0.004, slim));

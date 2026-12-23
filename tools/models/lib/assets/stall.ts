@@ -373,6 +373,24 @@ const cellar = (b: Builder): void => {
   });
 };
 
+/**
+ * What feet and tomatoes bump into, the same for all three: the fruit is a slope, the steps are boxes. Bumping into
+ * every petal would cost fifteen times more, right where everyone jumps.
+ */
+export const stallBody = (): MeshData => {
+  const b = new Builder(1);
+  b.turn(-Math.PI / 2, () => b.slab([[-0.155, -0.04], [0.172, -0.04], [0.19, 0.128], [0.114, COUNTER], [-0.155, COUNTER]], 0.56));
+  b.move(0, COUNTER, -0.034, () => b.box(0.515, 0.1, 0.074, slat));
+  b.move(0, COUNTER, -0.111, () => b.box(0.515, 0.16, 0.08, slat));
+  for (const x of [-0.27, 0.27]) for (const z of [-0.17, 0.17]) b.move(x, -0.05, z, () => b.box(0.034, z > 0 ? 0.535 : 0.622, 0.034, slat));
+  for (const [y, z] of [[0.468, 0.17], [0.568, -0.17]] as const) b.move(0, y, z, () => b.box(0.52, 0.026, 0.024, { bevel: 0, middle: true }));
+  b.move(0, 0.56, 0, () => b.pitch(0.28, () => {
+    b.box(0.7, 0.02, 0.49, { bevel: 0, middle: true });
+    b.move(0, -0.03, 0.245, () => b.box(0.7, 0.05, 0.01, { bevel: 0, middle: true }));
+  }));
+  return b.build(0);
+};
+
 const TRADES = [kitchenGarden, orchard, cellar] as const;
 export const stall = (v: number): MeshData => {
   const b = new Builder(611 + v);
