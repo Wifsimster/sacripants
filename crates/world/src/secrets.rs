@@ -245,7 +245,7 @@ pub const SECRETS: [Secret; 60] = [
         0.0,
         1.0,
     ),
-    s(Film, "Un plus gros bateau", "", &["Ta-dam. Ta-dam. Ta-dam ta-dam ta-dam…"], "", 0.0, 0.0, 0.0, 1.0),
+    s(Film, "Baignade presque interdite", "", &["Ta-dam. Ta-dam. Ta-dam ta-dam ta-dam…"], "", 0.0, 0.0, 0.0, 1.0),
     s(Film, "L'œil du tigre", "", &["Toutes les marches, les bras levés. ADRIENNE !"], "", 0.0, 0.0, 0.0, 1.0),
     s(Film, "Roi du monde", "", &["Le vent, l'horizon, les bras écartés. Pourvu qu'il n'y ait pas de glaçon."], "", 0.0, 0.0, 0.0, 1.0),
     s(

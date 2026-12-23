@@ -6,7 +6,7 @@ use world::signs::HOME;
 
 use crate::folk::Who;
 use crate::offers::{ARM, BOARD, seats};
-use crate::play::{Game, Later, flat};
+use crate::play::{Game, Later, Player, flat};
 use crate::quiz::Topic;
 use crate::secrets::SECRETS;
 use crate::*;
@@ -139,7 +139,8 @@ impl Game {
             Act::Cross(k) => self.cross(id, k),
             Act::Bump(k) => self.bump(id, k),
             Act::Snatch(body) if body < FOLK => {
-                let Some(q) = self.player(body as PlayerId).filter(|q| q.info.id != id && q.info.online) else { return };
+                let there = |q: &&Player| q.info.id != id && q.info.online && !self.hidden(q.info.id);
+                let Some(q) = self.player(body as PlayerId).filter(there) else { return };
                 if self.close(id, q.at, ARM) && self.swap_hat(id, body as PlayerId) {
                     self.tell(To::One(body as PlayerId), Event::Notice("Votre chapeau ! Rattrapez-le !".into()));
                 }
@@ -206,7 +207,7 @@ impl Game {
     /// Soulève un copain.
     fn lift(&mut self, id: PlayerId, other: PlayerId) {
         let now = self.now;
-        let Some(q) = self.player(other).filter(|q| other != id && q.info.online && q.info.by.is_none()) else { return };
+        let Some(q) = self.player(other).filter(|q| other != id && self.in_reach(q)) else { return };
         let busy = self.player(id).is_none_or(|p| p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some());
         if busy || !self.close(id, q.at, ARM) {
             return;
@@ -291,12 +292,8 @@ impl Game {
             d < 1.9 + wide && (at.y - chest.y).abs() < 1.5 && (d < 0.7 || gap.dot(out) / d > 0.45)
         };
         let fist = (chest + vec3(out.x, 0.0, out.y) * 0.9).to_array();
-        let others: Vec<_> = self
-            .players
-            .iter()
-            .filter(|q| q.info.id != id && q.info.online && q.info.by.is_none() && hits(q.chest(), 0.0))
-            .map(|q| q.info.id)
-            .collect();
+        let others: Vec<_> =
+            self.players.iter().filter(|q| q.info.id != id && self.in_reach(q) && hits(q.chest(), 0.0)).map(|q| q.info.id).collect();
         let folk: Vec<_> = (0..self.folk.len()).filter(|k| hits(self.folk[*k].walker.at + Vec3::Y * 0.7, 0.1)).collect();
         let props: Vec<_> =
             self.props.iter().filter(|q| q.there() && q.holder.is_none() && hits(q.at, q.reach() * 0.7)).map(|q| q.id).collect();
@@ -690,7 +687,7 @@ impl Game {
                 self.soon(140.0, Later::BoatBack);
                 self.crime(id, Prank::UntieBoat, spot);
                 if self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::FIN) != 0) {
-                    let text = "Avec ÇA ? Pour ce qui rôde là-bas, il va falloir une plus grosse barque.".into();
+                    let text = "Vous allez le voir LÀ-DEDANS ? Il en mange une tous les matins, de barque. Avec les rames.".into();
                     self.soon(3.2, Later::Say { who: Who::Firmin.body(), text });
                 }
             }

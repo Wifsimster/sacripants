@@ -978,6 +978,15 @@ impl Game {
         self.tell(To::All, Event::Stun { player: id, seconds });
     }
 
+    /// Reprend ses esprits avant l'heure.
+    pub(crate) fn wake(&mut self, id: PlayerId) {
+        let now = self.now;
+        if let Some(p) = self.player_mut(id).filter(|p| p.stun > now) {
+            p.stun = 0.0;
+            self.tell(To::All, Event::Stun { player: id, seconds: 0.0 });
+        }
+    }
+
     /// Projette un villageois.
     pub(crate) fn shove(&mut self, k: usize, by: PlayerId, vel: Vec3, loose: f32) {
         let now = self.now;

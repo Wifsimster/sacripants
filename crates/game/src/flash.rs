@@ -187,6 +187,7 @@ impl Game {
 
     pub fn begin_flash(&mut self, kind: FlashKind) {
         let now = self.now;
+        self.cut_eggs();
         for p in &mut self.players {
             p.flash = 0;
         }

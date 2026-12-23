@@ -23,8 +23,8 @@ pub const WHISPERS: [Whisper; 1] = [Whisper {
     egg: id::FIN,
     word: "BATEAU",
     hint: "Au large, une bouée sonne. Long, court… Le code est au dos d'une pancarte, à la plage.",
-    answer: "Capitaine Q. au rapport. Vu de près : vingt-cinq pieds, trois tonnes, aucun humour. Il me faut un plus gros bateau. En \
-             attendant, voici ce qui était gravé sur sa plus vieille dent.",
+    answer: "Le bateau ? Quel bateau ? Il n'en reste que la cloche, qui sonne encore au large. Avant de rentrer à la nage, j'ai recopié \
+             ce que le requin porte, gravé, sur sa plus vieille dent. Je n'ai pas traîné.",
 }];
 
 /// Lesquels des six signes de la seconde adresse ce murmure livre.
@@ -56,9 +56,8 @@ pub fn morse(word: &str) -> Vec<Beat> {
     out
 }
 
-/// Ce mot, répété sans fin : est-ce allumé, tant de points après le début ? Et le combientième signe est-ce, depuis le début du mot ?
-pub fn blink(word: &str, points: f32) -> (bool, usize) {
-    let beats = morse(word);
+/// Ce morse, répété sans fin : est-ce allumé, tant de points après le début ? Et le combientième signe est-ce ?
+pub fn blink(beats: &[Beat], points: f32) -> (bool, usize) {
     let whole: f32 = beats.iter().map(|b| f32::from(b.1)).sum();
     let mut left = points.rem_euclid(whole.max(1.0));
     for (k, (on, long)) in beats.iter().enumerate() {
@@ -94,6 +93,7 @@ mod tests {
         assert_eq!(morse("SO").last(), Some(&(false, 14)));
         // ... --- et on recommence.
         let whole: u32 = morse("SO").iter().map(|b| u32::from(b.1)).sum();
-        assert!(blink("SO", 0.5).0 && !blink("SO", 1.5).0 && blink("SO", 9.0).0 && blink("SO", whole as f32 + 0.5).0);
+        let lit = |points: f32| blink(&morse("SO"), points).0;
+        assert!(lit(0.5) && !lit(1.5) && lit(9.0) && lit(whole as f32 + 0.5));
     }
 }

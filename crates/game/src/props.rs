@@ -780,8 +780,7 @@ impl Game {
             at.distance(vec3(feet.x, y, feet.z)) < reach + 0.42
         };
         let folk = self.folk.iter().position(|f| touches(f.walker.at, 1.7));
-        let other =
-            self.players.iter().find(|q| q.info.id != by && q.info.online && q.info.by.is_none() && touches(q.at, 1.2)).map(|q| q.info.id);
+        let other = self.players.iter().find(|q| q.info.id != by && self.in_reach(q) && touches(q.at, 1.2)).map(|q| q.info.id);
         if folk.is_none() && other.is_none() {
             return false;
         }

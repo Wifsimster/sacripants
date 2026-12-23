@@ -270,7 +270,7 @@ pub const FISH: [Kind; 38] = [
         &[Water::Deep],
         Rank::Rare,
         (180, 420),
-        "Il vous aurait fallu un plus gros bateau.",
+        "Il a peur des baigneurs. Il paraît que c'est réciproque.",
         "Deux notes de contrebasse, et toute la plage sort de l'eau. Un petit poisson l'attire.",
     )
     .likes(Item::Fish),

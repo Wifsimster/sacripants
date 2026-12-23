@@ -498,8 +498,8 @@ const boueeCloche = (): MeshData => {
   for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + Math.PI / 4; b.tube([around(a, 0.74, 0.34), around(a, 0.3, 2.3)], 0.05, 7); }
   for (const [y, r] of [[1.0, 0.61], [1.7, 0.45]] as const) b.tube(Array.from({ length: 17 }, (_, s) => around((s / 16) * Math.PI * 2, r, y)), 0.03, 6);
   b.move(0, 2.26, 0, () => b.lathe([[0, 0], [0.36, 0], [0.38, 0.04], [0.36, 0.09], [0.2, 0.12], [0, 0.12]], 16));
-  // The initial of an old friend, and what a gull thinks of it.
-  b.move(0, 0.03, 1.04, () => paint(b, 'Q', 0, 0, 0.3, 0.055, '#26233a'));
+  // Firmin's initial, and what a gull thinks of it.
+  b.move(0, 0.03, 1.04, () => paint(b, 'F', 0, 0, 0.3, 0.055, '#26233a'));
   b.use('#f8f8f2', still).move(-0.5, 0.36, 0.45, () => b.ball(0.11, 0.03, 0.14));
   b.use(iron, matte).move(0, 2.38, 0, () => {
     b.lathe([[0.2, 0], [0.2, 0.05], [0.12, 0.06]], 12);

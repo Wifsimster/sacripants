@@ -41,11 +41,26 @@ enum Part {
     Beast,
     Jaw,
     Tail,
-    /// Une par personne déjà avalée.
+    /// Une par personne qui l'a rencontré aujourd'hui. En se sauvant aussi, on en perd une.
     Sock(u8),
     Barrel,
     Cardboard,
     Kid(u8),
+}
+
+impl Part {
+    fn model(self) -> &'static str {
+        match self {
+            Part::Beast => "requin",
+            Part::Jaw => "requin:machoire",
+            Part::Tail => "requin:queue",
+            Part::Sock(_) => "chaussette",
+            Part::Barrel => "tonneau",
+            Part::Cardboard => "fauxAileron",
+            Part::Kid(0) => "farceur:0",
+            Part::Kid(_) => "farceur:1",
+        }
+    }
 }
 
 pub fn plug(app: &mut App) {
@@ -54,20 +69,18 @@ pub fn plug(app: &mut App) {
 
 fn build(mut commands: Commands, library: Res<Library>, paints: Res<Paints>) {
     let far = VisibilityRange::abrupt(0.0, 320.0);
-    let model = |name: &str| piece(&library, &paints, name, WHITE, WHITE);
+    let make = |part: Part| (piece(&library, &paints, part.model(), WHITE, WHITE), part, far.clone());
     let hidden = (Transform::default(), Visibility::Hidden);
-    commands.spawn((model("requin"), Part::Beast, hidden, far.clone())).with_children(|p| {
-        p.spawn((model("requin:machoire"), Part::Jaw, Transform::from_xyz(0.0, -0.25, 2.3), far.clone()));
-        p.spawn((model("requin:queue"), Part::Tail, Transform::from_xyz(0.0, 0.0, -5.0), far.clone()));
+    commands.spawn((make(Part::Beast), hidden)).with_children(|p| {
+        p.spawn((make(Part::Jaw), Transform::from_xyz(0.0, -0.25, 2.3)));
+        p.spawn((make(Part::Tail), Transform::from_xyz(0.0, 0.0, -5.0)));
         for (k, at) in [vec3(0.98, -0.42, 4.2), vec3(-0.86, -0.42, 4.65), vec3(1.06, -0.4, 3.6), vec3(-1.04, -0.4, 3.75)].iter().enumerate()
         {
-            p.spawn((model("chaussette"), Part::Sock(k as u8), Transform::from_translation(*at), Visibility::Hidden, far.clone()));
+            p.spawn((make(Part::Sock(k as u8)), Transform::from_translation(*at), Visibility::Hidden));
         }
     });
-    commands.spawn((model("tonneau"), Part::Barrel, hidden, far.clone()));
-    commands.spawn((model("fauxAileron"), Part::Cardboard, hidden, far.clone()));
-    for k in 0..2 {
-        commands.spawn((model(&format!("farceur:{k}")), Part::Kid(k), hidden, far.clone()));
+    for part in [Part::Barrel, Part::Cardboard, Part::Kid(0), Part::Kid(1)] {
+        commands.spawn((make(part), hidden));
     }
 }
 
@@ -118,7 +131,7 @@ fn flight(u: f32, sea: Vec2) -> Vec3 {
 fn pose(step: u8, age: f32, near: Vec3, sea: Vec2) -> Option<Pose> {
     let still = |at: Vec3, turn: Quat, jaw: f32| Pose { at: near + at, turn, size: Vec3::ONE, jaw };
     // De trois quarts devant qui regarde du large.
-    let face = heading(shot(sea)) + 0.95;
+    let face = heading(vantage(sea)) + 0.95;
     Some(match step {
         RISE => {
             let deep = -7.0 + 2.6 * smooth(4.6, 7.0, age) + 2.15 * smooth(SEEN - 0.3, SEEN + 0.8, age) - 4.5 * smooth(14.2, 15.0, age);
@@ -173,7 +186,7 @@ fn pose(step: u8, age: f32, near: Vec3, sea: Vec2) -> Option<Pose> {
 }
 
 /// D'où l'on filme la bouche : du large et de côté, l'île derrière.
-fn shot(sea: Vec2) -> Vec2 {
+fn vantage(sea: Vec2) -> Vec2 {
     (sea * 0.62 + sea.perp() * 0.78).normalize()
 }
 
@@ -196,7 +209,7 @@ fn barrel(step: u8, age: f32, near: Vec3, sea: Vec2) -> Option<(Vec3, f32)> {
         BURP | BALLOON => {
             let t = age - 0.9;
             let hop = 0.9 * (PI * (t / 0.7).clamp(0.0, 1.0)).sin();
-            (at(shot(sea).perp() * 4.6 - sea * 1.5, hop - 2.8 * (1.0 - smooth(0.0, 0.2, t))), 0.6)
+            (at(vantage(sea).perp() * 4.6 - sea * 1.5, hop - 2.8 * (1.0 - smooth(0.0, 0.2, t))), 0.6)
         }
         SPIT => (at(vec2(-4.4, 1.4), -2.8 * smooth(4.6, 5.4, age)), 0.9),
         _ => return None,
@@ -222,6 +235,14 @@ fn now(party: &Party, hero: &Hero, land: &Land) -> Option<Now> {
     Some(Now { step: s.step, age, since: s.since, mine, near, sea: seaward(&land.0, home) })
 }
 
+/// D'où l'on filme, et vers où.
+type Shot = (Vec3, Vec3);
+
+/// La scène rend la caméra, sauf si la remise des prix ou le menu vient de la prendre.
+fn gives_back(ours: Option<Shot>, fixed: Option<Shot>) -> bool {
+    ours.is_some() && ours == fixed
+}
+
 /// La musique, les bruits, la caméra et l'écume.
 fn play(
     (party, hero, land): (Res<Party>, Res<Hero>, Res<Land>),
@@ -229,28 +250,34 @@ fn play(
     (mut sound, mut specks): (MessageWriter<Play>, ResMut<Specks>),
     time: Res<Time>,
     mut was: Local<(u32, f32)>,
-    mut filming: Local<bool>,
+    mut shot: Local<Option<Shot>>,
 ) {
     let scene = now(&party, &hero, &land);
     gobbled.0 = scene.as_ref().filter(|n| hides(n.step, n.age)).and_then(|_| self::scene(&party, Egg::Shark)).map(|s| s.0.who);
     let rise = scene.as_ref().is_some_and(|n| n.step == RISE);
     let film = scene.as_ref().filter(|n| n.mine).and_then(|n| film(n, hero.walker.at, eye.ahead()));
-    match (film, *filming) {
-        (Some(_), false) => eye.glide(if rise { 1.0 } else { 0.45 }),
-        // L'aileron vient de percer entre la plage et nous : au ras de l'eau, d'un coup, face à lui.
-        (None, true) if rise => eye.yaw = scene.as_ref().map_or(0.0, |n| heading(n.sea)),
-        (None, true) => eye.glide(1.1),
-        _ => {}
-    }
-    if film.is_some() || *filming {
+    if film.is_some() {
+        if shot.is_none() {
+            eye.glide(if rise { 1.0 } else { 0.45 });
+        }
         eye.fixed = film;
+    } else if gives_back(*shot, eye.fixed) {
+        eye.fixed = None;
+        match &scene {
+            // L'aileron vient de percer entre la plage et nous : au ras de l'eau, d'un coup, face à lui.
+            Some(n) if rise => eye.yaw = heading(n.sea),
+            Some(_) => eye.glide(1.1),
+            // Scène coupée : on est peut-être déjà à l'autre bout de l'île.
+            None => {}
+        }
     }
-    *filming = film.is_some();
+    *shot = film;
     let Some(n) = scene else { return };
     let (step, age, near, sea) = (n.step, n.age, n.near, n.sea);
     // Pas pour qui arrive au milieu : ce qui est passé est passé.
     let last = if was.0 == n.since { was.1 } else { if age < 1.0 { -1.0 } else { age } };
-    *was = (n.since, age);
+    // L'heure de l'hôte se recale parfois en arrière : rien ne se rejoue pour autant.
+    *was = (n.since, age.max(last));
     let cue = |at: f32| last < at && age >= at;
     let far = near.distance(eye.target);
     let close = 1.0 - smooth(70.0, 130.0, far);
@@ -379,8 +406,8 @@ fn hides(step: u8, age: f32) -> bool {
 }
 
 /// Ce que la victime ne verrait pas de ses propres yeux : les farceurs, l'ombre, la bouche, le rot, puis son retour en vol plané.
-fn film(n: &Now, me: Vec3, ahead: Vec2) -> Option<(Vec3, Vec3)> {
-    let from = n.near + flat(shot(n.sea)) * 12.5 + Vec3::Y * 2.7;
+fn film(n: &Now, me: Vec3, ahead: Vec2) -> Option<Shot> {
+    let from = n.near + flat(vantage(n.sea)) * 12.5 + Vec3::Y * 2.7;
     match n.step {
         JOKE if n.age < 4.0 => {
             let back = (me - n.near).with_y(0.0).normalize_or(Vec3::Z);
@@ -539,9 +566,26 @@ fn act(
 
 #[cfg(test)]
 mod tests {
+    use world::models::models;
+
     use super::*;
 
     const SEA: Vec2 = Vec2::Y;
+
+    #[test]
+    fn every_part_has_its_model() {
+        let kids = [Part::Kid(0), Part::Kid(1)];
+        for part in [Part::Beast, Part::Jaw, Part::Tail, Part::Sock(0), Part::Barrel, Part::Cardboard].into_iter().chain(kids) {
+            assert!(models().names().any(|n| n == part.model()), "{}", part.model());
+        }
+    }
+
+    #[test]
+    fn he_only_gives_back_his_own_camera() {
+        let (ours, gala) = (Some((Vec3::X, Vec3::Y)), Some((Vec3::Z, Vec3::Y)));
+        assert!(gives_back(ours, ours));
+        assert!(!gives_back(ours, gala) && !gives_back(ours, None) && !gives_back(None, None) && !gives_back(None, gala));
+    }
 
     #[test]
     fn he_is_always_somewhere_sensible() {

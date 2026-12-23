@@ -76,11 +76,8 @@ impl Game {
                 Shot::Lure => 0.65,
                 Shot::Snow => 0.5,
             };
-            let player = self
-                .players
-                .iter()
-                .find(|p| p.info.id as BodyId != by && p.info.online && p.info.by.is_none() && touches(p.at, 1.2, wide))
-                .map(|p| p.info.id);
+            let player =
+                self.players.iter().find(|p| p.info.id as BodyId != by && self.in_reach(p) && touches(p.at, 1.2, wide)).map(|p| p.info.id);
             let folk = (0..self.folk.len()).find(|f| {
                 FOLK + *f as BodyId != by && touches(self.folk[*f].walker.at, if self.folk[*f].who.child() { 1.2 } else { 1.65 }, wide)
             });
@@ -634,7 +631,6 @@ impl Game {
         let now = self.now;
         match what {
             Later::Say { who, text } => self.say(who, text),
-            Later::Shout { at, text } => self.tell(To::All, Event::Shout { at: at.to_array(), text }),
             Later::Rocket { at, color } => self.tell(To::All, Event::Rocket { at: at.to_array(), color }),
             Later::FireAgain => self.fix.fire = true,
             Later::BoatBack => self.fix.moored = true,

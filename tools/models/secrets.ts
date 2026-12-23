@@ -383,7 +383,6 @@ const idol = (): MeshData => {
 };
 const pedestal = (): MeshData => { const b = new Builder(931); b.use(STONE).move(0, -0.2, 0, () => b.lathe([[0.5, 0], [0.5, 0.3], [0.3, 0.38], [0.28, 0.95], [0.42, 1.05], [0.42, 1.2], [0, 1.2]], 10)); return b.build(0.4); };
 const boulder = (): MeshData => { const b = new Builder(932); b.use('#9a9186', { vary: 0.12 }).ball(1, 1, 1, { detail: 3, rough: 0.09 }); return b.build(0.2); };
-const fin = (): MeshData => { const b = new Builder(933); b.turn(Math.PI / 2, () => b.use('#5b6b7a', still).slab([[-0.7, -0.5], [0.75, -0.5], [0.6, 0.1], [0.68, 0.85], [0.1, 0.6], [-0.35, 0.1]], 0.12)); return b.build(0.1); };
 const footprint = (): MeshData => {
   const b = new Builder(934);
   b.use('#6d5a3e', { vary: 0.05 }).move(0, 0.02, 0, () => b.lathe([[1.0, 0], [0, 0.01]], 18));
@@ -641,7 +640,7 @@ export const SECRETS: Record<string, () => MeshData> = {
   swingFrame, swingSeat, slide, roundabout, sandbox, snowman, snowWall, igloo, sled, crossSign,
   monolith, phoneBox, ringGate, ringTrack, ringLight, irisBlade, ringDesk, signStone, cave, crystals, caveArt, caveRope, ringPool,
   ...Object.fromEntries([...SIGNS.keys()].map((n) => [`sign${n}`, () => sign(n)])), tracks, pod, robot, milestone,
-  idol, pedestal, boulder, fin, footprint, henHouse,
+  idol, pedestal, boulder, footprint, henHouse,
   questionBlock, emptyBlock, pipe, heartCrate, console: console_, smallSign, cubeTree,
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`starBall${n}`, () => starBall(n)])),
   dragonHead, dragonPart, busStop, soot, blackBook, hammer,
