@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -65,7 +66,9 @@ impl Radio {
         let tank = Arc::new(Tank::default());
         let mine = tank.clone();
         let body = move || {
-            if let Err(e) = receive(&url, https, &mine)
+            // Un flux abîmé qui fait trébucher le décodeur ne coupe que la radio.
+            let done = catch_unwind(AssertUnwindSafe(|| receive(&url, https, &mine)));
+            if let Err(e) = done.unwrap_or_else(|_| Err(anyhow::anyhow!("le décodeur a trébuché")))
                 && !mine.quit.load(Ordering::Relaxed)
             {
                 tracing::warn!("radio : {e:#}");

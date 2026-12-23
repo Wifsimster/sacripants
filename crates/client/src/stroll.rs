@@ -466,7 +466,7 @@ fn steer(
     if focus.busy || ceremony {
         (held, jump) = (Vec2::ZERO, false);
     }
-    if keys.get_just_pressed().next().is_some() || controls.pad_any() {
+    if !controls.writing && (keys.get_just_pressed().next().is_some() || controls.pad_any()) {
         let good = |k: usize| keys.just_pressed(KONAMI[k].0) || controls.pad_hit(KONAMI[k].1);
         hero.konami = if good(hero.konami) { hero.konami + 1 } else { good(0) as usize };
         if hero.konami == KONAMI.len() {

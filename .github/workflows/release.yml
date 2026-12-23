@@ -94,7 +94,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force release/Sacripants | Out-Null
           Copy-Item target/release/sacripants.exe release/Sacripants/Sacripants.exe
-          Copy-Item tools/publication/LISEZ-MOI.txt, CREDITS.md release/Sacripants
+          Copy-Item tools/publication/LISEZ-MOI.txt, tools/publication/LICENCE-Opus.txt, CREDITS.md release/Sacripants
           Copy-Item crates/client/assets/fonts/OFL-*.txt release/Sacripants
           Compress-Archive release/Sacripants release/Sacripants-windows.zip
       # Par le cache et non par un artefact : le stockage des artefacts est partagé par tout le compte, et vite plein.

@@ -200,7 +200,29 @@ télécabine, un chapeau acheté pouvait se perdre dans un vol, un lot posé par
 place. Rejoué à deux sur la version avec le circuit. Les sons n'ont pas pu être écoutés ici, et la manette était simulée.
 
 **Lot « vocal »**
-- [ ] Le vocal de proximité : une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous
+- [x] Le vocal de proximité : une touche à tenir (V ou RB, au choix), entendu à vingt mètres, qui faiblit et vient du bon côté
+- [x] Le chat écrit : une ligne (T), des bulles, les derniers messages dans un coin ; une roue de phrases à la manette
+- [x] Les réglages des voix : micro, force, essai sans être entendu, faire taire quelqu'un ou tout le monde
+- [ ] Ses propres MP3 dans l'autoradio, entendus par tous
+
+*Bilan des voix et du chat.* Vérifié dans le vrai jeu à deux, sur la même machine, avec une voix de synthèse : elle arrive 50 à 70 ms après
+avoir été dite, plus ce que prend la carte son ; la première phrase de quelqu'un traîne jusqu'à 270 ms, et le retard se rattrape en dix
+secondes. La force suit la distance, change d'oreille quand on se retourne, et tombe à zéro au-delà de vingt mètres ou dès que l'on coupe
+quelqu'un. Fermer le jeu en pleine phrase puis revenir ne casse rien. Trouvé en jouant : les trois boutons au bas des réglages ne tenaient
+plus sur une ligne, et le signe de celui que l'on n'entend plus restait rouge.
+
+Trouvé à la relecture, puis corrigé : un bouton de souris tenu pendant que l'on quittait la fenêtre laissait le micro ouvert ; un
+casque lent à s'ouvrir pouvait servir l'appui suivant ; deux micros différents portaient le même nom ; la sourdine tombait dès que
+l'on revenait sous un autre nom, et ne couvrait pas les messages. Chaque appui porte maintenant son numéro, rien ne part quand il n'y
+a personne à portée, une trame trafiquée ne coûte que la voix de qui l'envoie, et l'hôte met dehors qui l'inonde. La sourdine suit
+la personne grâce à un numéro que l'hôte tire de son jeton ; qui efface ses réglages redevient quelqu'un d'autre, et l'on n'y peut rien.
+Un essai du micro qui rate disait pourquoi dans un coin que la page des voix cachait : c'est maintenant écrit sur la page.
+Les bruitages placés dans l'espace sortaient de la mauvaise oreille (la bibliothèque `rodio` 0.22 inverse les deux) : on lui donne
+des oreilles croisées, et un essai chiffré préviendra le jour où elle se corrigera.
+
+**Le vrai micro n'a jamais été ouvert ici** : son ouverture, la liste des micros, le refus de Windows et un micro débranché restent à
+essayer par un joueur, avec un casque pour ne pas entendre d'écho (rien ne l'annule). À voir aussi : la qualité à l'oreille, à travers
+Internet, et avec plus de deux personnes qui parlent à la fois.
 
 **Lot « clins d'œil »**
 - [ ] Le socle : une façon simple de donner à chacun sa scène, son bruit et son message caché

@@ -8,23 +8,26 @@ mod guest;
 mod host;
 mod radio;
 mod update;
+mod voices;
 mod wire;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
-use game::{Act, Looks, Motion, ServerMsg, Snap};
+use game::{Act, Looks, Motion, ServerMsg, Snap, Voice};
 use iroh::{
     Endpoint, RelayMode, SecretKey,
     endpoint::{IdleTimeout, QuicTransportConfig, VarInt, presets},
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
-use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
+use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, WeakUnboundedSender, channel, unbounded_channel};
 
 pub use code::{Code, LEN as CODE_LEN};
 pub use iroh::{EndpointAddr, RelayUrl};
 pub use radio::{Radio, Tap};
 pub use update::{Update, Updates, browse, relaunch, update};
+pub use voices::{Slice, Voices};
 use world::Island;
 
 /// Ne change jamais : c'est le premier message qui compare les versions, pour pouvoir l'expliquer aux joueurs.
@@ -90,6 +93,7 @@ pub enum Status {
 pub enum Up {
     Act(Act),
     Motion(Motion),
+    Voice(Voice),
 }
 
 /// De la partie vers le jeu.
@@ -104,6 +108,20 @@ pub enum Down {
 pub struct Link {
     up: UnboundedSender<Up>,
     down: Receiver<Down>,
+    voices: Voices,
+}
+
+/// De quoi se faire entendre depuis un autre fil que celui du jeu. Elle ne retient pas la liaison : quand le jeu la lâche,
+/// la partie est quittée, même si quelqu'un a encore la bouche ouverte.
+#[derive(Clone)]
+pub struct Mouth(WeakUnboundedSender<Up>);
+
+impl Mouth {
+    pub fn say(&self, v: Voice) {
+        if let Some(up) = self.0.upgrade() {
+            let _ = up.send(Up::Voice(v));
+        }
+    }
 }
 
 impl Link {
@@ -119,6 +137,15 @@ impl Link {
     pub fn poll(&mut self) -> Option<Down> {
         self.down.try_recv().ok()
     }
+
+    pub fn mouth(&self) -> Mouth {
+        Mouth(self.up.downgrade())
+    }
+
+    /// Les voix ne passent pas par `poll` : une image qui traîne ne doit pas les hacher.
+    pub fn voices(&self) -> Voices {
+        self.voices.clone()
+    }
 }
 
 /// Messages que le jeu peut avoir en retard : une minute de fenêtre figée, pas davantage.
@@ -128,6 +155,7 @@ const LATE: usize = 8192;
 struct Wire {
     up: UnboundedReceiver<Up>,
     down: Sender<Down>,
+    voices: Voices,
 }
 
 impl Wire {
@@ -144,17 +172,26 @@ impl Wire {
 fn spawn<F: Future<Output = ()>>(run: impl FnOnce(Wire) -> F + Send + 'static) -> Link {
     let ((up_tx, up_rx), (down_tx, down_rx)) = (unbounded_channel(), channel(LATE));
     let failed = down_tx.clone();
+    let voices = Voices::default();
+    let wire = Wire { up: up_rx, down: down_tx, voices: voices.clone() };
     let body = move || match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(rt) => {
-            rt.block_on(run(Wire { up: up_rx, down: down_tx }));
+            rt.block_on(run(wire));
             rt.shutdown_timeout(Duration::from_millis(500));
         }
-        Err(e) => Wire { up: up_rx, down: down_tx }.status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))),
+        Err(e) => wire.status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))),
+    };
+    let broken = failed.clone();
+    let body = move || {
+        // Une erreur du jeu referme la partie et le dit, au lieu de laisser une île où plus rien ne répond.
+        if catch_unwind(AssertUnwindSafe(body)).is_err() {
+            let _ = broken.try_send(Down::Status(Status::Lost("La partie s'est arrêtée sur une erreur du jeu.".into())));
+        }
     };
     if let Err(e) = std::thread::Builder::new().name("reseau".into()).spawn(body) {
         let _ = failed.try_send(Down::Status(Status::Lost(format!("Le réseau n'a pas démarré : {e}"))));
     }
-    Link { up: up_tx, down: down_rx }
+    Link { up: up_tx, down: down_rx, voices }
 }
 
 /// Ouvre une partie. Elle est jouable tout de suite ; les amis entrent après `Status::Open`.

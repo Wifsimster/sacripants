@@ -115,7 +115,7 @@ fn open(mut commands: Commands) {
         Bloom { intensity: 0.12, ..Bloom::NATURAL },
         sky::light(0.22, false).1,
         Transform::from_xyz(0.0, 20.0, 40.0).looking_at(Vec3::Y * 4.0, Vec3::Y),
-        SpatialListener::new(1.0),
+        crate::sound::ears(),
     ));
     commands.spawn((
         Sun,

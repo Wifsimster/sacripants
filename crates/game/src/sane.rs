@@ -97,6 +97,7 @@ impl Event {
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
             Event::Record { game, points, .. } => arcade::Feat::from_u8(*game).is_some_and(|f| f.sane(*points)),
             Event::Mail { text, .. } => text.chars().count() <= records::MAIL,
+            Event::Chat { player, text } => (*player as usize) < MAX_PLAYERS && short(text) && talk::tidy_line(text) == *text,
             Event::Read { title, text } => short(title) && short(text),
             Event::Told { answer, why, .. } => short(answer) && short(why),
             Event::Catch { fish, .. } | Event::Hooked { fish, .. } => fish.sane(),

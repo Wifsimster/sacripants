@@ -20,6 +20,7 @@ use crate::look::{Hour, Land, Paints, sky};
 use crate::party::{Heard, Party, folk};
 use crate::rig::{Figure, HAIR, SKIN, Wears, tanned};
 use crate::stroll::{Hero, Solid};
+use crate::voice::Talk;
 
 /// Plus loin, le visage n'est plus qu'une seule image.
 const NEAR: f32 = 16.0;
@@ -472,6 +473,7 @@ type Someone<'a> = (Entity, &'a mut Figure, &'a mut Face, &'a Transform, Option<
 pub fn feel(
     time: Res<Time>,
     (party, land, hour, hero, dazed, bubbles): (Res<Party>, Res<Land>, Res<Hour>, Res<Hero>, Res<Dazed>, Res<Bubbles>),
+    talk: Res<Talk>,
     mut heard: MessageReader<Heard>,
     mut all: Query<Someone>,
 ) {
@@ -523,7 +525,7 @@ pub fn feel(
                 live = Some(Mood::Dizzy);
             }
             let speech = bubbles.speech(id);
-            face.says = speech.and_then(|(text, since)| syllable(text, looks.child, since));
+            face.says = speech.and_then(|(text, since)| syllable(text, looks.child, since)).or_else(|| talk.lips(id, t));
             face.asks = speech.map_or(0.0, |(text, since)| rises(text, looks.child, since));
         } else {
             let line = "Et patati, et patata ! Oh, regardez !";

@@ -18,6 +18,7 @@ use crate::party::{Heard, Party, folk};
 use crate::rod::Rod;
 use crate::settings::Settings;
 use crate::ui::{Order, Pick};
+use crate::voice::Talk;
 
 pub fn plug(app: &mut App) {
     app.add_observer(click).add_systems(Update, (speech, listen, changes, buttons, modem, reel.run_if(playing)));
@@ -58,7 +59,7 @@ fn voice(id: BodyId) -> (u32, bool) {
 /// Les gens baragouinent leur texte.
 fn speech(
     mut commands: Commands,
-    (set, party, shown, eye): (Res<Settings>, Res<Party>, Res<Shown>, Res<Eye>),
+    (set, party, shown, eye, talk): (Res<Settings>, Res<Party>, Res<Shown>, Res<Eye>, Res<Talk>),
     mut sources: ResMut<Assets<AudioSource>>,
     mut heard: MessageReader<Heard>,
     voices: Query<(), With<Voice>>,
@@ -68,6 +69,7 @@ fn speech(
         let at = |id: BodyId| shown.0.get(&id).copied();
         let (id, text, at) = match e {
             Event::Say { who, text } => (*who, text.as_str(), at(*who)),
+            Event::Chat { player, text } if !talk.mutes(&party, *player) => (*player as BodyId, text.as_str(), at(*player as BodyId)),
             Event::Shout { at, text } => (FOLK + 40, text.as_str(), Some(Vec3::from(*at))),
             Event::Emote { player, emote: Emote::Laugh } => (*player as BodyId, "ha ha ha ha !", at(*player as BodyId)),
             Event::Emote { player, emote: Emote::Cheer } => (*player as BodyId, "Hourra !", at(*player as BodyId)),

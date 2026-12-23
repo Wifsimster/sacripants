@@ -4,6 +4,7 @@ mod caps;
 mod casino;
 mod cast;
 mod cat;
+mod chat;
 mod circuit;
 mod controls;
 mod decor;
@@ -34,6 +35,7 @@ mod stroll;
 mod sway;
 mod tableaux;
 mod ui;
+mod voice;
 mod wheels;
 
 use std::sync::Arc;
@@ -96,6 +98,8 @@ fn main() {
         casino::CasinoPlugin,
         controls::ControlsPlugin,
         caps::CapsPlugin,
+        chat::ChatPlugin,
+        voice::VoicePlugin,
     ));
     if photo {
         app.insert_resource(menu::Menu::photo());

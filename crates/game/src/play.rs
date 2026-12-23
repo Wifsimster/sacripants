@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
 use world::glam::{Quat, Vec2, Vec3, vec2, vec3};
@@ -149,6 +150,8 @@ pub struct Player {
     /// Pas de nouveau score, ni de nouveau message, avant ces instants.
     pub(crate) scored: f32,
     pub(crate) mailed: f32,
+    /// Jusqu'où l'on a déjà pris la parole à l'écrit.
+    pub(crate) chatted: f32,
     /// La borne essayée, puis le cube rangé : un bit chacun.
     pub(crate) toys: u8,
     /// Le cadeau du casino ; quand un lot pourra resservir, et quand on pourra refouiller sa besace.
@@ -220,6 +223,8 @@ pub struct Game {
     pub(crate) dice: Dice,
     /// Les caprices des chats : à part, pour que rien d'autre n'en dépende.
     pub(crate) whim: Dice,
+    /// Le secret d'où sortent les `tag`. Il ne quitte pas l'hôte.
+    seal: RandomState,
     pub tick: u32,
     pub(crate) now: f32,
     pub phase: f32,
@@ -349,6 +354,7 @@ impl Game {
             roads,
             dice: Dice::new(seed),
             whim: Dice::new(seed ^ 0xca7),
+            seal: RandomState::new(),
             tick: 0,
             now: 0.0,
             phase: 0.25,
@@ -456,9 +462,11 @@ impl Game {
             ColliderBuilder::capsule_y(TALL / 2.0 - 0.3, 0.3).friction(0.2).collision_groups(body_groups(Group::GROUP_2, Group::GROUP_3)),
         );
         let name = self.naming(id, name);
+        let tag = self.seal.hash_one(token);
         self.players.push(Player {
             info: PlayerInfo {
                 id,
+                tag,
                 name,
                 looks,
                 online: true,
@@ -540,6 +548,7 @@ impl Game {
             flash: 0,
             scored: 0.0,
             mailed: 0.0,
+            chatted: 0.0,
             toys: 0,
             gift: false,
             trick: 0.0,

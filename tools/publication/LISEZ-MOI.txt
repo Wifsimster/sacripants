@@ -12,6 +12,11 @@ SACRIPANTS !
 
 3. Si la personne qui a créé la partie s'en va, la partie s'arrête.
 
+4. Pour se parler : tenez V, et les gens tout près vous entendent. T pour écrire à tout le monde.
+   Le micro ne s'ouvre jamais sans cette touche, et rien ne part s'il n'y a personne tout près.
+   La voix passe par l'ordinateur de la personne qui a créé la partie ; le jeu n'en garde rien.
+   Tout se règle dans Réglages, « Voix » : le micro, la force, et qui mettre en sourdine.
+
 Les touches sont rappelées dans le menu Pause (Échap).
 Si l'image saccade : Réglages, Image, « légère ».
 Les réglages sont gardés dans %APPDATA%\sacripants : supprimez ce dossier pour tout effacer.

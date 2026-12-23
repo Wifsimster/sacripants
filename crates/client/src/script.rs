@@ -41,8 +41,9 @@ enum Step {
     Wait(f32),
     /// Appuie pendant tant de secondes.
     Hold(KeyCode, f32),
-    /// Enfonce une touche et l'y laisse, ou la relâche.
-    Key(KeyCode, bool),
+    /// Enfonce cette touche ou ce bouton et l'y laisse si c'est vrai, le relâche sinon : de quoi faire autre chose entre-temps.
+    Keep(KeyCode, bool),
+    Lock(GamepadButton, bool),
     Click(MouseButton, f32),
     /// Branche une manette, puis enfonce un bouton pendant tant de secondes, ou pousse un stick et l'y laisse.
     Plug,
@@ -114,6 +115,7 @@ fn code(name: &str) -> Option<KeyCode> {
         "Q" => KeyQ,
         "R" => KeyR,
         "T" => KeyT,
+        "V" => KeyV,
         "X" => KeyX,
         "1" => Digit1,
         "2" => Digit2,
@@ -173,7 +175,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "attend" => Step::Wait(rest.parse().ok()?),
             "tape" => Step::Hold(code(rest)?, 0.07),
             "tiens" => Step::Hold(code(first)?, long.parse().ok()?),
-            "enfonce" | "lache" => Step::Key(code(first)?, what == "enfonce"),
+            "enfonce" | "garde" | "lache" => match rest.strip_prefix("bouton ") {
+                Some(b) => Step::Lock(button(b)?, what != "lache"),
+                None => Step::Keep(code(rest)?, what != "lache"),
+            },
             "clic" => Step::Click(MouseButton::Left, long.parse().or(first.parse()).unwrap_or(0.07)),
             "clicdroit" => Step::Click(MouseButton::Right, long.parse().or(first.parse()).unwrap_or(0.07)),
             "manette" => Step::Plug,
@@ -326,17 +331,36 @@ fn play(
         Step::Ready => party.ready() || script.spent > 40.0,
         Step::Hold(k, s) => {
             keys.press(k);
-            let over = script.spent >= s;
+            // Deux images au moins : relâchée dans la même, elle serait relue comme neuve à la suivante.
+            let over = begun && script.spent >= s;
             if over {
                 keys.release(k);
             }
+            // Celles qui servent aussi quand on écrit.
+            let sign = match k {
+                KeyCode::Enter => Some(Key::Enter),
+                KeyCode::Escape => Some(Key::Escape),
+                KeyCode::Backspace => Some(Key::Backspace),
+                _ => None,
+            };
+            for state in [(!begun).then_some(ButtonState::Pressed), over.then_some(ButtonState::Released)].into_iter().flatten() {
+                if let Some(logical_key) = sign.clone() {
+                    typed.write(KeyboardInput { key_code: k, logical_key, state, text: None, repeat: false, window: screen });
+                }
+            }
             over
         }
-        Step::Key(k, down) => {
+        Step::Keep(k, down) => {
             if down {
-                keys.press(k);
+                keys.press(k)
             } else {
-                keys.release(k);
+                keys.release(k)
+            }
+            true
+        }
+        Step::Lock(b, down) => {
+            if let Some(pad) = script.pad {
+                raw.write(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(pad, b, down as u8 as f32)));
             }
             true
         }
@@ -620,6 +644,9 @@ mod tests {
         let s = parse("manette; bouton RT 0.8; bouton Haut; stick gauche 0,-1").unwrap();
         assert_eq!((&s[1], &s[2]), (&Step::Press(GamepadButton::RightTrigger2, 0.8), &Step::Press(GamepadButton::DPadUp, 0.1)));
         assert_eq!(s[3], Step::Lean(true, vec2(0.0, -1.0)));
+        let s = parse("garde V; lache V; garde bouton RB").unwrap();
+        assert_eq!((&s[0], &s[1]), (&Step::Keep(KeyCode::KeyV, true), &Step::Keep(KeyCode::KeyV, false)));
+        assert_eq!(s[2], Step::Lock(GamepadButton::RightTrigger, true));
         assert!(parse("danse").unwrap_err().contains("danse") && parse("bouton Z").is_err());
     }
 }

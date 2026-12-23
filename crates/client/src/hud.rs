@@ -27,6 +27,7 @@ use crate::rod::Rod;
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::ui::{DEEP, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, column, hex, key, plank, plural, row};
+use crate::voice::Talk;
 
 /// Les régions de l'écran.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -67,6 +68,10 @@ pub enum Slot {
     Frame,
     Dash,
     Banner,
+    /// Les messages écrits, la roue des phrases, et le micro ouvert.
+    Chat,
+    Wheel,
+    Micro,
 }
 
 /// Ce qui est à l'écran, et de quoi savoir si c'est encore juste.
@@ -295,7 +300,7 @@ fn pile(mut commands: Commands) {
 fn hear(
     mut commands: Commands,
     time: Res<Time>,
-    (party, fonts, menu, land, hero): (Res<Party>, Res<Fonts>, Res<Menu>, Res<Land>, Res<Hero>),
+    (party, fonts, menu, land, hero, talk): (Res<Party>, Res<Fonts>, Res<Menu>, Res<Land>, Res<Hero>, Res<Talk>),
     (mut hud, mut set): (ResMut<Hud>, ResMut<Settings>),
     mut heard: MessageReader<Heard>,
     stack: Query<Entity, With<Stack>>,
@@ -396,7 +401,7 @@ fn hear(
                 let who = if *player == me { "Record battu".into() } else { format!("{} bat un record", party.name(*player)) };
                 toast(&format!("{who} : {}", feat.name()), &feat.show(*points), 0, PAPER, false);
             }
-            Event::Mail { player, .. } if *player != me => {
+            Event::Mail { player, .. } if *player != me && !talk.mutes(&party, *player) => {
                 toast(&format!("{} écrit sur le 3615 AMIS", party.name(*player)), "", 0, PAPER, false)
             }
             Event::Read { title, text } => hud.read = Some((title.clone(), text.clone(), now + 5.0 + text.chars().count() as f32 * 0.05)),
@@ -502,7 +507,7 @@ fn expire(
 // ------------------------------------------------------------ ce qu'on décide
 
 /// Répond à la question posée. Passe avant tout le reste : le même appui ne doit ni faire sauter, ni rien attraper.
-fn answer(time: Res<Time>, (party, menu): (Res<Party>, Res<Menu>), (mut controls, mut hud): (ResMut<Controls>, ResMut<Hud>)) {
+pub fn answer(time: Res<Time>, (party, menu): (Res<Party>, Res<Menu>), (mut controls, mut hud): (ResMut<Controls>, ResMut<Hud>)) {
     /// A sert aussi à sauter : une question qui nous surprend en plein bond n'a pas encore sa réponse.
     const SURPRISE: f32 = 0.6;
     let on = shown(&menu, &party) && hud.sheet.is_none() && !matches!(party.stage(), Some(Stage::Ceremony(_)));

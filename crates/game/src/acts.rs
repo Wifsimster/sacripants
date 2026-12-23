@@ -68,6 +68,7 @@ impl Game {
             }
             Act::Score { game, points, tag } => return self.score(id, game, points, &tag),
             Act::Mail(text) => return self.mail(id, &text),
+            Act::Chat(text) => return self.chat(id, &text),
             Act::Wiggle => return self.wiggle(id),
             Act::Found(k) => {
                 let known = match k as usize {
