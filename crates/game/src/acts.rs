@@ -836,7 +836,7 @@ impl Game {
                 self.fling(id, vec3(to.yaw.sin() * 3.0, 9.0, to.yaw.cos() * 3.0), 0.1, None);
                 self.wink(id, secret::PIPE);
             }
-            Place::Rope => self.out_of_the_well(id),
+            Place::Rope => self.out_of_the_well(id, true),
             Place::Hoard => {
                 let new = self.player_mut(id).is_some_and(|p| !std::mem::replace(&mut p.hoard, true));
                 if new {
@@ -857,11 +857,17 @@ impl Game {
         }
     }
 
-    pub(crate) fn out_of_the_well(&mut self, id: PlayerId) {
-        let well = self.island.spot("puits").at;
-        self.teleport(id, well + Vec3::Y * 3.0, 0.4);
-        self.fling(id, vec3(3.0, 9.5, 4.0), 0.3, None);
-        self.tell(To::All, Event::Splash { at: (well + Vec3::Y).to_array(), force: 0.6 });
+    /// À pied, on en jaillit. En selle, on ne s'envole pas : lancé tout droit, on retomberait dans le trou.
+    pub(crate) fn out_of_the_well(&mut self, id: PlayerId, afoot: bool) {
+        let well = self.island.spot("puits");
+        if afoot {
+            self.teleport(id, well.at + Vec3::Y * 3.0, well.yaw);
+            self.fling(id, vec3(3.0, 9.5, 4.0), 0.3, None);
+        } else {
+            let beside = well.local(0.0, 0.0, 4.0);
+            self.teleport(id, self.on_ground(beside.x, beside.z), well.yaw);
+        }
+        self.tell(To::All, Event::Splash { at: (well.at + Vec3::Y).to_array(), force: 0.6 });
     }
 
     fn bump(&mut self, id: PlayerId, k: u8) {

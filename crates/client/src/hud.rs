@@ -1017,7 +1017,7 @@ fn middle(
             .id()
     });
 
-    let over = hud.over.as_ref().filter(|_| clear && flash.is_none() && herald.is_none());
+    let over = hud.over.as_ref().filter(|_| ours && flash.is_none() && herald.is_none());
     regions.keep(&mut commands, Slot::Over, over.map(|o| format!("{o:?}")), |commands, _| {
         commands
             .spawn(strip(Node { top: px(24), ..default() }))

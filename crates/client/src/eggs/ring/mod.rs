@@ -109,10 +109,11 @@ fn middle(island: &Island, ring: usize) -> (Vec3, Quat, Vec3) {
     (s.at + Vec3::Y * HEART, Quat::from_rotation_y(s.yaw), s.ahead())
 }
 
-/// L'anneau que l'on a sous les yeux : la plage, la grotte, ou la pièce qui n'existe pas.
+/// L'anneau que l'on a sous les yeux : la plage, la grotte, ou la pièce qui n'existe pas. De l'autre côté de la pierre noire,
+/// aucun des deux du dessous : autant dire celui de la plage, si loin qu'il ne fait rien.
 pub fn nearest(at: Vec3) -> usize {
     match () {
-        _ if at.y > DEEP => 0,
+        _ if at.y > DEEP || world::beyond::away(at) => 0,
         _ if at.x < 0.0 => 1,
         _ => 2,
     }

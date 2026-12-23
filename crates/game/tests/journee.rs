@@ -1747,11 +1747,17 @@ fn a_bicycle_follows_through_the_ring_and_never_keeps_anyone() {
     t.go(1, island().spot("anneauB").local(0.0, 0.4, 0.2));
     t.g.act(1, Act::Cross(1));
     assert!(t.info(1).fx != Some(Fx::Afar) && t.info(1).seat.is_some());
-    // De la pièce qui n'existe pas, on ressort par le puits, avec armes et bagages.
+    // De la pièce qui n'existe pas, on ressort par le puits, avec armes et bagages, même si la plage a fermé son iris.
+    t.g.fix.ring = Ring::Open { since: t.g.tick, from: 0, to: Call::Ring(2) };
+    t.g.fix.iris[0] = true;
     t.go(0, island().spot("anneauC").local(0.0, 0.4, 0.2));
     t.g.act(0, Act::Cross(2));
     t.wait(Ring::TRIP + 0.1);
     assert!(t.at[0].y > 0.0 && t.info(0).ride == Some(bike), "sorti en {} sans le vélo", t.at[0]);
+    // Un vélo ne s'envole pas : il attend à côté du puits, les roues au sol, et pas dans le trou.
+    let (at, well) = (t.at[0], island().spot("puits").at);
+    let gap = (at - well).with_y(0.0).length();
+    assert!((3.4..4.6).contains(&gap) && (at.y - island().ground(at.x, at.z)).abs() < 0.3, "à {gap} m du puits, en {at}");
 
     // Celui qui s'en va laisse le vélo, et le copain à pied.
     let at = t.at[0];

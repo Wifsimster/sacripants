@@ -367,6 +367,8 @@ impl Game {
 
     pub(crate) fn cross(&mut self, id: PlayerId, k: u8) {
         let Some(to) = self.fix.leads(k).filter(|_| !self.fix.shut(k)) else { return };
+        // De la pièce qui n'existe pas, on sort vraiment toujours : l'iris d'en face s'est refermé, reste le puits.
+        let to = if k == 2 && self.fix.shut(to) { WELL } else { to };
         let here = self.island.spot(RINGS[usize::from(k)]);
         if !self.close(id, here.at, 3.6) {
             return;
@@ -409,7 +411,7 @@ impl Game {
         }
         let Some(ride) = self.player(id).filter(|p| led && p.info.online).map(|p| p.info.ride) else { return };
         if trip.to == WELL {
-            self.out_of_the_well(id);
+            self.out_of_the_well(id, ride.is_none());
             self.remount(id, ride);
             return self.tell(To::One(id), Event::Notice("La sortie, c'était le puits. On n'a pas trouvé mieux.".into()));
         }
@@ -634,7 +636,8 @@ impl Game {
             self.fold_egg(Egg::Ring);
             return self.shout(mouth, line);
         }
-        if self.now < self.eggs.ring.round {
+        // Un défi annoncé lui couperait la parole en commençant : il frappera après.
+        if self.now < self.eggs.ring.round || self.herald.is_some() {
             return;
         }
         let door = (0..2).filter(|k| self.fix.leads(*k).is_some_and(|to| to != *k) && self.fix.shut(*k)).find_map(|k| {

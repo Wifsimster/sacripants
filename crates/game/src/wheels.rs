@@ -155,7 +155,7 @@ impl Game {
                 .iter()
                 .filter(|q| {
                     let behind = ride.is_some_and(|b| q.info.seat == Some(Seat::Rack(b)));
-                    let up = q.info.id == id || behind || !q.info.online || q.info.by.is_some() || q.info.ride.is_some();
+                    let up = q.info.id == id || behind || !self.in_reach(q) || q.info.ride.is_some();
                     !up && hit(q.at, 0.3) && q.flung.is_none_or(|f| now - f.1 > 1.2)
                 })
                 .map(|q| (q.info.id, q.at))

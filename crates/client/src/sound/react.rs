@@ -225,7 +225,7 @@ fn listen(
             }
             Event::Ask(_) => Play::new(Noise::Ask),
             Event::Told { right, .. } => Play::new(if *right { Noise::Right } else { Noise::Wrong }),
-            Event::FlashOver { .. } => Play::new(Noise::FlashOver),
+            Event::FlashOver { .. } if !world::beyond::away(eye.target) => Play::new(Noise::FlashOver),
             Event::Pet { at } => Play::at(Noise::Heart, Vec3::from(*at)),
             Event::Dig { at, find: Find::Stone, .. } => Play::at(Noise::Clang, Vec3::from(*at)),
             Event::Dig { player: id, at, find, .. } => {
