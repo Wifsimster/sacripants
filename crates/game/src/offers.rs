@@ -3,8 +3,9 @@
 use world::glam::{Vec3, vec2, vec3};
 use world::island::DEEP;
 use world::models::models;
-use world::{Growth, Island, Repose, lift, secrets};
+use world::{Growth, Island, Repose, beyond, lift, secrets};
 
+use crate::eggs::{Egg, monolith};
 use crate::folk::Who;
 use crate::*;
 
@@ -38,6 +39,11 @@ impl Places {
             (Place::Pipe(1), s("tuyauB").at, 2.6),
             (Place::Table, s("tapis").at, 3.6),
             (Place::Window, s("vitrine").at, 2.6),
+            (Place::Beyond(0), beyond::RUSH, 4.0),
+            (Place::Beyond(1), beyond::ROOM + beyond::DOOR - Vec3::Z * 0.6, 2.2),
+            (Place::Beyond(2), beyond::ROOM + beyond::MEMORY - Vec3::Z * 0.6, 1.6),
+            (Place::Beyond(3), beyond::chair(0).at.with_y(beyond::ROOM.y), 1.9),
+            (Place::Ledger, s("livre").at, 2.2),
         ];
         for k in 0..MACHINES.len() {
             all.push((Place::Slot(k as u8), s(&format!("machine{k}")).local(0.0, 0.0, 0.9), 1.7));
@@ -187,7 +193,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
     let more = Key::More;
 
     // Occupé : une seule chose à faire.
-    if me.by.is_some() || me.fx == Some(Fx::Snowman) {
+    if me.by.is_some() || matches!(me.fx, Some(Fx::Snowman | Fx::Afar)) {
         return vec![];
     }
     if me.rod {
@@ -227,14 +233,15 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
 
     let fix = &v.state.fixtures;
+    let stone = fix.scenes.iter().find(|s| s.egg == Egg::Monolith).map(|s| s.step);
     let made = me.hold.and_then(|h| v.state.prop(h)).map(|p| p.make());
     let held = made.map(|m| m.item);
     let slap = made.filter(Make::slaps).map(|m| format!("Gifler avec {}", m.name()));
     let free = held.is_none();
     let tall_hat = held.and_then(|i| i.as_hat());
 
-    // Au casino on est coude à coude : jouer passe avant d'attraper son voisin.
-    let mut casino = false;
+    // Au casino, devant la pierre ouverte ou de l'autre côté, on est coude à coude : cela passe avant d'attraper son voisin.
+    let mut packed = false;
     for (place, at, reach) in &v.places.0 {
         let Some(d) = near(*at, *reach) else { continue };
         let (place, at) = (*place, *at);
@@ -269,7 +276,20 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 Some(if found { "Livrer la commande" } else { "Lire l'ardoise" }.into())
             }
             Place::Dig(k) => (held == Some(Item::Shovel) && fix.dug & (1 << k) == 0).then(|| "Creuser ici".into()),
+            Place::Secret(k) if usize::from(k) == secret::MONOLITH => match stone {
+                Some(monolith::DAWN | monolith::MIDNIGHT) => None,
+                Some(monolith::OPEN | monolith::TRIP) => Some("Entrer dans la pierre".into()),
+                _ => Some(secrets::SECRETS[usize::from(k)].verb.into()),
+            },
+            Place::Beyond(k) => match (k, stone) {
+                (0, Some(monolith::TRIP)) => Some("Passer le voyage".into()),
+                (1, Some(monolith::ROOM..monolith::ASLEEP)) => Some("Discuter avec l'œil".into()),
+                (2, Some(monolith::ROOM..monolith::ASLEEP)) => Some("Retirer une mémoire".into()),
+                (3, Some(monolith::ROOM..)) => Some("Se parler à soi-même".into()),
+                _ => None,
+            },
             Place::Secret(k) => Some(secrets::SECRETS[k as usize].verb.into()),
+            Place::Desk(k) if fix.barred(k).is_some() => Some("Envoyer le code de l'iris".into()),
             Place::Desk(_) => (fix.ring == Ring::Shut).then(|| "Composer une adresse".into()),
             Place::Iris(k) => Some(if fix.iris[k as usize % 2] { "Ouvrir l'iris" } else { "Fermer l'iris" }.into()),
             Place::Sign(k) => (fix.signs & (1 << k) == 0).then(|| "Relever le signe".into()),
@@ -283,10 +303,15 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Table => Some("Jouer à la roulette".into()),
             Place::Slot(k) => MACHINES.get(k as usize).map(|m| format!("Jouer à « {} »", m.name)),
             Place::Window => Some("Regarder les lots".into()),
+            Place::Ledger => Some("Ouvrir le livre d'or".into()),
             Place::Wild(_) => None,
         };
         let Some(label) = label else { continue };
-        casino |= matches!(place, Place::Table | Place::Slot(_) | Place::Window);
+        packed |= match place {
+            Place::Table | Place::Slot(_) | Place::Window | Place::Beyond(_) => true,
+            Place::Secret(k) => usize::from(k) == secret::MONOLITH && matches!(stone, Some(monolith::OPEN | monolith::TRIP)),
+            _ => false,
+        };
         let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
         // Une porte se fait oublier devant tout le reste. Un écran, lui, passe avant le villageois qui traîne devant.
         let rank = d + match place {
@@ -314,6 +339,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Seat::Rest(k) => match v.island.rests[k as usize].kind {
                 Repose::Bench | Repose::Ground => ("S'asseoir", d + 0.3),
                 Repose::Deck | Repose::Towel => ("S'allonger au soleil", d),
+                Repose::Bed => ("Défaire le lit au carré", d + 0.3),
             },
             Seat::Rack(_) | Seat::Cabin(..) => continue,
         };
@@ -388,10 +414,10 @@ pub fn offers(v: &View) -> Vec<Offer> {
             add(more, d, slap.clone(), Act::Slap(f.who.body()), at);
         }
     }
-    for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none()) {
+    for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none() && p.fx != Some(Fx::Afar)) {
         let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
         if free {
-            let last = if casino { 4.0 } else { 0.2 };
+            let last = if packed { 4.0 } else { 0.2 };
             add(use_, d + last, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
         }
         if let Some(slap) = &slap {

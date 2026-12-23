@@ -13,6 +13,25 @@ fn vertex(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @loc
     return out;
 }
 
+/// Combien l'ombre de la bête couvre ce point : un fuseau qui ondule, deux longues nageoires.
+fn beast_at(p: vec2<f32>) -> f32 {
+    let force = sky.beast.w;
+    let to = p - sky.beast.xy;
+    if (force < 0.0) {
+        let r = 1.0 - 4.4 * force;
+        return -force * smoothstep(r, r * 0.45, length(to));
+    }
+    let ahead = vec2(sin(sky.beast.z), cos(sky.beast.z));
+    let f = dot(to, ahead);
+    let along = clamp((f + 8.5) / 16.0, 0.0, 1.0);
+    let l = abs(dot(to, vec2(ahead.y, -ahead.x)) + sin(globals.time * 4.6 + f * 0.36) * 0.9 * (1.0 - along) * (1.0 - along));
+    let nose = smoothstep(0.58, 1.0, along);
+    let trunk = 2.0 * sqrt(smoothstep(0.0, 0.62, along)) * sqrt(1.0 - nose * nose) - l;
+    let fins = min(min(3.6 - 0.95 * l - f, f - 1.2 + 0.75 * l), 5.8 - l);
+    let ends = step(-8.5, f) * step(f, 7.5);
+    return force * max(smoothstep(-0.5, 0.45, trunk) * ends, smoothstep(-0.4, 0.4, fins));
+}
+
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
     let P = in.pos;
@@ -52,6 +71,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // De larges courants, plus clairs ou plus sombres.
     let stream = noise(p * vec2(0.021, 0.034) + vec2(t * 0.0011, 0.0)).g;
     body *= 0.84 + 0.36 * smoothstep(0.3, 0.7, stream) * (0.4 + 0.6 * far);
+    if (sky.beast.w != 0.0) {
+        body *= 1.0 - 0.8 * beast_at(P.xz + N.xz * 1.8) * (1.0 - in.lake);
+    }
 
     let V = normalize(view.world_position.xyz - P);
     let sh = shadow_at(P, vec3(0.0, 1.0, 0.0), in.clip.xy) * cloud_at(P.xz);

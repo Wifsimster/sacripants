@@ -5,9 +5,10 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::audio::Volume;
 use bevy::prelude::*;
-use game::{BodyId, Ring, Seat, Stage, Stance, kart};
+use game::eggs::{Egg, monolith::OPEN};
+use game::{BodyId, Seat, Stage, Stance, kart};
 use world::Island;
-use world::island::DEEP;
+use world::island::{DEEP, RINGS};
 use world::noise::{Dice, smooth};
 
 use super::bips::screened;
@@ -15,6 +16,8 @@ use super::radio::Boombox;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::cat::Purring;
+use crate::eggs::Hush;
+use crate::eggs::ring::{Works, nearest};
 use crate::eye::Eye;
 use crate::gala::Gala;
 use crate::hud::Hud;
@@ -51,33 +54,40 @@ fn sea(island: &Island, at: Vec3) -> f32 {
 }
 
 /// La force de chaque boucle, ici et maintenant.
-fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party, (hero, motors): (&Hero, &Motors)) -> f32 {
+fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party, (hero, motors, works): (&Hero, &Motors, &Works)) -> f32 {
     let deep = at.y < DEEP;
     let fix = party.state.as_ref().map(|s| &s.fixtures);
-    let ring = fix.map_or(Ring::Shut, |f| f.ring);
     let by = |spot: &str, full: f32, none: f32| 1.0 - smooth(full, none, island.spot(spot).at.distance(at));
-    let gate = by(if deep { "anneauB" } else { "anneauA" }, 5.0, 26.0);
+    let ring = nearest(at);
+    let gate = by(RINGS[ring], 5.0, 26.0);
     match noise {
         Noise::Sea if !deep => 0.03 + 0.75 * sea(island, at),
         Noise::Wind if !deep => 0.02 + 0.5 * smooth(9.0, 34.0, at.y) + 0.35 * island.snow_at(at.x, at.z),
         Noise::Wind => 0.07,
         Noise::Crickets if !deep => 0.55 * darkness(hour.phase) * (1.0 - island.snow_at(at.x, at.z)) * (1.0 - 0.7 * sea(island, at)),
         Noise::Fire if fix.is_none_or(|f| f.fire) => 0.8 * by("campement", 2.0, 17.0),
-        Noise::Ring if matches!(ring, Ring::Open { .. }) => 0.8 * gate,
-        // L'anneau intérieur marque un temps à chaque chevron.
-        Noise::Track => match ring {
-            Ring::Dialing { since, .. } => {
-                let turn = (party.since(since) / (Ring::DIAL / 7.0)).fract();
-                0.9 * gate * (1.0 - smooth(0.6, 0.74, turn))
-            }
-            _ => 0.0,
-        },
+        // Derrière un iris, l'eau ne fait plus que murmurer.
+        Noise::Ring if ring == 2 || fix.is_some_and(|f| f.ring.open(ring as u8).is_some()) => {
+            0.8 * gate * (1.0 - 0.7 * works.iris.get(ring).copied().unwrap_or(0.0))
+        }
+        Noise::Track => 0.95 * gate * works.pace.sqrt(),
         Noise::Sled => {
             let slides = matches!(hero.seat, Some(Seat::Sled | Seat::Slide));
             if slides { (hero.walker.vel.length() / 15.0).min(1.0) } else { 0.0 }
         }
         Noise::Glow => hero.glow * 0.8,
         Noise::Skid => motors.skid * 0.45,
+        // La pierre murmure à qui l'approche, et chante quand elle s'ouvre. Pendant l'aube, la musique dit déjà tout.
+        Noise::Choir if !deep => {
+            let step = fix.and_then(|f| f.scenes.iter().find(|s| s.egg == Egg::Monolith)).map(|s| s.step);
+            let near = by("secret0", 3.0, 26.0);
+            match step {
+                Some(..OPEN) => 0.0,
+                Some(OPEN) => 0.35 + 0.65 * near,
+                _ => 0.85 * near * near,
+            }
+        }
+        Noise::Later if world::beyond::in_room(at) => 0.8,
         _ => 0.0,
     }
 }
@@ -87,7 +97,7 @@ fn around(
     time: Res<Time>,
     (land, eye, hour, purring): (Res<Land>, Res<Eye>, Res<Hour>, Res<Purring>),
     (party, hero, motors, menu, set): (Res<Party>, Res<Hero>, Res<Motors>, Res<Menu>, Res<Settings>),
-    bank: Res<Bank>,
+    (bank, hush, works): (Res<Bank>, Res<Hush>, Res<Works>),
     mut all: Query<(&mut Loop, &mut AudioSink)>,
     mut placed: Local<Vec<Noise>>,
 ) {
@@ -110,10 +120,13 @@ fn around(
         let want = match l.noise {
             _ if still => 0.0,
             Noise::Purr => purring.0,
-            _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)),
+            _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors, &works)),
         };
-        l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
-        let loud = l.now * master;
+        let brisk = matches!(l.noise, Noise::Skid | Noise::Track);
+        l.now += (want - l.now) * (1.0 - (if brisk { -14.0 } else { -4.0 } * dt).exp());
+        // Une scène fait taire l'île, mais pas l'anneau, qui en est une à lui seul, ni ce qui vient de la pierre.
+        let stays = matches!(l.noise, Noise::Ring | Noise::Track | Noise::Choir | Noise::Later);
+        let loud = l.now * master * if stays { 1.0 } else { hush.left() };
         // Une boucle muette ne coûte rien.
         if loud < 0.002 {
             sink.pause();
@@ -121,8 +134,11 @@ fn around(
             sink.play();
             sink.set_volume(Volume::Linear(loud));
         }
-        if l.noise == Noise::Glow {
-            sink.set_speed(0.7 + l.now);
+        match l.noise {
+            Noise::Glow => sink.set_speed(0.7 + l.now),
+            // La pierre gronde plus haut quand elle prend de l'élan.
+            Noise::Track => sink.set_speed(0.6 + 0.65 * works.pace),
+            _ => {}
         }
     }
 }
@@ -182,7 +198,7 @@ fn engines(
 /// Quelqu'un chante toujours quelque part : des oiseaux le jour, des mouettes au bord de l'eau, une chouette la nuit.
 fn birds(
     time: Res<Time>,
-    (land, eye, hour): (Res<Land>, Res<Eye>, Res<Hour>),
+    (land, eye, hour, hush): (Res<Land>, Res<Eye>, Res<Hour>, Res<Hush>),
     mut play: MessageWriter<Play>,
     mut next: Local<f32>,
     mut dice: Local<Option<Dice>>,
@@ -195,7 +211,7 @@ fn birds(
     let (at, first) = (eye.target, *next == 0.0);
     *next = now + dice.range(1.8, 6.5);
     let quiet = at.y < DEEP || land.0.snow_at(at.x, at.z) > 0.3;
-    if first || quiet {
+    if first || quiet || hush.left() < 0.5 {
         return;
     }
     let night = darkness(hour.phase) > 0.5;
@@ -352,7 +368,7 @@ fn fitting(party: &Party, hud: &Hud, gala: &Gala, hour: &Hour, at: Vec3) -> Opti
     let Some(state) = party.state.as_ref().filter(|_| party.ready()) else { return Some(Tune::Day) };
     Some(match state.stage {
         Stage::Ceremony(_) => return gala.feast().then_some(Tune::Party),
-        _ if state.flash.is_some() => Tune::Flash,
+        _ if state.flash.is_some() && !world::beyond::away(at) => Tune::Flash,
         _ if hud.hunted() => Tune::Chase,
         _ if at.y < DEEP => Tune::Cave,
         _ if hour.phase > 0.68 => Tune::Evening,
@@ -365,6 +381,7 @@ fn conduct(
     time: Res<Time>,
     (party, hud, gala, hour, eye): (Res<Party>, Res<Hud>, Res<Gala>, Res<Hour>, Res<Eye>),
     (bank, set, menu, boombox): (Res<Bank>, Res<Settings>, Res<Menu>, Res<Boombox>),
+    hush: Res<Hush>,
     mut all: Query<(Entity, &mut Song, Option<&mut AudioSink>)>,
     mut stand: Local<Stand>,
 ) {
@@ -382,7 +399,8 @@ fn conduct(
     }
     // Près de l'autoradio, l'orchestre se tait ; devant un écran, il passe à l'arrière-plan.
     stand.under += (screened(&hud) as u8 as f32 - stand.under) * (1.0 - (-3.0 * dt).exp());
-    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over);
+
+    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over) * hush.left();
     let mut playing = false;
     for (e, mut song, sink) in &mut all {
         let on = Some(song.tune) == want;

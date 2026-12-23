@@ -171,7 +171,7 @@ impl Prank {
     pub fn entry(self) -> &'static Entry {
         &PRANKS[self as usize]
     }
-    pub fn bit(self) -> u64 {
+    pub fn bit(self) -> crate::Marks {
         1 << self as u8
     }
 }

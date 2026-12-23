@@ -11,6 +11,7 @@ pub mod casino;
 mod cat;
 mod ceremony;
 pub mod circuit;
+pub mod eggs;
 pub mod fish;
 pub mod flash;
 pub mod folk;
@@ -33,12 +34,14 @@ mod wonders;
 
 use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
+use world::signs::ADDRESS;
 
 pub use angling::LURED;
 pub use bag::BAG;
 pub use casino::{Bet, MACHINES, Machine, On, Phase, Stake, Symbol, Wager, Wheel};
 pub use cat::Mood;
 pub use circuit::{LAPS, LIGHTS, Lap};
+pub use eggs::ring::iris;
 pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
 pub use flash::{Flash, FlashInfo, FlashKind, Herald, REHEARSAL};
 pub use folk::Who;
@@ -56,10 +59,18 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
+
+/// Une case par bêtise, ou par clin d'œil.
+pub type Marks = u128;
+const _: () = assert!(PRANKS.len() <= Marks::BITS as usize && secrets::SECRETS.len() <= Marks::BITS as usize);
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
+/// Signes du code d'un iris.
+pub const CODE: usize = 3;
+/// Là où l'on ressort quand aucun anneau ne répond : le puits du village.
+pub const WELL: u8 = 3;
 
 /// Dans l'instantané, les joueurs portent les numéros 0 à 7, les villageois à partir de 16, les objets de 64.
 pub type BodyId = u16;
@@ -394,27 +405,73 @@ pub enum Fx {
     Tiny,
     /// Le sol tangue. Il n'aurait pas fallu.
     Woozy,
+    /// Des étoiles plein les yeux, et si léger que l'on redescend dans une bulle.
+    Starry,
+    /// Entre deux anneaux : nulle part.
+    Afar,
+    /// Il fait froid, là-bas. On en rapporte un peu sur les épaules.
+    Frost,
 }
 
-/// L'anneau : fermé, en train de composer, ou ouvert. Les instants sont des `tick` de l'hôte.
+/// Où mène ce que l'on vient de composer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Call {
+    /// Nulle part : le septième chevron refuse.
+    Nobody,
+    /// Un anneau, par son numéro dans `world::island::RINGS`.
+    Ring(u8),
+    Wrong(Wrong),
+}
+
+/// Un faux numéro : cela s'ouvre, mais pas où l'on croyait.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Wrong {
+    /// Quelqu'un décroche.
+    Phone,
+    /// Il y a du vent, chez eux.
+    Storm,
+    /// Une poule.
+    Hen,
+}
+
+/// L'anneau : fermé, en train de composer, ou ouvert. Les instants sont des `tick` de l'hôte ; `from`, l'anneau que l'on a
+/// composé.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Ring {
     #[default]
     Shut,
-    /// `good` : l'adresse mène quelque part.
     Dialing {
         since: u32,
-        good: bool,
+        from: u8,
+        to: Call,
+        signs: [u8; ADDRESS + 1],
     },
     Open {
         since: u32,
+        from: u8,
+        to: Call,
     },
 }
 
 impl Ring {
-    /// Secondes pour enclencher les sept chevrons, puis pendant lesquelles le passage tient.
-    pub const DIAL: f32 = 8.4;
-    pub const OPEN: f32 = 25.0;
+    /// L'instant où chaque chevron se verrouille, en secondes. Le septième se fait attendre.
+    pub const LOCKS: [f32; ADDRESS + 1] = [1.4, 2.6, 3.8, 5.0, 6.2, 7.4, 10.4];
+    /// Quand le passage jaillit, ou quand tout retombe.
+    pub const DIAL: f32 = 11.0;
+    /// Temps passé d'un anneau à l'autre.
+    pub const TRIP: f32 = 1.8;
+
+    /// Combien de temps le passage tient : personne ne reste longtemps au bout d'un faux numéro.
+    pub fn holds(self) -> f32 {
+        if matches!(self, Ring::Open { to: Call::Wrong(_), .. }) { 9.0 } else { 30.0 }
+    }
+    /// Pour cet anneau-là, depuis quand le passage est ouvert, et combien de temps il tiendra.
+    pub fn open(self, k: u8) -> Option<(u32, f32)> {
+        match self {
+            Ring::Open { since, from, to } if k == from || to == Call::Ring(k) => Some((since, self.holds())),
+            _ => None,
+        }
+    }
 }
 
 /// Un endroit du décor avec lequel on fait quelque chose.
@@ -455,6 +512,10 @@ pub enum Place {
     Table,
     Slot(u8),
     Window,
+    /// De l'autre côté de la pierre noire : 0, passer le voyage ; 1, l'œil ; 2, ses mémoires ; 3, soi-même en plus vieux.
+    Beyond(u8),
+    /// Le livre d'or de la pièce qui n'existe pas.
+    Ledger,
 }
 
 /// Ce que demande un joueur.
@@ -492,7 +553,12 @@ pub enum Act {
     /// Compose sept signes sur le pupitre.
     Dial {
         desk: u8,
-        signs: [u8; 7],
+        signs: [u8; ADDRESS + 1],
+    },
+    /// Envoie un code à travers l'anneau ouvert, pour l'iris d'en face.
+    Code {
+        desk: u8,
+        signs: [u8; CODE],
     },
     /// A franchi l'anneau numéro tant.
     Cross(u8),
@@ -564,6 +630,8 @@ pub enum Act {
     },
     /// Un mot sur la messagerie du Minitel.
     Mail(String),
+    /// A tapé le mot de ce murmure sur le Minitel.
+    Whisper(u8),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
     /// Réservé à l'hôte : passe à la suite de cette journée-là. Demandé deux fois trop vite, n'agit qu'une fois.
@@ -642,9 +710,9 @@ pub struct PlayerInfo {
     pub online: bool,
     pub score: u32,
     /// Un bit par bêtise du carnet.
-    pub pranks: u64,
+    pub pranks: Marks,
     /// Un bit par clin d'œil découvert.
-    pub secrets: u64,
+    pub secrets: Marks,
     /// Un bit par bouton doré ramassé.
     pub buttons: u64,
     /// Boutons encore dans la poche.
@@ -732,11 +800,17 @@ pub struct Fixtures {
     /// Les six premiers signes de l'adresse, dans l'ordre, et ceux que l'on a relevés.
     pub address: [u8; 6],
     pub signs: u8,
-    /// L'adresse a déjà servi : on peut la recomposer d'une touche.
-    pub known: bool,
+    /// La première adresse a déjà servi, puis la seconde : on peut les recomposer d'une touche.
+    pub known: [bool; 2],
+    /// La seconde adresse, que seuls les murmures livrent, et ceux que l'on a déchiffrés : voir `world::whispers`.
+    pub far: [u8; ADDRESS],
+    pub whispers: u8,
+    /// Les clins d'œil en train de se jouer.
+    pub scenes: Vec<eggs::Scene>,
     pub ring: Ring,
-    /// L'iris de la plage, puis celui de la grotte. Vrai : fermé.
+    /// L'iris de la plage, puis celui de la grotte. Vrai : fermé. Et de quoi l'ouvrir d'en face, retiré à chaque fermeture.
     pub iris: [bool; 2],
+    pub codes: [[u8; CODE]; 2],
     /// Là où l'eau frétille, en mètres.
     pub shoals: [[i16; 2]; 4],
     /// Ce que Firmin a écrit sur son ardoise.
@@ -771,9 +845,13 @@ impl Default for Fixtures {
             dragon: false,
             address: [1, 2, 3, 4, 5, 6],
             signs: 0,
-            known: false,
+            known: [false; 2],
+            far: [7, 8, 9, 10, 11, 12],
+            whispers: 0,
+            scenes: vec![],
             ring: Ring::Shut,
             iris: [false; 2],
+            codes: [[1, 2, 3]; 2],
             shoals: [[0; 2]; 4],
             order: 0,
             eaten: vec![],
@@ -1014,12 +1092,15 @@ pub enum Event {
         player: PlayerId,
         k: u8,
     },
-    /// BONG sur l'iris fermé.
+    /// Quelque chose s'écrase sur l'iris fermé de cet anneau, ou, si `flesh`, quelqu'un.
     Bong {
         ring: u8,
+        flesh: bool,
     },
-    /// Le vortex qui jaillit.
-    Vortex,
+    /// Le vortex qui jaillit de cet anneau.
+    Vortex {
+        ring: u8,
+    },
     Cross {
         at: [f32; 3],
     },
@@ -1029,10 +1110,7 @@ pub enum Event {
     Dragon {
         on: bool,
     },
-    /// L'aileron tourne autour de ce joueur.
-    Fin {
-        player: PlayerId,
-    },
+
     Wish {
         player: PlayerId,
         k: u8,

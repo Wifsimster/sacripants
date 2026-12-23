@@ -122,17 +122,17 @@ pub const SECRETS: [Secret; 60] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
-        "C'est plein d'étoiles",
+        "Un, quatre, neuf",
         "Toucher la pierre noire",
         &[
             "Ooooh… ooOOOOH… (le chœur vient d'où ?)",
-            "La pierre ne répond pas. Elle attend 2001.",
-            "Je suis désolé, Dave. Cette pierre est désolée aussi.",
+            "Un de profondeur, quatre de large, neuf de haut. Un quoi ? La pierre ne le dit pas.",
+            "Elle se repose. Elle a beaucoup de lever de soleil derrière elle.",
         ],
         "monolith",
-        -79.0,
+        -82.0,
         -61.0,
-        40.0,
+        90.0,
         1.0,
     ),
     s(
@@ -150,7 +150,7 @@ pub const SECRETS: [Secret; 60] = [
         SciFi,
         "Septième chevron",
         "",
-        &["Chevron sept… enclenché ! Personne n'était descendu là depuis des siècles."],
+        &["Sept chevrons sur sept ! Personne n'était descendu là depuis des siècles."],
         "ringGate",
         -53.0,
         60.0,
@@ -245,7 +245,7 @@ pub const SECRETS: [Secret; 60] = [
         0.0,
         1.0,
     ),
-    s(Film, "Un plus gros bateau", "", &["Ta-dam. Ta-dam. Ta-dam ta-dam ta-dam…"], "", 0.0, 0.0, 0.0, 1.0),
+    s(Film, "Baignade presque interdite", "", &["Ta-dam. Ta-dam. Ta-dam ta-dam ta-dam…"], "", 0.0, 0.0, 0.0, 1.0),
     s(Film, "L'œil du tigre", "", &["Toutes les marches, les bras levés. ADRIENNE !"], "", 0.0, 0.0, 0.0, 1.0),
     s(Film, "Roi du monde", "", &["Le vent, l'horizon, les bras écartés. Pourvu qu'il n'y ait pas de glaçon."], "", 0.0, 0.0, 0.0, 1.0),
     s(
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn numbers_match_the_list() {
         let at = |k: usize, t: &str| assert_eq!(SECRETS[k].title, t);
-        at(id::MONOLITH, "C'est plein d'étoiles");
+        at(id::MONOLITH, "Un, quatre, neuf");
         at(id::ANSWER, "La grande réponse");
         at(id::IDOL, "Sa place est dans un musée");
         at(id::HENHOUSE, "Jamais après minuit");

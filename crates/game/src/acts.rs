@@ -2,11 +2,11 @@
 
 use world::glam::{Vec2, Vec3, vec3};
 use world::lift;
-use world::signs::HOME;
 
+use crate::eggs::monolith;
 use crate::folk::Who;
 use crate::offers::{ARM, BOARD, seats};
-use crate::play::{Game, Later, flat};
+use crate::play::{Game, Later, Player, flat};
 use crate::quiz::Topic;
 use crate::secrets::SECRETS;
 use crate::*;
@@ -69,6 +69,7 @@ impl Game {
             Act::Score { game, points, tag } => return self.score(id, game, points, &tag),
             Act::Mail(text) => return self.mail(id, &text),
             Act::Chat(text) => return self.chat(id, &text),
+            Act::Whisper(k) => return self.hear(id, k),
             Act::Wiggle => return self.wiggle(id),
             Act::Found(k) => {
                 let known = match k as usize {
@@ -135,10 +136,12 @@ impl Game {
             }
             Act::Sit(seat) => self.sit(id, seat),
             Act::Dial { desk, signs } => self.dial(id, desk, signs),
+            Act::Code { desk, signs } => self.send_code(id, desk, signs),
             Act::Cross(k) => self.cross(id, k),
             Act::Bump(k) => self.bump(id, k),
             Act::Snatch(body) if body < FOLK => {
-                let Some(q) = self.player(body as PlayerId).filter(|q| q.info.id != id && q.info.online) else { return };
+                let there = |q: &&Player| q.info.id != id && q.info.online && !self.hidden(q.info.id);
+                let Some(q) = self.player(body as PlayerId).filter(there) else { return };
                 if self.close(id, q.at, ARM) && self.swap_hat(id, body as PlayerId) {
                     self.tell(To::One(body as PlayerId), Event::Notice("Votre chapeau ! Rattrapez-le !".into()));
                 }
@@ -205,7 +208,7 @@ impl Game {
     /// Soulève un copain.
     fn lift(&mut self, id: PlayerId, other: PlayerId) {
         let now = self.now;
-        let Some(q) = self.player(other).filter(|q| other != id && q.info.online && q.info.by.is_none()) else { return };
+        let Some(q) = self.player(other).filter(|q| other != id && self.in_reach(q)) else { return };
         let busy = self.player(id).is_none_or(|p| p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some());
         if busy || !self.close(id, q.at, ARM) {
             return;
@@ -290,12 +293,8 @@ impl Game {
             d < 1.9 + wide && (at.y - chest.y).abs() < 1.5 && (d < 0.7 || gap.dot(out) / d > 0.45)
         };
         let fist = (chest + vec3(out.x, 0.0, out.y) * 0.9).to_array();
-        let others: Vec<_> = self
-            .players
-            .iter()
-            .filter(|q| q.info.id != id && q.info.online && q.info.by.is_none() && hits(q.chest(), 0.0))
-            .map(|q| q.info.id)
-            .collect();
+        let others: Vec<_> =
+            self.players.iter().filter(|q| q.info.id != id && self.in_reach(q) && hits(q.chest(), 0.0)).map(|q| q.info.id).collect();
         let folk: Vec<_> = (0..self.folk.len()).filter(|k| hits(self.folk[*k].walker.at + Vec3::Y * 0.7, 0.1)).collect();
         let props: Vec<_> =
             self.props.iter().filter(|q| q.there() && q.holder.is_none() && hits(q.at, q.reach() * 0.7)).map(|q| q.id).collect();
@@ -688,6 +687,10 @@ impl Game {
                 self.fix.moored = false;
                 self.soon(140.0, Later::BoatBack);
                 self.crime(id, Prank::UntieBoat, spot);
+                if self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::FIN) != 0) {
+                    let text = "Vous allez le voir LÀ-DEDANS ? Il en mange une tous les matins, de barque. Avec les rames.".into();
+                    self.soon(3.2, Later::Say { who: Who::Firmin.body(), text });
+                }
             }
             Place::Cannon => match held {
                 Some((prop, Item::Sheep)) => {
@@ -779,6 +782,8 @@ impl Game {
                 self.gild(id, 3);
                 self.reward(id, 60, "Un trésor enfoui");
             }
+            Place::Secret(k) if usize::from(k) == secret::MONOLITH => monolith::touch(self, id),
+            Place::Beyond(k) => monolith::handle(self, id, k),
             Place::Secret(k) if (k as usize) < SECRETS.len() => {
                 let k = k as usize;
                 // Une borne allumée se passe de commentaire : le joueur a déjà l'écran sous les yeux.
@@ -797,9 +802,8 @@ impl Game {
                     _ => {}
                 }
             }
-            Place::Iris(k) if k < 2 => {
-                self.fix.iris[k as usize] = !self.fix.iris[k as usize];
-            }
+            Place::Iris(k) if k < 2 => self.turn_iris(k.into()),
+            Place::Ledger => self.guest_book(id),
             Place::Sign(k) if (k as usize) < 6 && self.fix.signs & (1 << k) == 0 => {
                 self.fix.signs |= 1 << k;
                 self.tell(To::All, Event::Sign { player: id, k });
@@ -832,12 +836,7 @@ impl Game {
                 self.fling(id, vec3(to.yaw.sin() * 3.0, 9.0, to.yaw.cos() * 3.0), 0.1, None);
                 self.wink(id, secret::PIPE);
             }
-            Place::Rope => {
-                let well = self.island.spot("puits").at;
-                self.teleport(id, well + Vec3::Y * 3.0, 0.4);
-                self.fling(id, vec3(3.0, 9.5, 4.0), 0.3, None);
-                self.tell(To::All, Event::Splash { at: (well + Vec3::Y).to_array(), force: 0.6 });
-            }
+            Place::Rope => self.out_of_the_well(id, true),
             Place::Hoard => {
                 let new = self.player_mut(id).is_some_and(|p| !std::mem::replace(&mut p.hoard, true));
                 if new {
@@ -858,52 +857,17 @@ impl Game {
         }
     }
 
-    // -------------------------------------------------------------- l'anneau
-
-    fn dial(&mut self, id: PlayerId, desk: u8, signs: [u8; 7]) {
-        let Some((at, reach)) = self.places.at(Place::Desk(desk), &self.island, 0) else { return };
-        if self.fix.ring != Ring::Shut || !self.close(id, at, reach + 1.0) || signs.iter().any(|s| *s > 38) {
-            return;
+    /// À pied, on en jaillit. En selle, on ne s'envole pas : lancé tout droit, on retomberait dans le trou.
+    pub(crate) fn out_of_the_well(&mut self, id: PlayerId, afoot: bool) {
+        let well = self.island.spot("puits");
+        if afoot {
+            self.teleport(id, well.at + Vec3::Y * 3.0, well.yaw);
+            self.fling(id, vec3(3.0, 9.5, 4.0), 0.3, None);
+        } else {
+            let beside = well.local(0.0, 0.0, 4.0);
+            self.teleport(id, self.on_ground(beside.x, beside.z), well.yaw);
         }
-        let good = signs[..6] == self.fix.address && signs[6] == HOME;
-        self.fix.ring = Ring::Dialing { since: self.tick, good };
-        self.dialer = Some(id);
-    }
-
-    fn cross(&mut self, id: PlayerId, k: u8) {
-        if k > 1 || !matches!(self.fix.ring, Ring::Open { .. }) {
-            return;
-        }
-        let names = ["anneauA", "anneauB"];
-        let (here, there) = (self.island.spot(names[k as usize]), self.island.spot(names[1 - k as usize]));
-        if !self.close(id, here.at, 3.6) {
-            return;
-        }
-        self.tell(To::All, Event::Cross { at: (here.at + Vec3::Y * 1.4).to_array() });
-        if self.fix.iris[1 - k as usize] {
-            // De l'autre côté, l'iris est fermé. Aïe.
-            self.tell(To::All, Event::Bong { ring: 1 - k });
-            self.teleport(id, here.local(0.0, 0.4, 1.6), here.yaw);
-            let out = here.ahead();
-            self.fling(id, vec3(out.x * 9.0, 5.0, out.z * 9.0), 1.0, None);
-            self.stun(id, 1.6);
-            return;
-        }
-        let carried = self.player(id).and_then(|p| p.info.carry);
-        let ride = self.player(id).and_then(|p| p.info.ride);
-        self.teleport(id, there.local(0.0, 0.35, 1.5), there.yaw);
-        let out = there.ahead();
-        self.fling(id, vec3(out.x * 5.0, 2.0, out.z * 5.0), 0.1, None);
-        // La monture suit. Chez les joueurs, la téléportation l'a fait descendre : il faut leur redire, même si rien n'a changé ici.
-        if let Some(p) = self.player_mut(id) {
-            p.info.ride = ride;
-        }
-        self.sent = None;
-        self.tell(To::All, Event::Cross { at: (there.at + Vec3::Y * 1.4).to_array() });
-        self.wink(id, secret::RING_A);
-        if let Some(c) = carried {
-            self.wink(c, secret::RING_A);
-        }
+        self.tell(To::All, Event::Splash { at: (well.at + Vec3::Y).to_array(), force: 0.6 });
     }
 
     fn bump(&mut self, id: PlayerId, k: u8) {

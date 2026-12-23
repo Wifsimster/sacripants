@@ -77,6 +77,8 @@ pub struct Figure {
     /// Le sac des garnements, avec le carnet qui dépasse.
     pub pack: bool,
     pub shades: bool,
+    /// Du givre sur les épaules.
+    pub frost: bool,
     /// Ce que le soleil a fait de la peau : 0 rien, 3 doré, 4 écrevisse.
     pub tan: u8,
     /// Allongé, de combien le dos est relevé.
@@ -111,6 +113,7 @@ impl Figure {
             cape: false,
             pack: false,
             shades: false,
+            frost: false,
             tan: 0,
             recline: 0.0,
             mount: Mount::default(),
@@ -226,6 +229,7 @@ fn hold_fit(name: &str, size: f32, long: f32) -> (bool, Transform) {
             (true, Transform { translation: turn * Vec3::Y * 0.12 / size, rotation: turn, scale: Vec3::splat(0.9 / size) })
         }
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
+        "spoon" => (true, at(0.0, 0.0, 0.02, 1.0).with_rotation(Quat::from_rotation_x(1.9))),
         "rod" | "rodBent" => (true, at(0.0, 0.0, 0.0, ROD).with_rotation(Quat::from_rotation_x(1.85))),
         // Une prise se montre de profil. Une pièce de monnaie aussi, quitte à la grossir un peu.
         n if n.starts_with("fish:") => {

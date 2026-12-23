@@ -40,6 +40,7 @@ struct Attire {
     cape: bool,
     pack: bool,
     shades: bool,
+    frost: bool,
 }
 
 #[derive(Component, Default)]
@@ -63,6 +64,8 @@ pub struct Sway {
 pub enum Loose {
     Hat,
     Shades,
+    /// Posé sur les épaules : il ne bouge pas.
+    Frost,
     Scarf,
     /// Le pan de devant ou de derrière, et son morceau.
     End(usize, usize),
@@ -108,7 +111,7 @@ pub fn dress(
         let hero = l.outfit() == HERO;
         let cape = f.cape || hero;
         let pack = f.pack && !cape && !f.shades && l.outfit() != SPACE;
-        let now = Attire { looks: Some(*l), hat: f.hat, scarf: f.scarf, cape, pack, shades: f.shades };
+        let now = Attire { looks: Some(*l), hat: f.hat, scarf: f.scarf, cape, pack, shades: f.shades, frost: f.frost };
         if sway.worn == now {
             continue;
         }
@@ -130,6 +133,7 @@ pub fn dress(
         }
         set.extend(now.pack.then_some((Loose::Pack, "pack", cloth)));
         set.extend(now.shades.then_some((Loose::Shades, "sunglasses", cloth)));
+        set.extend(now.frost.then_some((Loose::Frost, "frost", cloth)));
         let style = l.hair % HAIRS;
         let tail = format!("tail{style}");
         if !tucked(style, now.hat) {
@@ -284,6 +288,7 @@ impl Sway {
                     * Transform::from_translation(crown + Vec3::Y * self.lift.at.x - tilt * crown).with_rotation(tilt)
                     * hat_fit(f.hat.unwrap_or(""))
             }
+            Loose::Frost => f.trunk * Transform::from_xyz(0.0, NAPE - 0.17, 0.0),
             Loose::Scarf => f.trunk * Transform::from_xyz(0.0, NAPE, 0.0),
             Loose::End(k, piece) => {
                 let [a, b] = [self.ends[k][0].at, self.ends[k][1].at];

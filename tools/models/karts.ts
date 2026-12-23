@@ -84,7 +84,7 @@ const turboPad = (): MeshData => {
   const b = new Builder(1410);
   b.use('#2b3a5e', still).box(2.2, 0.05, 2.6, { bevel: 0.02 });
   for (let k = 0; k < 3; k++) b.move(0, 0.055, -0.95 + k * 0.72, () => {
-    b.use(k === 2 ? '#fff3a0' : '#ffc12e', { ...still, glow: 4 });
+    b.use(k === 2 ? '#fff3a0' : '#ffc12e', { ...still, glow: 2 });
     b.face([[-0.9, 0, 0], [0, 0, 0.55], [0, 0, 0.1], [-0.9, 0, -0.42]]).face([[0, 0, 0.55], [0.9, 0, 0], [0.9, 0, -0.42], [0, 0, 0.1]]);
   });
   return b.build(0);

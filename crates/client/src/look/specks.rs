@@ -7,6 +7,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use world::island::{DEEP, LAKE, LAKE_EDGE, LAKE_Y};
 use world::noise::Dice;
 
 use super::Paints;
@@ -189,6 +190,12 @@ pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, paints: R
     commands.insert_resource(Specks { live: vec![], steady: vec![], mesh, dice: Dice::new(99) });
 }
 
+/// Sous la mer ou sous le lac. L'eau se peint avant, et ne cacherait rien. Un rond posé dessus est un peu dedans : on tolère.
+fn sunk(p: Vec3) -> bool {
+    let top = if p.xz().distance(LAKE) < LAKE_EDGE { LAKE_Y } else { 0.0 };
+    (DEEP..top - 0.05).contains(&p.y)
+}
+
 pub fn draw(time: Res<Time>, mut specks: ResMut<Specks>, mut meshes: ResMut<Assets<Mesh>>, eye: Query<&GlobalTransform, With<Camera3d>>) {
     let dt = time.delta_secs().min(0.05);
     for l in &mut specks.live {
@@ -203,6 +210,7 @@ pub fn draw(time: Res<Time>, mut specks: ResMut<Specks>, mut meshes: ResMut<Asse
     specks.live.retain(|l| l.age < l.s.life);
     let mut all: Vec<(Speck, f32, f32)> = specks.live.iter().map(|l| (l.s, l.seed, 1.0 - (l.age / l.s.life).powi(2))).collect();
     all.extend(specks.steady.drain(..).map(|(s, seed)| (s, seed, 1.0)));
+    all.retain(|(s, ..)| !sunk(s.at));
     if let Some(eye) = eye.iter().next() {
         // Du plus loin au plus près, pour que la fumée se superpose bien.
         let from = eye.translation();
@@ -242,4 +250,20 @@ pub fn draw(time: Res<Time>, mut specks: ResMut<Specks>, mut meshes: ResMut<Asse
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, kind);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
     mesh.insert_indices(Indices::U32(idx));
+}
+
+#[cfg(test)]
+mod tests {
+    use world::island::CAVE;
+
+    use super::*;
+
+    #[test]
+    fn drops_vanish_under_water_and_nowhere_else() {
+        let lake = LAKE.extend(0.0).xzy();
+        assert!(sunk(vec3(6.0, -0.4, 122.0)) && sunk(lake + Vec3::Y * (LAKE_Y - 0.4)));
+        assert!(!sunk(vec3(6.0, 0.05, 122.0)) && !sunk(lake + Vec3::Y * (LAKE_Y + 0.05)));
+        // La grotte est bien plus bas que la mer, et au sec.
+        assert!(!sunk(CAVE + Vec3::Y));
+    }
 }

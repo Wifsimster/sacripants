@@ -16,6 +16,8 @@ pub(crate) enum Topic {
     /// Les chapeaux proposés, dans l'ordre des réponses.
     Shop,
     Wish,
+    /// De quoi le gardien de la chambre blanche doute, cette fois.
+    Keeper(u8),
 }
 
 pub struct Question {
@@ -64,7 +66,7 @@ impl Game {
         self.ask(id, q, Ask { title: title.into(), text: r.prompt.clone(), big: r.big.clone(), options: r.options.clone(), seconds });
     }
 
-    fn choose(&mut self, id: PlayerId, topic: Topic, title: &str, text: &str, options: Vec<String>, seconds: f32) {
+    pub(crate) fn choose(&mut self, id: PlayerId, topic: Topic, title: &str, text: &str, options: Vec<String>, seconds: f32) {
         let (count, until) = (options.len() as u8, self.now + seconds);
         let q = Question { topic, count, good: None, solution: String::new(), why: String::new(), until };
         self.ask(id, q, Ask { title: title.into(), text: text.into(), big: None, options, seconds });
@@ -146,6 +148,7 @@ impl Game {
             Topic::Flash => self.flash_answer(id, right, q.until),
             Topic::Shop => self.buy(id, k as usize),
             Topic::Wish => self.wish(id, k),
+            Topic::Keeper(doubt) => crate::eggs::monolith::answer(self, id, doubt, k),
         }
     }
 

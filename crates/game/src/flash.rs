@@ -187,6 +187,7 @@ impl Game {
 
     pub fn begin_flash(&mut self, kind: FlashKind) {
         let now = self.now;
+        self.cut_eggs();
         for p in &mut self.players {
             p.flash = 0;
         }
@@ -207,7 +208,7 @@ impl Game {
             order: vec![],
             finish: vec![],
         };
-        let ids = self.online();
+        let ids = self.around();
         f.text = match kind {
             FlashKind::Quiz => {
                 let r = self.draw_riddle(1);
@@ -344,7 +345,7 @@ impl Game {
 
     /// Au hasard, mais chaque défi passe une fois avant qu'un autre ne revienne.
     pub(crate) fn pick_flash(&mut self) -> Option<FlashKind> {
-        let alone = self.online().len() < 2;
+        let alone = self.around().len() < 2;
         let fits = |k: &FlashKind| !(alone && *k == FlashKind::Stage) && self.time_for(*k);
         // Ni deux fois de suite le même, quand un tour finit et qu'un autre commence.
         let fresh = |k: &FlashKind| fits(k) && Some(*k) != self.last_flash;
@@ -409,14 +410,15 @@ impl Game {
             } else if self.herald.is_none()
                 && now > self.next_flash
                 && !self.calm
-                && !self.players.is_empty()
+                && !self.on_stage()
+                && !self.around().is_empty()
                 && let Some(kind) = self.pick_flash()
             {
                 self.warn(kind);
             }
             return;
         };
-        let ids = self.online();
+        let ids = self.around();
         match kind {
             FlashKind::Dash => {
                 let target = self.flash.as_ref().and_then(|f| f.target).unwrap_or_default();

@@ -51,6 +51,8 @@ pub enum Mood {
     Asleep,
     /// Les yeux fermés, mais au soleil.
     Doze,
+    /// Des étoiles plein les yeux. Littéralement.
+    Starry,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,6 +61,7 @@ enum Eyes {
     Joy,
     Tight,
     Dizzy,
+    Star,
 }
 
 /// Un visage à un instant : ce qui glisse d'une valeur à l'autre, et ce qui change d'un coup.
@@ -75,7 +78,7 @@ struct Mask {
 }
 
 impl Mood {
-    pub const ALL: [Mood; 19] = [
+    pub const ALL: [Mood; 20] = [
         Mood::Calm,
         Mood::Joy,
         Mood::Laugh,
@@ -95,6 +98,7 @@ impl Mood {
         Mood::Sleepy,
         Mood::Asleep,
         Mood::Doze,
+        Mood::Starry,
     ];
 
     fn mask(self) -> Mask {
@@ -126,12 +130,13 @@ impl Mood {
             Mood::Sleepy => m([0.4, -0.12, 0.0], [0.55, -0.06], [1.0, 0.0, 1.0], Open, "mouth:flat"),
             Mood::Asleep => m([0.0, -0.16, 0.0], [1.0, 0.0], [1.0, 0.3, 0.6], Open, "mouth:o"),
             Mood::Doze => m([0.8, -0.1, 0.0], [1.0, 0.0], [1.0, 0.7, 1.0], Open, "mouth:smile"),
+            Mood::Starry => m([2.6, -0.14, 0.0], [0.0, 0.0], [1.0, 0.8, 0.9], Star, "mouth:grin"),
         }
     }
     /// Le visage entier, vu de loin.
     fn far(self) -> &'static str {
         match self {
-            Mood::Joy | Mood::Laugh | Mood::Proud => "face:joy",
+            Mood::Joy | Mood::Laugh | Mood::Proud | Mood::Starry => "face:joy",
             Mood::Angry | Mood::Wary | Mood::Effort | Mood::Pain => "face:cross",
             Mood::Fear | Mood::Sad | Mood::Wow => "face:cry",
             Mood::Asleep | Mood::Doze => "face:shut",
@@ -517,6 +522,7 @@ pub fn feel(
                 live = match p.seat {
                     _ if first => Some(Mood::Proud),
                     _ if p.fx == Some(Fx::Woozy) => Some(Mood::Yuck),
+                    _ if p.fx == Some(Fx::Starry) => Some(Mood::Starry),
                     Some(Seat::Swing(_) | Seat::Slide | Seat::Sled | Seat::Roundabout) => Some(Mood::Joy),
                     _ => None,
                 };
@@ -532,7 +538,7 @@ pub fn feel(
             face.says = f.talking.then(|| syllable(line, looks.child, t % 2.4)).flatten();
         }
         let sure = matches!(f.stance, Stance::Dizzy | Stance::Lie).then(|| posed(f.stance, 0.0)).flatten();
-        let mood = (face.plays.or(sure).or(live.filter(|m| matches!(m, Mood::Proud | Mood::Dizzy))))
+        let mood = (face.plays.or(sure).or(live.filter(|m| matches!(m, Mood::Proud | Mood::Dizzy | Mood::Starry))))
             .or(face.felt.map(|m| m.0))
             .or(posed(f.stance, face.fell).or(face.road))
             .or(f.sad.then_some(Mood::Angry))
@@ -792,10 +798,12 @@ pub fn show(
                         Eyes::Joy => "eye:joy",
                         Eyes::Tight => "eye:tight",
                         Eyes::Dizzy => "eye:dizzy",
+                        Eyes::Star => "eye:star",
                     };
                     let roll = match face.eyes.shown {
                         Eyes::Open => m.lid.y * s,
                         Eyes::Dizzy => -t * 7.0 * s,
+                        Eyes::Star => (t * 2.2 + s).sin() * 0.3,
                         Eyes::Tight if *s < 0.0 => PI,
                         _ => 0.0,
                     };

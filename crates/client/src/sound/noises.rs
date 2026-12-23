@@ -2,7 +2,9 @@
 
 use std::f32::consts::{PI, TAU};
 
+use super::choir;
 use super::synth::{Clip, Wave, hold, hz, ping, swell};
+use crate::eggs::ring::blades;
 use Wave::*;
 
 macro_rules! noises {
@@ -34,7 +36,9 @@ noises! {
     // L'interface.
     Tick, Click, Open, Close, Coin, Points, Prank, Secret, Ask, Right, Wrong, Notice, Flash, FlashOver, Joined, Gate, Countdown,
     // Les clins d'œil.
-    Star, Block, Sign, Clunk, Vortex, Cross, Bong, Iris, Vworp, Pipe, Ufo, Dragon, Fin, Wish, Beam, Burst, PadGood, PadBad, Heart, Modem,
+    Star, Block, Sign, Vworp, Pipe, Ufo, Dragon, Jaws, Wish, Beam, Burst, PadGood, PadBad, Heart, Modem,
+    // L'anneau, du premier chevron à ce qui sort des faux numéros.
+    Clunk, Rise, Splutter, Vortex, Motif, Cross, Tunnel, Iris, Unfold, Bong, Rap, Phone, Busy, Storm, Stomp, Blip,
     // La cérémonie.
     Drumroll, Third, Second, First,
     // Ce qui tourne en boucle.
@@ -43,11 +47,18 @@ noises! {
     BirdA, BirdB, BirdC, Gull, Owl,
     // Les chats.
     Chirp, Hiss, Yawn, Kibble, Purr,
+    // Le large : ce que le requin avale, rend et traîne, et la bouée qui en parle.
+    Belch, Clock, Barrel, Swell, Fizzle, Nails, Ding, Dong,
+    // La pierre noire et ce qu'il y a derrière. Les deux premiers tournent en boucle.
+    Choir, Later, Dawn, Trip, Swallow, Flap, Unplug, Verse1, Verse2, Verse3, Verse4, Hinge, Tok, Pop,
 }
+
+/// Les quatre notes de l'anneau, en demi-tons au-dessus de la première.
+pub const MOTIF: [f32; 4] = [0.0, 3.0, 10.0, 8.0];
 
 impl Noise {
     /// Boucles : elles jouent sans fin, on ne règle que leur force.
-    pub const LOOPS: [Noise; 10] = [
+    pub const LOOPS: [Noise; 12] = [
         Noise::Sea,
         Noise::Wind,
         Noise::Crickets,
@@ -58,6 +69,8 @@ impl Noise {
         Noise::Glow,
         Noise::Skid,
         Noise::Purr,
+        Noise::Choir,
+        Noise::Later,
     ];
 
     /// Ce bruit, en une ou plusieurs prises.
@@ -81,6 +94,13 @@ impl Noise {
             Noise::Dig | Noise::Clang | Noise::Pat | Noise::Sea | Noise::Dring | Noise::Crash | Noise::Ratchet => vec![],
             Noise::Chip | Noise::Ball | Noise::Coins | Noise::Stop | Noise::Lever | Noise::Bag => vec![],
             Noise::Meow | Noise::Chirp | Noise::Hiss | Noise::Yawn | Noise::Purr => vec![],
+            // Et ceux-là chantent : voir `choir.rs`.
+            Noise::Choir | Noise::Later | Noise::Dawn | Noise::Trip | Noise::Swallow | Noise::Flap | Noise::Unplug => {
+                choir::make(self, seed)
+            }
+            Noise::Verse1 | Noise::Verse2 | Noise::Verse3 | Noise::Verse4 | Noise::Hinge | Noise::Tok | Noise::Pop => {
+                choir::make(self, seed)
+            }
             Noise::Boing => c(0.5)
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),
@@ -517,33 +537,99 @@ impl Noise {
                 .bell(0.45, 1.6, 0.4, hz(88.0), glock)
                 .room(0.6, 2.4)
                 .wav(0.5),
-            Noise::Clunk => c(0.95)
-                .tone(0.0, 0.3, 1.4, Sine, slide(110.0, 45.0), ping)
-                .hiss(0.0, 0.05, 1.0, |_| (1700.0, 1.0), ping)
-                .bell(0.0, 0.8, 0.45, 186.0, &[(1.0, 1.0, 0.5), (2.7, 0.7, 0.3), (4.3, 0.5, 0.2), (6.1, 0.3, 0.1)])
-                .hiss(0.12, 0.35, 0.35, |u| (3200.0 - 1700.0 * u, 1.4), ping)
-                .crush(1.6)
-                .room(0.35, 1.4)
-                .wav(0.75),
-            Noise::Vortex => c(3.0)
-                .hiss(
-                    0.0,
-                    1.6,
-                    1.4,
-                    |u| (400.0 + 1500.0 * (u * 4.0).min(1.0) * (1.0 - 0.7 * u), 0.7),
-                    |u| (u * 14.0).min(1.0) * (1.0 - u).powi(2),
-                )
-                .tone(0.0, 1.1, 1.1, Sine, slide(65.0, 200.0), swell)
-                .tone(0.55, 1.6, 0.8, Sine, slide(210.0, 48.0), |u| (1.0 - u).powi(2))
-                .hiss(0.9, 1.9, 0.6, |u| (900.0 - 500.0 * u, 1.4), |u| swell(u) * (0.7 + 0.3 * (u * 60.0).sin()))
-                .crush(1.3)
-                .room(0.4, 2.0)
-                .wav(0.9),
-            Noise::Cross => c(1.3)
-                .hiss(0.0, 0.9, 1.0, |u| (400.0 + 2600.0 * u * u, 2.6), swell)
-                .tone(0.0, 0.9, 0.5, Sine, |u| 160.0 + 700.0 * u * u + 40.0 * (u * 80.0).sin(), swell)
-                .room(0.4, 1.4)
-                .wav(0.55),
+            // Une masse qui tombe en place, le loquet qui suit, et la vapeur qui s'échappe.
+            Noise::Clunk => c(1.7)
+                .tone(0.0, 0.42, 1.7, Sine, slide(98.0, 34.0), ping)
+                .hiss(0.0, 0.05, 1.3, |_| (900.0, 0.8), ping)
+                .bell(0.0, 1.3, 0.42, 117.0, &[(1.0, 1.0, 0.7), (2.32, 0.7, 0.45), (3.87, 0.5, 0.3), (6.2, 0.35, 0.14)])
+                .tone(0.085, 0.1, 0.8, Tri, slide(330.0, 150.0), ping)
+                .hiss(0.085, 0.03, 1.0, |_| (2600.0, 1.4), ping)
+                .hiss(0.16, 0.8, 0.4, |u| (5200.0 - 2600.0 * u, 0.9), |u| (u * 9.0).min(1.0) * (1.0 - u).powi(2))
+                .crush(1.7)
+                .room(0.4, 1.8)
+                .wav(0.85),
+            // Le septième chevron : tout monte, tremble, et s'arrête net.
+            Noise::Rise => c(2.95)
+                .tone(0.0, 2.8, 0.8, Saw, slide(41.0, 165.0), |u| u.powf(1.3) * ((1.0 - u) * 40.0).min(1.0))
+                .tone(0.0, 2.8, 0.5, Saw, slide(61.7, 248.0), |u| {
+                    u.powf(1.6) * ((1.0 - u) * 40.0).min(1.0) * (0.7 + 0.3 * (u * u * 190.0).sin())
+                })
+                .hiss(0.0, 2.8, 0.7, |u| (240.0 * 12.0_f32.powf(u), 1.6), |u| u.powi(2) * ((1.0 - u) * 40.0).min(1.0))
+                .dark(2400.0)
+                .wav(0.6),
+            // Rien au bout : le courant retombe, et la mâchoire se referme sans conviction.
+            Noise::Splutter => c(2.0)
+                .tone(0.0, 1.1, 0.9, Saw, |u| 165.0 * 0.2_f32.powf(u) * (1.0 + 0.04 * (u * 60.0).sin()), |u| (1.0 - u).powf(1.3))
+                .hiss(0.05, 1.3, 0.5, |u| (3400.0 - 2700.0 * u, 1.0), |u| (1.0 - u).powi(2) * (0.7 + 0.3 * (u * 47.0).sin()))
+                .tone(0.42, 0.12, 0.9, Tri, slide(210.0, 90.0), ping)
+                .tone(1.15, 0.16, 0.4, Sine, slide(300.0, 420.0), swell)
+                .dark(2600.0)
+                .room(0.3, 1.2)
+                .wav(0.5),
+            // Un coup de canon fait d'eau, qui se ravale, et la dernière goutte.
+            Noise::Vortex => {
+                let mut k = c(4.0)
+                    .tone(0.0, 0.8, 1.6, Sine, slide(82.0, 27.0), |u| (1.0 - u).powi(2))
+                    .hiss(
+                        0.0,
+                        1.0,
+                        1.7,
+                        |u| (420.0 + 2300.0 * swell((u * 1.5).min(1.0)), 0.6),
+                        |u| (u * 30.0).min(1.0) * (1.0 - u).powf(1.4),
+                    )
+                    .hiss(0.0, 1.1, 1.2, |_| (150.0, 0.9), |u| (u * 24.0).min(1.0) * (1.0 - u))
+                    .grains(0.1, 0.8, 0.5, 60, 0.03, (900.0, 4200.0))
+                    // Elle se ravale : tout repart en arrière.
+                    .hiss(0.62, 0.78, 1.2, |u| (2100.0 - 1700.0 * u, 1.1), |u| u * u * ((1.0 - u) * 12.0).min(1.0))
+                    .tone(0.62, 0.74, 0.8, Sine, slide(74.0, 190.0), |u| u * ((1.0 - u) * 12.0).min(1.0))
+                    .tone(1.38, 0.55, 1.1, Sine, slide(170.0, 46.0), ping)
+                    .hiss(1.38, 1.5, 0.5, |u| (900.0 - 520.0 * u, 1.3), |u| (1.0 - u).powi(2) * (0.7 + 0.3 * (u * 44.0).sin()));
+                for (at, f) in [(1.62, 420.0), (1.8, 610.0), (2.05, 350.0), (2.5, 540.0)] {
+                    k = k.tone(at, 0.1, 0.3, Sine, slide(f, f * 2.2), swell);
+                }
+                k.crush(1.4).room(0.4, 2.2).wav(0.95)
+            }
+            // Quatre notes à nous, tout en bas, avec de la rouille dessus.
+            Noise::Motif => {
+                let mut k = c(4.6);
+                for (at, long, up) in [(0.0, 0.62, MOTIF[0]), (0.56, 0.36, MOTIF[1]), (0.9, 0.5, MOTIF[2]), (1.36, 2.4, MOTIF[3])] {
+                    let blow = |u: f32| hold(u) * (u * 14.0).min(1.0) * (1.0 - 0.45 * u);
+                    for (oct, amp, wave) in [(0.0, 0.7, Saw), (12.0, 0.5, Saw), (12.08, 0.3, Saw), (24.0, 0.18, Tri)] {
+                        k = k.tone(at, long, amp, wave, move |_| hz(40.0 + up + oct), blow);
+                    }
+                    k = k.bell(at, long + 0.5, 0.16, hz(64.0 + up), glock);
+                }
+                k.dark(1500.0).room(0.5, 2.6).wav(0.55)
+            }
+            // On plonge debout.
+            Noise::Cross => {
+                let mut k = c(1.6)
+                    .hiss(0.0, 0.5, 1.2, |u| (2400.0 - 1900.0 * u, 1.0), |u| (u * 20.0).min(1.0) * (1.0 - u).powi(2))
+                    .tone(0.0, 0.4, 0.9, Sine, slide(300.0, 90.0), ping)
+                    .hiss(0.1, 0.9, 0.5, |u| (700.0 + 1500.0 * u, 3.0), swell);
+                for (at, f) in [(0.12, 380.0), (0.2, 520.0), (0.3, 450.0), (0.42, 700.0), (0.6, 620.0)] {
+                    k = k.tone(at, 0.09, 0.35, Sine, slide(f, f * 2.0), swell);
+                }
+                k.bell(0.05, 1.2, 0.16, hz(88.0), glock).room(0.45, 1.5).wav(0.55)
+            }
+            // Le tunnel, de l'intérieur : tout file vers l'avant, et nos quatre notes passent en trombe.
+            Noise::Tunnel => {
+                let mut k = c(3.0)
+                    .hiss(
+                        0.0,
+                        2.5,
+                        1.0,
+                        |u| (300.0 + 2600.0 * swell(u.powf(0.7)), 1.4),
+                        |u| swell(u).powf(0.7) * (0.75 + 0.25 * (u * 2.5 * TAU * 7.0).sin()),
+                    )
+                    .hiss(0.0, 2.5, 0.8, |_| (110.0, 1.0), swell)
+                    .tone(0.0, 2.4, 0.5, Tri, |u| 74.0 * (1.0 + 0.9 * swell(u)), swell);
+                for n in 0..10 {
+                    let f = hz(64.0 + MOTIF[n % 4] + 12.0 * (n / 4) as f32);
+                    k = k.tone(0.2 + n as f32 * 0.16, 0.42, 0.2, Sine, move |u| f * (1.06 - 0.12 * u), swell);
+                }
+                k.room(0.5, 1.8).wav(0.55)
+            }
             Noise::Bong => c(3.4)
                 .bell(
                     0.0,
@@ -555,10 +641,90 @@ impl Noise {
                 .hiss(0.0, 0.06, 1.0, |_| (1100.0, 0.8), ping)
                 .room(0.4, 2.4)
                 .wav(0.9),
-            Noise::Iris => c(1.25)
-                .hiss(0.0, 1.05, 1.0, |u| (2300.0 + 2400.0 * u, 5.0), |u| swell(u) * (0.6 + 0.4 * (u * 260.0).sin()))
-                .bell(1.0, 0.24, 0.6, 520.0, &[(1.0, 1.0, 0.4), (2.7, 0.6, 0.2), (5.1, 0.4, 0.1)])
-                .wav(0.42),
+            // Vingt lames, vingt coups secs, et la dernière qui ferme.
+            Noise::Iris => {
+                let mut k = c(2.3).hiss(0.0, 1.4, 0.35, |u| (1500.0 + 1900.0 * u, 3.0), |u| hold(u) * (u * 6.0).min(1.0));
+                for (n, at) in blades().enumerate() {
+                    let f = 760.0 * 1.022_f32.powi(n as i32);
+                    k = k.bell(at, 0.12, 0.4, f, &[(1.0, 1.0, 0.3), (2.7, 0.7, 0.2), (5.2, 0.4, 0.1)]).hiss(
+                        at,
+                        0.02,
+                        0.7,
+                        |_| (3600.0, 1.6),
+                        ping,
+                    );
+                }
+                k.tone(1.39, 0.3, 1.2, Sine, slide(150.0, 52.0), ping)
+                    .bell(1.39, 0.8, 0.7, 236.0, &[(1.0, 1.0, 0.6), (2.41, 0.8, 0.4), (4.1, 0.5, 0.25), (6.8, 0.3, 0.1)])
+                    .room(0.3, 1.2)
+                    .wav(0.55)
+            }
+            // Les mêmes, à l'envers.
+            Noise::Unfold => {
+                let mut k = c(1.7).tone(0.0, 0.14, 0.9, Tri, slide(240.0, 120.0), ping).hiss(
+                    0.0,
+                    1.4,
+                    0.4,
+                    |u| (3400.0 - 2000.0 * u, 3.0),
+                    |u| (1.0 - u) * (u * 9.0).min(1.0),
+                );
+                for (n, at) in blades().enumerate() {
+                    let f = 760.0 * 1.022_f32.powi(n as i32);
+                    k = k.bell(1.42 - at, 0.1, 0.35, f, &[(1.0, 1.0, 0.25), (2.7, 0.6, 0.15)]).hiss(
+                        1.42 - at,
+                        0.015,
+                        0.5,
+                        |_| (3000.0, 1.6),
+                        ping,
+                    );
+                }
+                k.room(0.25, 0.9).wav(0.45)
+            }
+            // Un doigt replié contre une grosse porte de métal : court, pour qu'on puisse compter.
+            Noise::Rap => c(0.45)
+                .tone(0.0, 0.1, 1.2, Sine, slide(230.0, 130.0), ping)
+                .hiss(0.0, 0.02, 0.9, |_| (1800.0, 1.0), ping)
+                .bell(0.0, 0.22, 0.6, 312.0, &[(1.0, 1.0, 0.3), (2.6, 0.6, 0.2), (4.4, 0.4, 0.12)])
+                .room(0.22, 0.4)
+                .wav(0.7),
+            // Cela sonne, là-bas. On décroche.
+            Noise::Phone => {
+                let mut k = c(1.42);
+                for at in [0.0, 0.6] {
+                    k = k.tone(at, 0.4, 0.8, Sine, |_| 440.0, hold).tone(at, 0.4, 0.12, Sine, |_| 880.0, hold);
+                }
+                k.hiss(1.2, 0.03, 1.0, |_| (1900.0, 1.4), ping)
+                    .tone(1.26, 0.05, 0.5, Tri, slide(500.0, 260.0), ping)
+                    .room(0.3, 0.8)
+                    .wav(0.42)
+            }
+            Noise::Busy => {
+                let mut k = c(1.7).hiss(0.0, 0.03, 1.0, |_| (1500.0, 1.4), ping);
+                for at in [0.2, 0.7, 1.2] {
+                    k = k.tone(at, 0.25, 0.8, Sine, |_| 440.0, hold);
+                }
+                k.room(0.3, 0.6).wav(0.36)
+            }
+            // Il y a du vent, chez eux.
+            Noise::Storm => c(6.6)
+                .hiss(0.0, 6.4, 1.0, |u| (420.0 + 260.0 * (u * 21.0).sin() + 130.0 * (u * 53.0).sin(), 2.0), |u| swell(u).powf(0.5))
+                .hiss(0.0, 6.4, 0.4, |u| (1150.0 + 420.0 * (u * 17.0).sin(), 6.0), |u| swell(u) * (0.6 + 0.4 * (u * 39.0).sin()))
+                .grains(0.3, 5.6, 0.35, 260, 0.012, (2800.0, 7000.0))
+                .hiss(0.0, 6.4, 0.7, |_| (120.0, 0.9), swell)
+                .room(0.2, 1.0)
+                .wav(0.6),
+            // Un pas. Celui de quelque chose d'énorme.
+            Noise::Stomp => c(1.5)
+                .tone(0.0, 0.7, 1.6, Sine, slide(66.0, 24.0), ping)
+                .hiss(0.0, 0.3, 1.0, |_| (190.0, 0.8), ping)
+                .grains(0.04, 0.4, 0.3, 14, 0.03, (300.0, 1100.0))
+                .crush(1.8)
+                .room(0.45, 1.9)
+                .wav(0.85),
+            // Une console d'autrefois.
+            Noise::Blip => {
+                c(0.24).tone(0.0, 0.05, 0.7, Square, |_| hz(76.0), hold).tone(0.05, 0.17, 1.0, Square, |_| hz(64.0), |u| 1.0 - u).wav(0.24)
+            }
             Noise::Vworp => {
                 // Un vieux moteur qui renâcle : trois râles, chacun montant puis retombant.
                 let mut k = c(3.3);
@@ -594,15 +760,18 @@ impl Noise {
                 .crush(1.8)
                 .room(0.45, 2.6)
                 .wav(0.85),
-            Noise::Fin => {
-                // Deux notes graves, de plus en plus pressées.
-                let mut k = c(3.4);
-                for (n, at) in [0.0, 0.62, 1.2, 1.7, 2.1, 2.42, 2.7].into_iter().enumerate() {
-                    let note = if n % 2 == 0 { 38.0 } else { 40.0 };
-                    k = k.tone(at, 0.42, 0.7 + n as f32 * 0.06, Saw, move |_| hz(note), |u| (u * 22.0).min(1.0) * (1.0 - u));
-                }
-                k.dark(620.0).room(0.25, 1.4).wav(0.6)
-            }
+            // L'eau qui se soulève, les mâchoires à 0,9 s, puis tout ce qui retombe.
+            Noise::Jaws => c(2.8)
+                .hiss(0.0, 0.92, 1.0, |u| (160.0 + 1300.0 * u * u, 0.7), |u| u.powf(1.4))
+                .tone(0.0, 0.92, 0.8, Sine, slide(34.0, 96.0), |u| u)
+                .hiss(0.89, 0.05, 2.4, |_| (2300.0, 0.8), ping)
+                .tone(0.89, 0.12, 2.2, Tri, slide(520.0, 130.0), ping)
+                .tone(0.9, 0.45, 2.0, Sine, slide(130.0, 34.0), ping)
+                .hiss(1.0, 1.4, 1.1, |u| (1500.0 - 1000.0 * u, 0.6), |u| (1.0 - u).powi(2))
+                .grains(1.15, 1.3, 0.8, 60, 0.03, (700.0, 3600.0))
+                .crush(1.5)
+                .room(0.25, 1.4)
+                .wav(0.8),
             Noise::Wish => {
                 let mut k = c(3.0);
                 for n in 0..14 {
@@ -624,6 +793,76 @@ impl Noise {
                 .crush(1.5)
                 .room(0.3, 1.3)
                 .wav(0.8),
+            // Un rot de la profondeur, et les bulles qui remontent après.
+            Noise::Belch => c(2.0)
+                .tone(
+                    0.05,
+                    0.95,
+                    1.3,
+                    Reed,
+                    |u| (92.0 - 34.0 * u) * (1.0 + 0.09 * (u * 74.0).sin()),
+                    |u| swell(u).powf(0.4) * (0.55 + 0.45 * (u * 118.0).sin().abs()),
+                )
+                .hiss(0.05, 0.9, 0.5, |u| (420.0 - 160.0 * u, 1.1), |u| swell(u) * (0.4 + 0.6 * (u * 118.0).sin().abs()))
+                .tone(1.02, 0.09, 0.7, Sine, slide(260.0, 620.0), swell)
+                .tone(1.17, 0.08, 0.6, Sine, slide(340.0, 760.0), swell)
+                .tone(1.29, 0.07, 0.5, Sine, slide(300.0, 820.0), swell)
+                .tone(1.5, 0.06, 0.45, Sine, slide(420.0, 960.0), swell)
+                .crush(1.4)
+                .room(0.35, 1.0)
+                .wav(0.7),
+            // Un réveil, à travers beaucoup d'estomac.
+            Noise::Clock => {
+                let mut k = c(1.9);
+                for n in 0..7 {
+                    let (at, f) = (n as f32 * 0.25, if n % 2 == 0 { 1900.0 } else { 1450.0 });
+                    k = k.hiss(at, 0.03, 1.0, move |_| (f, 3.0), ping).tone(at, 0.05, 0.7, Sine, move |_| f * 0.5, ping);
+                }
+                k.dark(1500.0).room(0.4, 0.5).wav(0.4)
+            }
+            // Un baril vide que l'on cogne.
+            Noise::Barrel => c(1.0)
+                .bell(0.0, 0.9, 0.9, 118.0, &[(1.0, 1.0, 0.5), (1.58, 0.6, 0.35), (2.4, 0.45, 0.22), (3.7, 0.2, 0.12)])
+                .hiss(0.0, 0.05, 0.9, |_| (900.0, 0.8), ping)
+                .hiss(0.08, 0.6, 0.35, |u| (1100.0 - 600.0 * u, 0.7), |u| (1.0 - u).powi(2))
+                .room(0.3, 0.9)
+                .wav(0.55),
+            // Du caoutchouc qui se tend, et qui n'aime pas ça.
+            Noise::Swell => c(1.7)
+                .tone(0.0, 1.6, 0.8, Saw, |u| (180.0 + 460.0 * u * u) * (1.0 + 0.05 * (u * 130.0).sin()), |u| hold(u) * (0.3 + 0.7 * u))
+                .hiss(0.0, 1.6, 0.5, |u| (500.0 + 2400.0 * u, 1.2), |u| u * hold(u))
+                .dark(2600.0)
+                .wav(0.42),
+            // Et un ballon que l'on lâche.
+            Noise::Fizzle => c(4.4)
+                .tone(
+                    0.0,
+                    4.2,
+                    1.0,
+                    Saw,
+                    |u| 190.0 * (1.0 + 0.5 * (u * 21.0).sin()) * (1.0 + 0.22 * (u * 57.0).sin()) * (1.4 - 0.9 * u),
+                    |u| (0.35 + 0.65 * (u * 420.0 * (1.0 - 0.45 * u)).sin().abs()) * (1.0 - u).powf(0.6),
+                )
+                .hiss(0.0, 4.2, 0.6, |u| (1700.0 + 700.0 * (u * 21.0).sin(), 0.9), |u| (1.0 - u).powf(0.8))
+                .crush(1.3)
+                .dark(3400.0)
+                .wav(0.55),
+            // Trois ongles, une ardoise : ils accrochent et lâchent cent fois par seconde.
+            Noise::Nails => {
+                let mut k = c(1.9);
+                for (n, f) in [1.0, 1.07, 1.19].into_iter().enumerate() {
+                    let pitch = move |u: f32| f * (2150.0 + 900.0 * u + 260.0 * (u * 9.0 + n as f32).sin());
+                    k = k.tone(0.04 * n as f32, 1.5, 0.5, Tri, pitch, move |u| {
+                        swell(u).powf(0.5) * (0.35 + 0.65 * (u * (310.0 + 40.0 * n as f32)).sin().powi(2))
+                    });
+                }
+                k.hiss(0.0, 1.55, 0.5, |u| (3000.0 + 1100.0 * u, 2.0), swell).room(0.3, 0.8).wav(0.3)
+            }
+            // La cloche du large : courte et claire, ou longue et grave. Personne ne doit hésiter.
+            Noise::Ding => c(0.7).bell(0.0, 0.65, 0.8, hz(86.0), glock).wav(0.34),
+            Noise::Dong => c(2.0)
+                .bell(0.0, 1.9, 0.8, hz(62.0), &[(1.0, 1.0, 1.0), (2.0, 0.6, 0.7), (2.4, 0.5, 0.5), (3.0, 0.3, 0.4), (5.2, 0.15, 0.15)])
+                .wav(0.5),
             Noise::PadGood => {
                 c(1.0).bell(0.0, 0.9, 0.8, hz(69.0), glock).tone(0.0, 0.8, 0.4, Sine, |_| hz(57.0), ping).room(0.4, 1.4).wav(0.45)
             }
@@ -704,20 +943,38 @@ impl Noise {
                 .grains(0.0, 6.8, 1.0, 85, 0.012, (1300.0, 5200.0))
                 .looped(0.5)
                 .wav(0.42),
+            // Une eau debout, immobile : elle bourdonne très bas, et clapote contre rien.
             Noise::Ring => {
-                let wave = |f: f32| move |u: f32| f * (1.0 + 0.006 * (u * 10.0 * TAU * 0.7).sin());
-                c(10.0)
-                    .tone(0.0, 10.0, 0.6, Sine, wave(74.0), |_| 1.0)
-                    .tone(0.0, 10.0, 0.35, Sine, wave(111.0), |u| 0.6 + 0.4 * (u * 14.0).sin())
-                    .hiss(0.0, 10.0, 0.7, |u| (620.0 + 260.0 * (u * 37.0).sin(), 2.4), |u| 0.6 + 0.3 * (u * 23.0).sin())
-                    .looped(1.2)
-                    .wav(0.42)
+                let wave = |f: f32, beat: f32| move |u: f32| f * (1.0 + 0.004 * (u * 12.0 * TAU * beat).sin());
+                let mut k = c(12.0)
+                    .tone(0.0, 12.0, 0.6, Sine, wave(55.0, 0.4), |_| 1.0)
+                    .tone(0.0, 12.0, 0.4, Sine, wave(82.4, 0.6), |u| 0.6 + 0.4 * (u * 17.0).sin())
+                    .tone(0.0, 12.0, 0.12, Tri, wave(165.0, 0.9), |u| 0.5 + 0.5 * (u * 29.0).sin())
+                    .hiss(
+                        0.0,
+                        12.0,
+                        0.6,
+                        |u| (520.0 + 240.0 * (u * 41.0).sin() + 110.0 * (u * 97.0).sin(), 2.8),
+                        |u| 0.55 + 0.35 * (u * 27.0).sin(),
+                    );
+                for n in 0..15 {
+                    let (at, f) = (0.3 + n as f32 * 0.71 + (n * 7 % 5) as f32 * 0.05, 300.0 + (n * 83 % 260) as f32);
+                    k = k.tone(at, 0.12, 0.14, Sine, slide(f, f * 1.9), swell);
+                }
+                k.looped(1.2).wav(0.42)
             }
-            Noise::Track => c(4.0)
-                .hiss(0.0, 4.0, 1.0, |_| (170.0, 0.9), |u| 0.7 + 0.3 * (u * 4.0 * TAU * 5.0).sin())
-                .hiss(0.0, 4.0, 0.3, |_| (1500.0, 2.0), |u| (0.5 + 0.5 * (u * 4.0 * TAU * 5.0).sin()).powi(4))
-                .looped(0.4)
-                .wav(0.5),
+            // De la pierre sur de la pierre, et les dents d'un engrenage dessous.
+            Noise::Track => {
+                let mut k = c(4.0)
+                    .hiss(0.0, 4.0, 1.5, |u| (105.0 + 25.0 * (u * 37.0).sin(), 1.0), |u| 0.8 + 0.2 * (u * 4.0 * TAU * 7.0).sin())
+                    .hiss(0.0, 4.0, 0.5, |u| (620.0 + 160.0 * (u * 23.0).sin(), 1.2), |u| 0.55 + 0.45 * (u * 4.0 * TAU * 3.5).sin().abs());
+                for n in 0..56 {
+                    let at = n as f32 / 14.0;
+                    let loud = 0.6 + (n * 5 % 4) as f32 * 0.1;
+                    k = k.tone(at, 0.05, loud, Tri, slide(190.0, 110.0), ping).hiss(at, 0.018, loud * 0.7, |_| (1700.0, 1.3), ping);
+                }
+                k.crush(1.3).looped(0.5).wav(0.5)
+            }
             Noise::Sled => c(3.0)
                 .hiss(0.0, 3.0, 1.0, |u| (1900.0 + 500.0 * (u * 31.0).sin(), 0.6), |u| 0.8 + 0.2 * (u * 47.0).sin())
                 .looped(0.4)
@@ -922,6 +1179,7 @@ pub fn babble(voice: u32, child: bool, text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::synth::RATE;
     use super::*;
 
     fn samples(wav: &[u8]) -> Vec<f32> {
@@ -940,6 +1198,44 @@ mod tests {
                 assert!(end < peak * 0.12, "{n:?} finit sec : {end} pour {peak}");
             }
         }
+    }
+
+    /// La hauteur d'un passage, par ressemblance avec lui-même un peu plus loin.
+    fn pitch(s: &[f32], lo: f32, hi: f32) -> f32 {
+        let like = |lag: usize| s.iter().zip(&s[lag..]).map(|(a, b)| a * b).sum::<f32>() / (s.len() - lag) as f32;
+        let lags = (RATE / hi) as usize..(RATE / lo) as usize;
+        RATE / lags.max_by(|a, b| like(*a).total_cmp(&like(*b))).unwrap_or(1) as f32
+    }
+
+    /// Ce qu'il y a de force entre deux instants.
+    fn force(s: &[f32], from: f32, to: f32) -> f32 {
+        let part = &s[(from * RATE) as usize..(to * RATE) as usize];
+        (part.iter().map(|v| v * v).sum::<f32>() / part.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn the_ring_sings_its_four_notes() {
+        let s = samples(&Noise::Motif.make());
+        for (at, up) in [(0.2, 0.0), (0.7, 3.0), (1.1, 10.0), (2.0, 8.0)] {
+            let got = pitch(&s[(at * RATE) as usize..((at + 0.16) * RATE) as usize], 70.0, 330.0);
+            // À l'octave près : c'est la note qui compte.
+            let off = (12.0 * (got / hz(40.0 + up)).log2()).rem_euclid(12.0);
+            assert!(off.min(12.0 - off) < 0.6, "à {at} s : {got} Hz, à {off} demi-tons");
+        }
+    }
+
+    #[test]
+    fn the_ring_is_heard_when_it_moves() {
+        let iris = samples(&Noise::Iris.make());
+        assert!(force(&iris, 1.39, 1.5) > 1.5 * force(&iris, 0.6, 1.3), "la dernière lame ferme");
+        let rise = samples(&Noise::Rise.make());
+        assert!(force(&rise, 2.3, 2.7) > 4.0 * force(&rise, 0.2, 0.8), "le septième monte");
+        assert!(force(&rise, 2.85, 2.95) < 0.05 * force(&rise, 2.3, 2.7), "et s'arrête net");
+        let vortex = samples(&Noise::Vortex.make());
+        assert!(force(&vortex, 0.05, 0.4) > 3.0 * force(&vortex, 2.2, 3.0), "il jaillit, puis se calme");
+        // Entre deux coups du facteur, il y a un quart de seconde : le premier doit s'être tu.
+        let rap = samples(&Noise::Rap.make());
+        assert!(force(&rap, 0.2, 0.25) < 0.12 * force(&rap, 0.0, 0.05));
     }
 
     #[test]

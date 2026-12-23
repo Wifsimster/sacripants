@@ -7,6 +7,7 @@ use world::phys::{self, RUN};
 use world::rapier::prelude::*;
 use world::{Intent, Walker, facing, turn};
 
+use crate::eggs::Egg;
 use crate::play::{Flying, Game, Later, Player, body_groups, flat};
 use crate::quiz::Topic;
 use crate::*;
@@ -90,6 +91,7 @@ const SHEETS: [Sheet; 17] = [
             "Ce soir, la fête ! Tout doit être parfait. PARFAIT.",
             "La statue ? Ce sont les fondateurs. Regardez cette dignité. Aucune moustache.",
             "À midi, je ferai un petit discours. Quarante points à peine.",
+            "Un requin ? Allons ! Une bouée. Avec des dents. La plage reste ouverte.",
         ],
         angry: &["MON CHAPEAU ! Rendez-moi ça !", "Je vais convoquer vos parents !", "Au nom de la commune, ARRÊTEZ !"],
         hurt: &["Une chose pareille ! Sur MOI !", "Je porterai cette affaire au conseil !", "Mon costume du dimanche !"],
@@ -137,6 +139,7 @@ const SHEETS: [Sheet; 17] = [
             "J'ai l'œil. L'autre aussi.",
             "Un enfant dans un buisson, ça ne se voit pas. Enfin, moi, je le vois. Enfin… bref.",
             "Mon képi, c'est la loi. Sans képi, plus de loi.",
+            "J'ai interdit la baignade. Le maire a barré la pancarte. Personne n'écoute le garde champêtre.",
         ],
         angry: &["HALTE ! Au nom de la loi !", "Je t'ai VU ! Reviens !", "Force doit rester au képi !"],
         hurt: &["Outrage à agent !", "Ça, c'est une contravention.", "Ouille ! Je note : ouille."],
@@ -180,6 +183,7 @@ const SHEETS: [Sheet; 17] = [
             "Quand il s'énerve, on lâche. Quand il se calme, on tire. C'est pareil avec le maire.",
             "Le Vieux Glouton ? Quarante ans que je l'attends. Il n'aime que la pâtisserie.",
             "Mon ardoise est au bout du chemin. Si tu trouves, tu me rapportes.",
+            "Ce requin avale tout. Une fusée dans les mains, et c'est lui qui s'envole.",
         ],
         angry: &["MA BARQUE !", "On ne peut plus dormir tranquille !"],
         hurt: &["Hein ? Quoi ? C'est l'heure ?", "Qui a jeté ça à la mer ? La mer, c'est moi !"],
@@ -272,6 +276,7 @@ const SHEETS: [Sheet; 17] = [
             "Quelqu'un a sauté du sommet, une fois. Il a adoré.",
             "La nuit, une lumière verte tourne au-dessus des moutons. J'ai arrêté le café.",
             "Kilomètre 42, juste avant chez moi. La borne sait des choses.",
+            "La cloche du large épelle quelque chose. Le code ? Derrière la pancarte de la plage.",
         ],
         angry: &["Descends de là !", "Pas de ça dans MON phare !"],
         hurt: &["Mille sabords !", "Un paquet de mer ! Ah non."],
@@ -425,6 +430,12 @@ pub(crate) enum Mood {
     Dizzy {
         until: f32,
     },
+    /// Attendu quelque part : il y court, puis regarde par là.
+    Duty {
+        at: Vec3,
+        to: Vec3,
+        until: f32,
+    },
 }
 
 pub struct Folk {
@@ -570,7 +581,7 @@ impl Game {
 
     /// Ce villageois voit-il ce joueur ? `wide` : il est aux aguets, et voit tout autour.
     fn sees(&self, f: &Folk, p: &Player, wide: bool) -> bool {
-        if p.hidden || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() {
+        if p.hidden || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() || p.info.fx == Some(Fx::Afar) {
             return false;
         }
         let eye = f.walker.at + Vec3::Y * 1.45;
@@ -769,6 +780,13 @@ impl Game {
                     f.mood = Mood::Routine;
                 }
             }
+            Mood::Duty { at, to, until } => {
+                (goal, speed, run) = (flat(at), f.who.legs(), true);
+                (face, f.pose) = (facing(flat(here), flat(to)), Stance::Stand);
+                if now > until {
+                    f.mood = Mood::Routine;
+                }
+            }
             Mood::Chase { who, since, mut seen, mut last } => {
                 (run, speed) = (true, f.who.legs());
                 match self.player(who).filter(|p| p.info.online) {
@@ -779,7 +797,7 @@ impl Game {
                             (seen, last) = (now, p.at);
                         }
                         f.mood = Mood::Chase { who, since, seen, last };
-                        let away = p.info.by.is_some() || p.at.y < world::island::DEEP;
+                        let away = p.info.by.is_some() || p.at.y < world::island::DEEP || p.info.fx == Some(Fx::Afar);
                         let hidden = p.hidden && now - seen > 1.8;
                         // La surprise laisse le temps de détaler, ou de recommencer.
                         let startled = now - since < 1.1;
@@ -974,6 +992,15 @@ impl Game {
         self.tell(To::All, Event::Stun { player: id, seconds });
     }
 
+    /// Reprend ses esprits avant l'heure.
+    pub(crate) fn wake(&mut self, id: PlayerId) {
+        let now = self.now;
+        if let Some(p) = self.player_mut(id).filter(|p| p.stun > now) {
+            p.stun = 0.0;
+            self.tell(To::All, Event::Stun { player: id, seconds: 0.0 });
+        }
+    }
+
     /// Projette un villageois.
     pub(crate) fn shove(&mut self, k: usize, by: PlayerId, vel: Vec3, loose: f32) {
         let now = self.now;
@@ -1096,9 +1123,15 @@ impl Game {
         if matches!(f.mood, Mood::Chase { .. } | Mood::Dizzy { .. }) {
             return;
         }
+        if matches!(f.mood, Mood::Duty { .. }) {
+            return self.say(who.body(), "Chut ! Je compte.");
+        }
         f.mood = Mood::Look { at, until: now + 4.5 };
         (f.hush, f.chat, f.line) = (now + 6.0, now + 25.0, f.line + 1);
         let (line, idle) = (f.line, who.sheet().idle);
+        if self.show_dot(id, who) {
+            return;
+        }
         match who {
             Who::Celestine | Who::Sage => {
                 let sage = who == Who::Sage;
@@ -1143,6 +1176,12 @@ impl Game {
                 self.say(who.body(), text);
             }
             _ => {
+                if self.player(id).is_some_and(|p| p.info.fx == Some(Fx::Starry)) {
+                    return self.say(who.body(), "Tu as des étoiles dans les yeux. Non, vraiment. Là… et là.");
+                }
+                if who == Who::Odile && self.scene(Egg::Monolith).is_some() {
+                    return self.say(who.body(), "Mes poules ? Montées là-haut voir le lever du soleil. Elles en reviennent… instruites.");
+                }
                 // Une fois sur trois, un ragot : l'indice d'une bêtise qui reste à faire.
                 let todo: Vec<_> = PRANKS.iter().filter(|e| !self.has(id, e.prank)).map(|e| e.hint).collect();
                 if line % 3 == 2 && !todo.is_empty() && self.scoring() {

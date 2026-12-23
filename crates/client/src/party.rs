@@ -243,8 +243,12 @@ fn foresee(state: &mut State, e: &Event) {
     }
 }
 
-/// Le soleil suit l'heure de la partie, sans jamais sauter.
-fn daylight(time: Res<Time>, party: Res<Party>, mut hour: ResMut<Hour>) {
+/// Le soleil suit l'heure de la partie, sans jamais sauter. Une scène qui lui impose la sienne passe avant, à chaque image.
+pub fn daylight(time: Res<Time>, party: Res<Party>, mut hour: ResMut<Hour>) {
+    if let Some(phase) = hour.staged.take() {
+        hour.phase = phase;
+        return;
+    }
     let Some(state) = party.state.as_ref() else { return };
     // L'arrivée du dragon plonge l'île dans la nuit.
     let want = if state.fixtures.dragon { 0.8 } else { party.phase };

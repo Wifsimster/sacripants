@@ -45,8 +45,15 @@ pub fn find(code: &str, town: &Town) -> Box<dyn Service> {
         "3615 AVENTURE" => Box::new(Quest::new()),
         "3615 CALCUL" => Box::new(Sums::new(seed)),
         "3615 AMIS" => Box::new(Friends { calm: 0.0, word: "", seen: town.mail.len() }),
+        _ if let Some(k) = whisper(code, town) => Box::new(Heard(k)),
         _ => Box::new(Nobody(code.to_string())),
     }
+}
+
+/// Ce code répond-il à un murmure ?
+pub(super) fn whisper(code: &str, town: &Town) -> Option<usize> {
+    let word = code.strip_prefix("3615 ")?;
+    town.whispers.iter().position(|w| w.word == word)
 }
 
 /// Avance d'un cran, et revient au début.
@@ -558,6 +565,39 @@ impl Service for Friends {
 // ------------------------------------------------------------- et sinon
 
 struct Nobody(String);
+
+/// Un murmure déchiffré : la réponse, et les signes de l'anneau, en mosaïque.
+struct Heard(usize);
+
+impl Service for Heard {
+    fn page(&mut self, p: &mut Page, town: &Town) {
+        let Some(w) = town.whispers.get(self.0) else { return };
+        p.head(&w.word, "Ce service n'existe pas. Bonsoir.");
+        p.para(2, 5, 36, 6, &w.answer);
+        // Trois tiennent côte à côte ; le carnet, lui, les garde tous.
+        let step = 40 / w.signs.len().clamp(1, 3) as i32;
+        for (n, (name, lines)) in w.signs.iter().take(3).enumerate() {
+            let x = step * n as i32 + (step - 12) / 2;
+            let mut c = Canvas::new(24, 24);
+            c.clear(1);
+            let at = |q: (f32, f32)| ((11.5 + q.0 * 9.5).round() as i32, (11.5 - q.1 * 9.5).round() as i32);
+            for l in lines {
+                for pair in l.windows(2) {
+                    let (a, b) = (at(pair[0]), at(pair[1]));
+                    c.line(a.0, a.1, b.0, b.1, 7);
+                }
+            }
+            p.picture(x, 13, &c);
+            let name = short(name, 12);
+            p.text(x + (12 - name.chars().count() as i32) / 2, 21, 7, &name);
+        }
+        p.text(2, 23, 3, "Notez. Puis oubliez ce numéro.");
+        p.foot("Sommaire : 3615 ILE");
+    }
+    fn ask(&mut self, _ask: Ask, _town: &Town, _out: &mut Out) -> Go {
+        Go::Home
+    }
+}
 
 impl Service for Nobody {
     fn page(&mut self, p: &mut Page, _town: &Town) {

@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
+use crate::beyond;
 use crate::lift::{self, Lift};
 use crate::noise::{Dice, mix, smooth, waves};
 use crate::secrets::{BLOCKS, PHONE_SPOTS, SECRETS, STARS, STONES, id};
@@ -74,6 +75,8 @@ pub enum Repose {
     Deck,
     /// Une serviette de plage.
     Towel,
+    /// Un vrai lit, celui de la chambre blanche.
+    Bed,
 }
 
 /// Ce qui se mange sur place.
@@ -198,6 +201,10 @@ const PEAKS: [(f32, f32, f32, f32); 4] =
 pub const DEEP: f32 = -20.0;
 /// La grotte oubliée, sous la montagne. On n'y vient que par l'anneau.
 pub const CAVE: Vec3 = vec3(-68.0, -60.0, -58.0);
+/// Une pièce qui n'est sur aucun plan, encore plus loin. Son milieu, au sol.
+pub const ROOM: Vec3 = vec3(68.0, -60.0, -58.0);
+/// Les trois anneaux : la plage, la grotte, et celui dont personne ne parle.
+pub const RINGS: [&str; 3] = ["anneauA", "anneauB", "anneauC"];
 /// Ses cristaux : x, z, échelle, couleur. Ils éclairent aussi les parois.
 pub const CRYSTALS: [(f32, f32, f32, u32); 8] = [
     (-10.5, -6.0, 1.5, 0x5cd8ff),
@@ -511,6 +518,18 @@ fn plan() -> Plan {
     p.put("buoy", -14.0, 96.0, 0.0, 1.3).solid = Solid::None;
     p.put("buoy", 34.0, 98.0, 0.0, 1.3).solid = Solid::None;
     p.small("signpost", 2.0, 47.0, 0.3, 1.0).solid = Solid::Post(0.12, 3.0);
+    // Le requin n'existe pas : le maire l'a écrit sur la pancarte. Au dos, de quoi comprendre la bouée du large.
+    for (model, x, z, yaw, solid) in [
+        ("interdite", 0.6, 71.4, PI - 0.25, Solid::Post(0.35, 2.6)),
+        ("vigie", 17.0, 71.6, 0.15, Solid::Mesh),
+        ("affiche", 13.2, 50.0, -PI / 2.0 - 0.45, Solid::Mesh),
+    ] {
+        p.put(model, x, z, yaw, 1.0).solid = solid;
+        p.clear.push((vec2(x, z), 2.8));
+        p.flats.push(Flat { at: vec2(x, z), r: 1.8, blend: 2.4, y: None });
+    }
+    p.small("ardoise:requin", 5.0, 100.1, PI - 0.45, 1.0).solid = Solid::None;
+    p.lift(1.3);
     // La plage : un parasol, une barque au sec, ce que la mer a rendu.
     for (model, x, z, yaw) in [
         ("beachNest", -39.5, 58.6, 0.3),
@@ -787,7 +806,15 @@ fn plan() -> Plan {
             continue;
         }
         let flat = s.model == "tracks" || s.model == "footprint";
-        if s.model != "tracks" {
+        if k == id::MONOLITH {
+            // Une terrasse au bord du vide, et deux dalles d'où un astre se pose pile sur la pierre.
+            p.flats.push(Flat { at: vec2(s.x + 2.0, s.z), r: 7.0, blend: 3.5, y: Some(37.4) });
+            p.clear.push((vec2(s.x + 2.0, s.z), 8.0));
+            for (model, star) in [("dawnMark", beyond::DUSK), ("moonMark", beyond::MOON)] {
+                let at = beyond::under(star, 1.6);
+                p.put(model, s.x + at.x, s.z + at.z, star.x.atan2(star.z), 1.0).solid = Solid::None;
+            }
+        } else if s.model != "tracks" {
             p.flats.push(Flat { at: vec2(s.x, s.z), r: 1.6, blend: 3.0, y: None });
         }
         // La cabine se déplace : elle n'est pas figée dans le décor.
@@ -828,6 +855,22 @@ fn plan() -> Plan {
     p.below("caveArt", -12.6, 2.0, -1.0, art, 1.0);
     p.below("caveRope", 9.5, 9.0, -1.5, 0.0, 1.0).solid = Solid::None;
     p.below("chestBase", -3.4, 0.0, 11.2, 2.8, 1.0).solid = Solid::Hull;
+    let slab = facing(vec2(-4.4, -5.2), vec2(-0.6, 0.0));
+    p.below("rapStone", -4.4, 0.0, -5.2, slab, 1.0).solid = Solid::Hull;
+    p.spot("dalle", CAVE.x - 4.4, CAVE.z - 5.2, slab, floor);
+    // La pièce : l'anneau au fond, le mur des noms en face, un point sur un socle, et le livre d'or.
+    for (model, x, z, yaw, solid) in [
+        ("secretRoom", 0.0, 0.0, 0.0, Solid::Mesh),
+        ("ringGate", 0.0, -4.6, 0.0, Solid::Mesh),
+        ("plinth", 0.0, 1.6, 0.0, Solid::Hull),
+        ("lectern", 3.3, 3.4, PI + 0.5, Solid::Hull),
+    ] {
+        p.put(model, ROOM.x + x, ROOM.z + z, yaw, 1.0).solid = solid;
+        p.lift(ROOM.y);
+    }
+    p.spot("anneauC", ROOM.x, ROOM.z - 4.6, 0.0, ROOM.y);
+    p.spot("point", ROOM.x, ROOM.z + 1.6, 0.0, ROOM.y);
+    p.spot("livre", ROOM.x + 3.3, ROOM.z + 3.4, PI + 0.5, ROOM.y);
     p.spot("peintures", CAVE.x - 11.4, CAVE.z - 0.9, art, floor);
     p.spot("corde", CAVE.x + 9.5, CAVE.z - 1.5, 0.0, floor);
     p.spot("coffre", CAVE.x - 3.4, CAVE.z + 11.2, 2.8, floor);
@@ -993,7 +1036,8 @@ impl Island {
                 Zone { name: "L'Îlot du souvenir", at: vec2(58.0, 136.0), radius: 18.0 },
                 Zone { name: "Le Bois du nord", at: vec2(-8.0, -84.0), radius: 46.0 },
                 Zone { name: "Le Village", at: Vec2::ZERO, radius: 60.0 },
-                // Toujours la dernière : on n'y est que sous terre.
+                // Toujours les deux dernières : on n'y est que sous terre.
+                Zone { name: "Une pièce qui n'existe pas", at: vec2(ROOM.x, ROOM.z), radius: 12.0 },
                 Zone { name: "La Grotte oubliée", at: vec2(CAVE.x, CAVE.z), radius: 17.0 },
             ],
             shape: vec![],
@@ -1013,7 +1057,9 @@ impl Island {
             island.spots.insert(name.clone(), Spot { at: vec3(at.x, y + up, at.y), yaw: *yaw });
         }
         for (mut t, lift) in std::mem::take(&mut plan.things) {
-            t.at.y = if t.model == "pier" || t.model == "buoy" || lift < DEEP { 0.0 } else { island.ground(t.at.x, t.at.z) } + lift;
+            t.at.y =
+                if ["pier", "buoy", "ardoise:requin"].contains(&&*t.model) || lift < DEEP { 0.0 } else { island.ground(t.at.x, t.at.z) }
+                    + lift;
             island.things.push(t);
         }
         island.paths = std::mem::take(&mut plan.paths);
@@ -1028,6 +1074,7 @@ impl Island {
         island.hoist();
         island.race();
         island.seat();
+        beyond::furnish(&mut island);
         island.freeze();
         let wood = island.plant(&plan);
         island.paths.append(&mut plan.late);
@@ -1162,10 +1209,14 @@ impl Island {
         self.spots.get(&format!("{name}{k}")).copied().unwrap_or(Spot { at: Vec3::ZERO, yaw: 0.0 })
     }
     pub fn zone(&self, at: Vec3) -> Option<&Zone> {
-        if at.y < DEEP {
-            return self.zones.last();
+        if beyond::in_rush(at) {
+            return None;
         }
-        self.zones[..self.zones.len() - 1].iter().find(|z| z.at.distance(vec2(at.x, at.z)) < z.radius)
+        if beyond::in_room(at) {
+            return Some(&beyond::LATER);
+        }
+        let (above, below) = self.zones.split_at(self.zones.len() - 2);
+        if at.y < DEEP { below } else { above }.iter().find(|z| z.at.distance(vec2(at.x, at.z)) < z.radius)
     }
     /// Distance au bord du chemin le plus proche ; négative dessus.
     pub fn path_distance(&self, p: Vec2) -> f32 {
@@ -1186,7 +1237,10 @@ impl Island {
                 }
                 let edge = (waves(p.x / 9.0, p.y / 9.0, 3, 87) - 0.5) * 9.0;
                 let pass = (1.0 - smooth(28.0, 40.0, p.distance(PASS) + edge)) * smooth(9.0, 16.0, y + edge * 0.5);
-                pass.max(smooth(26.0, 33.0, y + edge * 0.6))
+                // Autour de la pierre noire, la neige n'ose pas tenir.
+                let stone = &SECRETS[id::MONOLITH];
+                let bare = smooth(4.2, 6.6, p.distance(vec2(stone.x, stone.z)) + edge * 0.15);
+                pass.max(smooth(26.0, 33.0, y + edge * 0.6)) * bare
             })
             .collect();
         for path in self.paths.iter().filter(|p| p.kind == Way::Sled) {

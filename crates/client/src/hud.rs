@@ -602,9 +602,7 @@ pub fn decide(
                         Act::Use(Place::Window) => hud.sheet = Some(Sheet::Window),
                         // Le cadran s'ouvre ici ; l'hôte ne s'en mêle qu'une fois l'adresse composée.
                         Act::Use(Place::Desk(k)) => {
-                            let known = party.state.as_ref().filter(|s| s.fixtures.known);
-                            let signs = known.map_or(vec![], |s| s.fixtures.address.iter().copied().chain([0]).collect());
-                            hud.sheet = Some(Sheet::Dial(Dial { desk: *k, signs }));
+                            hud.sheet = party.state.as_ref().map(|s| Sheet::Dial(Dial::open(*k, &s.fixtures)));
                         }
                         // L'hôte compte le clin d'œil ; l'écran, lui, s'allume ici.
                         Act::Use(Place::Secret(k)) if game::records::is_screen(*k as usize) => {
@@ -648,7 +646,8 @@ pub fn decide(
         }
         // On ne compose rien à distance, ni une fois l'anneau en marche.
         if let Some(Sheet::Dial(d)) = &hud.sheet
-            && !hud.offers[0].as_ref().is_some_and(|o| o.act == Act::Use(Place::Desk(d.desk)))
+            && (!hud.offers[0].as_ref().is_some_and(|o| o.act == Act::Use(Place::Desk(d.desk)))
+                || party.state.as_ref().is_some_and(|s| s.fixtures.barred(d.desk).is_some() != d.code))
         {
             hud.sheet = None;
         }
@@ -922,8 +921,9 @@ fn middle(
     let f = &*fonts;
     let state = party.state.as_ref().filter(|_| on);
 
-    // Le défi éclair du moment.
-    let flash = state.and_then(|s| s.flash.as_ref()).filter(|_| clear);
+    // Le défi éclair du moment. De l'autre côté de la pierre noire, on n'en est pas : il se joue sans nous.
+    let ours = clear && !world::beyond::away(hero.walker.at);
+    let flash = state.and_then(|s| s.flash.as_ref()).filter(|_| ours);
     // Le Grand Prix a son propre tableau, en bas à droite.
     let counts = |x: &FlashInfo| !matches!(x.kind, FlashKind::Quiz | FlashKind::GrandPrix) && x.scores.iter().any(|s| s.1 > 0);
     let start = circuit::start(&party);
@@ -966,7 +966,7 @@ fn middle(
     });
 
     // Un défi arrive : son nom, et de quoi s'y préparer.
-    let herald = state.and_then(|s| s.herald).filter(|_| clear && flash.is_none());
+    let herald = state.and_then(|s| s.herald).filter(|_| ours && flash.is_none());
     let left = herald.map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as u32);
     regions.keep(&mut commands, Slot::Herald, herald.map(|h| format!("{:?}{left}", h.kind)), |commands, fresh| {
         let Some(h) = herald else { return commands.spawn_empty().id() };
@@ -1017,7 +1017,7 @@ fn middle(
             .id()
     });
 
-    let over = hud.over.as_ref().filter(|_| clear && flash.is_none() && herald.is_none());
+    let over = hud.over.as_ref().filter(|_| ours && flash.is_none() && herald.is_none());
     regions.keep(&mut commands, Slot::Over, over.map(|o| format!("{o:?}")), |commands, _| {
         commands
             .spawn(strip(Node { top: px(24), ..default() }))
@@ -1166,6 +1166,7 @@ fn middle(
             }
             _ if matches!(m.seat, Some(game::Seat::Rack(_))) => format!("Accroche-toi ! {jump} pour sauter en marche."),
             _ if m.fx == Some(Fx::Woozy) => "Tout tangue. Ce champignon n'était pas une bonne idée.".into(),
+            _ if m.fx == Some(Fx::Starry) && !hero.walker.grounded => "Des étoiles plein les yeux, et plus rien ne pèse.".into(),
             _ if rod.fight.is_some() => return None,
             _ if rod.bites(m.id) => format!("ÇA MORD ! {hit} !"),
             _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => "Attends que le bouchon plonge…".into(),

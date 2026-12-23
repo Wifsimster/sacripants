@@ -112,7 +112,7 @@ fn the_ring_opens_with_six_signs_and_leads_to_the_cave() {
     let desk = island().spot("pupitre0").at + vec3(0.0, 0.0, 1.0);
     t.go(0, desk);
     t.g.act(0, Act::Dial { desk: 0, signs: [1, 2, 3, 4, 5, 6, 7] });
-    assert!(matches!(t.g.fix.ring, Ring::Dialing { good: false, .. }));
+    assert!(matches!(t.g.fix.ring, Ring::Dialing { to: Call::Nobody, .. }));
     t.wait(Ring::DIAL + 0.2);
     assert_eq!(t.g.fix.ring, Ring::Shut);
     for k in 0..6 {
@@ -125,20 +125,23 @@ fn the_ring_opens_with_six_signs_and_leads_to_the_cave() {
     let before = t.info(0).score;
     t.g.act(0, Act::Dial { desk: 0, signs });
     t.wait(Ring::DIAL + 0.2);
-    assert!(matches!(t.g.fix.ring, Ring::Open { .. }) && t.g.fix.known);
+    assert!(matches!(t.g.fix.ring, Ring::Open { to: Call::Ring(1), .. }));
+    assert_eq!(t.g.fix.known, [true, false]);
     assert!(t.info(0).score >= before + 400);
     // L'iris de la grotte est fermé : BONG.
     let ring = island().spot("anneauA");
     t.g.fix.iris[1] = true;
     t.go(0, ring.local(0.0, 0.4, 0.2));
     t.g.act(0, Act::Cross(0));
-    t.hear();
-    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Bong { ring: 1 })) && t.at[0].y > -10.0);
+    assert_eq!(t.info(0).fx, Some(Fx::Afar), "entre deux anneaux, on n'est nulle part");
+    t.wait(Ring::TRIP + 0.1);
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Bong { ring: 1, flesh: true })) && t.at[0].y > -10.0);
     t.g.fix.iris[1] = false;
     t.wait(2.0);
     t.go(0, ring.local(0.0, 0.4, 0.2));
     t.g.act(0, Act::Cross(0));
-    t.hear();
+    t.wait(Ring::TRIP + 0.1);
+    assert_eq!(t.info(0).fx, Some(Fx::Frost), "il faisait froid");
     assert!(t.at[0].y < -50.0, "on devrait être dans la grotte, pas à {:?}", t.at[0]);
     assert!(t.found(0, secret::RING_A));
     t.wait(0.5);
@@ -151,10 +154,29 @@ fn the_ring_opens_with_six_signs_and_leads_to_the_cave() {
     assert!(t.at[0].distance(island().spot("puits").at) < 4.0, "la corde mène au puits");
 }
 
+/// L'anneau ouvert de la plage à la grotte, sans attendre.
+fn wide_open(t: &mut Table) {
+    t.g.fix.ring = Ring::Open { since: t.g.tick, from: 0, to: Call::Ring(1) };
+}
+
+/// Une adresse, terminée par le point d'origine.
+fn address(six: [u8; 6]) -> [u8; 7] {
+    std::array::from_fn(|k| six.get(k).copied().unwrap_or(world::signs::HOME))
+}
+
+/// Ce que l'on a entendu crier ou dire, à la suite.
+fn lines(t: &Table) -> String {
+    let said = t.heard.iter().filter_map(|e| match &e.1 {
+        Event::Say { text, .. } | Event::Shout { text, .. } => Some(text.as_str()),
+        _ => None,
+    });
+    said.collect::<Vec<_>>().join("\n")
+}
+
 #[test]
 fn a_thrown_sheep_goes_through() {
     let mut t = Table::new(1);
-    t.g.fix.ring = Ring::Open { since: t.g.tick };
+    wide_open(&mut t);
     let ring = island().spot("anneauA");
     let sheep = t.grab(0, Item::Sheep);
     // Lancé vers l'anneau, depuis le devant.
@@ -164,6 +186,301 @@ fn a_thrown_sheep_goes_through() {
     t.wait(1.2);
     let at = t.g.whereabouts(sheep).unwrap();
     assert!(at.y < -40.0, "le mouton est resté sur la plage, en {at:?}");
+}
+
+#[test]
+fn what_is_thrown_keeps_its_speed_and_an_iris_stops_it() {
+    let mut t = Table::new(1);
+    let ring = island().spot("anneauA");
+    let dir = -ring.ahead();
+    let toss = |t: &mut Table| {
+        let gnome = t.grab(0, Item::Gnome);
+        t.go(0, ring.local(0.0, 0.5, 4.0));
+        t.g.act(0, Act::Throw { dir: [dir.x, 0.2, dir.z], power: 1.0 });
+        // Sa plus grande enjambée, avant et après le passage.
+        let (mut was, mut fast) = (t.g.whereabouts(gnome).unwrap(), [0.0_f32; 2]);
+        for _ in 0..40 {
+            t.wait(STEP * 1.5);
+            let at = t.g.whereabouts(gnome).unwrap();
+            let side = usize::from(at.y < -40.0);
+            if at.distance(was) < 3.0 {
+                fast[side] = fast[side].max(at.xz().distance(was.xz()) / STEP);
+            }
+            was = at;
+        }
+        (was, fast)
+    };
+    t.g.fix.iris[0] = true;
+    wide_open(&mut t);
+    t.heard.clear();
+    let (at, _) = toss(&mut t);
+    assert!((at - ring.at).dot(ring.ahead()) > 0.0 && at.y > -5.0, "l'iris l'a laissé passer : {at}");
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Bong { ring: 0, flesh: false })), "et sans faire toc");
+    t.g.fix.iris[0] = false;
+    // Et si c'est celui d'en face, cela revient d'où c'était parti.
+    t.g.fix.iris[1] = true;
+    t.heard.clear();
+    let (at, _) = toss(&mut t);
+    assert!((at - ring.at).dot(ring.ahead()) > 0.0 && at.y > -5.0 && at.distance(ring.at) < 20.0, "perdu en route : {at}");
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Bong { ring: 1, flesh: false })), "et sans faire toc en face");
+    t.g.fix.iris[1] = false;
+    wide_open(&mut t);
+    t.wait(0.1);
+    let (at, [before, after]) = toss(&mut t);
+    assert!(at.y < -40.0, "resté en {at}");
+    assert!(after > before * 0.5 && before > 5.0, "parti à {before} m/s, ressorti à {after}");
+}
+
+#[test]
+fn the_second_address_pays_for_itself_and_hides_a_room() {
+    let mut t = Table::new(2);
+    let desk = island().spot("pupitre0").at + vec3(0.0, 0.0, 1.0);
+    // Les bons signes dans le désordre ne mènent nulle part, pas même à une poule.
+    let mut mixed = address(t.g.fix.far);
+    mixed.swap(0, 5);
+    t.go(0, desk);
+    t.g.act(0, Act::Dial { desk: 0, signs: mixed });
+    assert!(matches!(t.g.fix.ring, Ring::Dialing { to: Call::Nobody, .. }));
+    t.g.fix.ring = Ring::Shut;
+    let far = address(t.g.fix.far);
+    let before = [t.info(0).score, t.info(1).score];
+    t.g.act(0, Act::Dial { desk: 0, signs: far });
+    t.wait(Ring::DIAL + 0.2);
+    assert_eq!(t.g.fix.known, [false, true], "la première adresse, personne ne l'a trouvée");
+    assert_eq!([t.info(0).score, t.info(1).score], [before[0] + 400, before[1] + 120]);
+    assert!(!t.found(0, secret::RING_A));
+    t.go(0, island().spot("anneauA").local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(0));
+    t.wait(Ring::TRIP + 0.1);
+    assert!(t.at[0].distance(world::island::ROOM) < 6.0, "on devrait être dans la pièce, pas en {}", t.at[0]);
+    t.place(0, Place::Ledger);
+    let read = t.heard.iter().rev().find_map(|e| if let Event::Read { text, .. } = &e.1 { Some(text.clone()) } else { None });
+    assert!(read.unwrap().contains("Test 0"), "le livre d'or oublie quelqu'un");
+    let dot = t.grab(0, Item::Dot);
+    // L'anneau s'est refermé : il reste une sortie, et le point est du voyage.
+    t.g.fix.ring = Ring::Shut;
+    t.go(0, island().spot("anneauC").local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(2));
+    t.wait(Ring::TRIP + 0.1);
+    assert!(t.at[0].distance(island().spot("puits").at) < 4.0, "sorti en {}", t.at[0]);
+    assert_eq!(t.info(0).hold, Some(dot));
+    // Il a sa vie : on le suit jusqu'à ce qu'il s'arrête.
+    let before = t.info(0).score;
+    for _ in 0..40 {
+        let mayor = t.g.whereabouts(Who::Mayor.body()).unwrap();
+        t.go(0, mayor + vec3(1.0, 0.2, 0.0));
+        t.g.act(0, Act::Talk(Who::Mayor.body()));
+        if t.info(0).hold.is_none() {
+            break;
+        }
+    }
+    assert_eq!((t.info(0).score, t.info(0).hold), (before + 250, None), "le maire tient son point final");
+}
+
+#[test]
+fn a_wrong_number_opens_on_something_else() {
+    let mut t = Table::new(1);
+    let desk = island().spot("pupitre0").at + vec3(0.0, 0.0, 1.0);
+    let hens = |t: &Table| t.g.state().props.iter().filter(|p| p.item == Item::Hen).count();
+    let mut met = vec![];
+    for k in 1..=20 {
+        t.go(0, desk);
+        let signs = [k, k + 1, k + 2, k + 3, k + 4, k + 5, 0];
+        t.g.act(0, Act::Dial { desk: 0, signs });
+        let Ring::Dialing { to, .. } = t.g.fix.ring else { panic!("rien ne se compose") };
+        let Call::Wrong(what) = to else {
+            t.g.fix.ring = Ring::Shut;
+            continue;
+        };
+        if met.contains(&what) {
+            t.g.fix.ring = Ring::Shut;
+            continue;
+        }
+        met.push(what);
+        let (flock, from) = (hens(&t), t.heard.len());
+        t.wait(Ring::DIAL + 0.5);
+        assert_eq!(t.g.fix.scenes.len(), 1, "{what:?}");
+        // On peut y entrer. On en ressort, au même endroit.
+        t.go(0, island().spot("anneauA").local(0.0, 0.4, 0.2));
+        t.g.act(0, Act::Cross(0));
+        t.wait(Ring::TRIP + 0.2);
+        assert!(t.at[0].distance(island().spot("anneauA").at) < 4.0, "{what:?} : on est en {}", t.at[0]);
+        t.wait(9.0);
+        assert!(t.g.fix.ring == Ring::Shut && t.g.fix.scenes.is_empty(), "{what:?} ne raccroche pas");
+        assert_eq!(hens(&t), flock + usize::from(what == Wrong::Hen));
+        assert!(t.heard[from..].iter().any(|e| matches!(e.1, Event::Shout { .. })), "{what:?} n'a rien dit");
+    }
+    assert_eq!(met.len(), 3, "{met:?}");
+    assert_eq!((t.g.fix.known, t.found(0, secret::RING_A)), ([false; 2], false));
+}
+
+#[test]
+fn an_iris_opens_from_afar_with_its_code() {
+    let mut t = Table::new(2);
+    let desk = |k: u8| Places::new(&island()).at(Place::Desk(k), &island(), 0).unwrap().0 + vec3(0.6, 0.0, 0.6);
+    t.go(1, desk(1));
+    t.g.act(1, Act::Use(Place::Iris(1)));
+    assert_eq!(t.g.fix.iris, [false, true]);
+    let code = t.g.fix.codes[1];
+    t.go(0, desk(0));
+    // Anneau fermé, le code n'arrive nulle part.
+    t.g.act(0, Act::Code { desk: 0, signs: code });
+    assert!(t.g.fix.iris[1]);
+    wide_open(&mut t);
+    let offers = |t: &Table| {
+        let state = t.g.state();
+        let (island, places) = (island(), Places::new(&island()));
+        let bodies = |id| t.g.whereabouts(id);
+        let view = View { island: &island, places: &places, state: &state, me: 0, at: t.at[0], yaw: 0.0, now: 0.0, bodies: &bodies };
+        offers(&view).into_iter().map(|o| o.label).collect::<Vec<_>>()
+    };
+    assert!(offers(&t).iter().any(|o| o.contains("le code")), "{:?}", offers(&t));
+    t.g.act(0, Act::Code { desk: 0, signs: [code[0], code[1], code[2] % 38 + 1] });
+    assert!(t.g.fix.iris[1], "un code faux ne doit rien ouvrir");
+    let before = t.info(0).score;
+    t.g.act(0, Act::Code { desk: 0, signs: code });
+    assert!(!t.g.fix.iris[1] && t.info(0).score == before + 80);
+    assert!(!offers(&t).iter().any(|o| o.contains("le code")));
+}
+
+#[test]
+fn the_postman_knocks_on_a_shut_iris() {
+    use game::eggs::{Egg, ring};
+    let knock = |t: &Table| t.g.fix.scenes.iter().any(|s| s.egg == Egg::Ring && s.step == ring::KNOCK);
+    let long = world::whispers::raps(ring::word()).last().copied().unwrap();
+    let mut t = Table::new(1);
+    t.go(0, island().spot("anneauA").local(0.0, 0.4, 6.0));
+    t.g.fix.iris[0] = true;
+    wide_open(&mut t);
+    t.wait(2.0);
+    assert!(knock(&t), "personne ne frappe");
+    // Il frappe jusqu'au bout, puis se lasse.
+    t.wait(long);
+    assert!(knock(&t), "il s'arrête avant la fin du mot");
+    t.wait(3.0);
+    assert!(!knock(&t) && lines(&t).contains("avis de passage"));
+    // La fois d'après, l'iris ne se ferme qu'au dernier moment : le mot passe quand même en entier. Puis on lui ouvre.
+    t.wait(45.0);
+    t.g.fix.iris[0] = false;
+    wide_open(&mut t);
+    t.wait(24.0);
+    t.g.fix.iris[0] = true;
+    t.wait(2.0 + long);
+    assert!(knock(&t), "le passage s'est refermé au milieu du mot");
+    t.g.fix.iris[0] = false;
+    t.wait(0.2);
+    assert!(!knock(&t) && lines(&t).contains("Ah, quand même"));
+    // Personne derrière la porte : il ne se dérange pas.
+    t.wait(45.0);
+    t.g.fix.iris[0] = true;
+    t.go(0, vec3(0.0, 1.0, 9.0));
+    wide_open(&mut t);
+    t.wait(4.0);
+    assert!(!knock(&t));
+}
+
+#[test]
+fn celestine_counts_the_chevrons() {
+    let mut t = Table::new(1);
+    let desk = island().spot("pupitre0").at + vec3(0.0, 0.0, 1.0);
+    t.go(0, desk);
+    t.g.act(0, Act::Dial { desk: 0, signs: address(t.g.fix.address) });
+    t.heard.clear();
+    t.wait(Ring::DIAL - 0.2);
+    let hers = t.heard.iter().filter(|e| matches!(e.1, Event::Say { who, .. } if who == Who::Celestine.body())).count();
+    assert_eq!(hers, 7, "{}", lines(&t));
+    let near = t.g.whereabouts(Who::Celestine.body()).unwrap().distance(island().spot("anneauA").at);
+    assert!((4.0..13.0).contains(&near), "elle compte à {near} m de l'anneau");
+    t.wait(4.0);
+    assert!(lines(&t).contains("Pardon. Chut."));
+}
+
+#[test]
+fn nobody_stays_between_two_rings() {
+    let mut t = Table::new(2);
+    let step_in = |t: &mut Table, id: u8| {
+        wide_open(t);
+        t.go(id, island().spot("anneauA").local(0.0, 0.4, 0.2));
+        t.g.act(id, Act::Cross(0));
+        t.wait(0.3);
+        assert_eq!(t.info(id).fx, Some(Fx::Afar));
+    };
+    // Parti en route : il ne revient hanter personne.
+    step_in(&mut t, 1);
+    t.g.leave(1);
+    t.wait(4.0);
+    t.g.join("Test 1", Looks::default(), [1; 16]).unwrap();
+    t.wait(0.2);
+    assert_ne!(t.info(1).fx, Some(Fx::Afar));
+    // La journée finit pendant le voyage : tout le monde est au rendez-vous, et l'anneau se tait.
+    step_in(&mut t, 0);
+    t.g.act(0, Act::Skip(1));
+    assert_eq!((t.info(0).fx, t.g.fix.ring), (None, Ring::Shut));
+    assert!(t.g.fix.scenes.is_empty());
+    t.wait(3.0);
+    assert!(t.at[0].y > -5.0, "emporté pendant la remise des prix, en {}", t.at[0]);
+}
+
+#[test]
+fn whoever_is_between_two_rings_is_out_of_reach() {
+    let mut t = Table::new(2);
+    wide_open(&mut t);
+    let ring = island().spot("anneauA");
+    t.go(0, ring.local(0.0, 0.4, 0.2));
+    t.go(1, ring.local(0.0, 0.4, 1.0));
+    let dir = (-ring.ahead()).to_array();
+    let touched = |t: &mut Table| {
+        t.heard.clear();
+        t.g.act(1, Act::Punch { dir });
+        t.g.act(1, Act::Snowball { dir });
+        t.g.act(1, Act::Grab(0));
+        t.wait(0.3);
+        t.info(0).by.is_some() || t.heard.iter().any(|e| matches!(e.1, Event::Launch { player: 0, .. }))
+    };
+    t.g.act(0, Act::Cross(0));
+    assert!(!touched(&mut t), "on a touché quelqu'un qui n'est plus là");
+    // Sans anneau, les mêmes gestes portent.
+    t.wait(Ring::TRIP + 0.5);
+    t.go(0, ring.local(0.0, 0.4, 0.2));
+    t.go(1, ring.local(0.0, 0.4, 1.0));
+    assert!(touched(&mut t));
+}
+
+#[test]
+fn friends_do_not_land_in_one_another() {
+    let mut t = Table::new(4);
+    wide_open(&mut t);
+    let ring = island().spot("anneauA");
+    // Chacun passe, admire, et ne pense pas à laisser la place.
+    for k in 0..4_u8 {
+        t.go(k, ring.local(0.0, 0.4, 0.2));
+        t.g.act(k, Act::Cross(0));
+        t.wait(Ring::TRIP + 1.0);
+    }
+    let there = island().spot("anneauB").at;
+    for k in 0..4 {
+        assert!(t.at[k].distance(there) < 7.0, "le {k} est sorti en {}", t.at[k]);
+        for j in 0..k {
+            assert!((t.at[k] - t.at[j]).xz().length() > 0.6, "le {k} est sorti dans le {j}");
+        }
+    }
+}
+
+#[test]
+fn a_flash_challenge_takes_travellers_back() {
+    let mut t = Table::new(2);
+    wide_open(&mut t);
+    t.go(0, island().spot("anneauA").local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(0));
+    t.wait(0.5);
+    assert_eq!(t.info(0).fx, Some(Fx::Afar));
+    t.g.begin_flash(FlashKind::Snow);
+    t.hear();
+    let (at, fx) = (t.at[0], t.info(0).fx);
+    assert_eq!(fx, None, "le défi l'attend : il n'est plus entre deux anneaux");
+    t.wait(Ring::TRIP + 1.0);
+    assert!(t.at[0].distance(at) < 12.0 && t.at[0].y > -5.0, "l'anneau l'a repris au défi : {}", t.at[0]);
+    assert!(!t.found(0, secret::RING_A));
 }
 
 #[test]
@@ -616,7 +933,8 @@ fn the_shop_the_gate_and_the_seats() {
     let open = t.g.fix.gate;
     t.place(0, Place::Gate);
     assert_ne!(t.g.fix.gate, open);
-    for (seat, at, _) in offers::seats(&island()) {
+    // La chambre blanche a les siens, mais on n'y reste pas sans y avoir été invité.
+    for (seat, at, _) in offers::seats(&island()).into_iter().filter(|s| !world::beyond::in_room(s.1)) {
         t.go(0, at);
         t.g.act(0, Act::Sit(Some(seat)));
         assert_eq!(t.info(0).seat, Some(seat));
@@ -1011,7 +1329,7 @@ fn eight_robots_play_a_whole_day() {
     println!("un pas : {:?} en moyenne, {worst:?} au pire", spent / steps);
     println!("casino : {spins} leviers tirés, {won} lots, numéros sortis {:?}", g.fix.wheel.past);
     assert!(spins > 0 && !g.fix.wheel.past.is_empty(), "personne n'a joué");
-    let (mut pranks, mut secrets) = (0_u64, 0_u64);
+    let (mut pranks, mut secrets): (Marks, Marks) = (0, 0);
     for p in &g.players {
         (pranks, secrets) = (pranks | p.info.pranks, secrets | p.info.secrets);
         println!(
@@ -1410,18 +1728,36 @@ fn a_bicycle_follows_through_the_ring_and_never_keeps_anyone() {
     assert!(t.found(0, secret::HOME) && t.info(1).seat.is_some());
 
     // L'anneau fait descendre tout le monde chez les joueurs : à chaque passage, l'hôte redit qui conduit.
-    t.g.fix.ring = Ring::Open { since: t.g.tick };
     for (k, name) in ["anneauA", "anneauB", "anneauA"].into_iter().enumerate() {
+        wide_open(&mut t);
         t.go(0, island().spot(name).local(0.0, 0.4, 0.2));
-        t.g.news();
         let from = t.at[0];
         t.g.act(0, Act::Cross(k as u8 % 2));
-        t.hear();
+        assert_eq!(t.info(1).fx, Some(Fx::Afar), "le copain derrière disparaît aussi");
+        t.wait(Ring::TRIP - 0.1);
+        t.g.news();
+        t.wait(0.2);
         assert!(t.at[0].distance(from) > 50.0, "{name}");
         let told = t.g.news().unwrap_or_else(|| panic!("{name} : personne n'est prévenu"));
         assert_eq!(told.player(0).unwrap().ride, Some(bike));
     }
     assert_eq!(t.info(1).seat, Some(Seat::Rack(bike)), "le copain derrière est du voyage");
+
+    // Son propre jeu a vu l'anneau passer avant celui du conducteur : cela ne compte pas.
+    t.go(1, island().spot("anneauB").local(0.0, 0.4, 0.2));
+    t.g.act(1, Act::Cross(1));
+    assert!(t.info(1).fx != Some(Fx::Afar) && t.info(1).seat.is_some());
+    // De la pièce qui n'existe pas, on ressort par le puits, avec armes et bagages, même si la plage a fermé son iris.
+    t.g.fix.ring = Ring::Open { since: t.g.tick, from: 0, to: Call::Ring(2) };
+    t.g.fix.iris[0] = true;
+    t.go(0, island().spot("anneauC").local(0.0, 0.4, 0.2));
+    t.g.act(0, Act::Cross(2));
+    t.wait(Ring::TRIP + 0.1);
+    assert!(t.at[0].y > 0.0 && t.info(0).ride == Some(bike), "sorti en {} sans le vélo", t.at[0]);
+    // Un vélo ne s'envole pas : il attend à côté du puits, les roues au sol, et pas dans le trou.
+    let (at, well) = (t.at[0], island().spot("puits").at);
+    let gap = (at - well).with_y(0.0).length();
+    assert!((3.4..4.6).contains(&gap) && (at.y - island().ground(at.x, at.z)).abs() < 0.3, "à {gap} m du puits, en {at}");
 
     // Celui qui s'en va laisse le vélo, et le copain à pied.
     let at = t.at[0];

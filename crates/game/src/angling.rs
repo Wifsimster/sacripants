@@ -298,7 +298,7 @@ impl Game {
     pub(crate) fn slap(&mut self, id: PlayerId, body: BodyId) {
         let now = self.now;
         let Some(to) = self.whereabouts(body).filter(|_| body < PROPS && body != id as BodyId) else { return };
-        if body < FOLK && !self.player(body as PlayerId).is_some_and(|p| p.info.online && p.info.by.is_none()) {
+        if body < FOLK && !self.player(body as PlayerId).is_some_and(|p| self.in_reach(p)) {
             return;
         }
         let armed = self.player(id).and_then(|p| p.info.hold).and_then(|h| self.prop(h)).is_some_and(|p| p.make().slaps());

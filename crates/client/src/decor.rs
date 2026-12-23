@@ -1,33 +1,23 @@
-//! Le décor que la partie dérange : l'anneau et son iris, la cabine, la barque, les disques, le dragon.
+//! Le décor que la partie dérange : la cabine, la barque, les disques, le dragon. L'anneau, lui, est dans `eggs::ring`.
 //! Chaque pièce est posée une fois pour toutes ; l'état de la partie dit seulement si on la voit, et où.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
 use bevy::camera::visibility::VisibilityRange;
-use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use game::{DIGS, Event, Fixtures, GATES, Hat, Ring, Seat, Stage, secrets};
-use world::Island;
-use world::island::DEEP;
+use game::{DIGS, Event, Fixtures, GATES, Hat, Seat, Stage, secrets};
 use world::noise::{hash, smooth};
 use world::rapier::prelude::{ColliderBuilder, ColliderHandle};
 
 use crate::labels::Racing;
 use crate::look::library::{Library, WHITE, piece, tag};
 use crate::look::specks::{Sort, Speck, Specks};
-use crate::look::{Hour, Land, Paints};
+use crate::look::{Land, Paints};
 use crate::party::{Heard, Party};
 use crate::rig::hat_fit;
 use crate::scenery;
 use crate::stroll::{Hero, Solid, Toys, hook, swing_angle};
 
-/// Les sept chevrons, dans l'ordre où ils s'enclenchent ; le septième est tout en haut.
-const CHEVRONS: [usize; 7] = [1, 2, 3, 6, 7, 8, 0];
-/// Secondes par chevron.
-const BEAT: f32 = Ring::DIAL / 7.0;
-const BLADES: usize = 20;
-/// Le milieu de l'anneau, au-dessus de son socle.
-pub const HEART: f32 = 2.15;
 /// Anneaux du corps du dragon.
 const COILS: usize = 20;
 
@@ -35,11 +25,6 @@ const COILS: usize = 20;
 enum Piece {
     Swing(u8),
     Roundabout,
-    Track(usize),
-    /// Le combientième à s'allumer.
-    Chevron(usize),
-    Pool,
-    Blade(usize, usize),
     Button(usize),
     Arch(usize),
     Pad(usize),
@@ -55,7 +40,6 @@ enum Piece {
     Soot(usize),
     Lid,
     Podium,
-    Fin,
     Ufo,
     DragonHead,
     Coil(usize),
@@ -69,41 +53,27 @@ struct Drawn;
 #[derive(Resource, Default)]
 struct Show {
     swings: [f32; 2],
-    iris: [f32; 2],
     /// Dernier coup de tête sous chaque bloc.
     bumps: [f32; 4],
     phone: Option<(u8, f32)>,
     adrift: f32,
     /// La soucoupe : où, et depuis quand.
     ufo: Option<(Vec3, f32)>,
-    /// L'aileron : autour de qui, et depuis quand.
-    fin: Option<(u8, f32)>,
+
     /// Le dragon : autour d'où, et à quel point il est sorti des nuages.
     dragon: (Vec3, f32),
-    lit: usize,
     gate: Option<ColliderHandle>,
+    iris: [Option<ColliderHandle>; 2],
     box_: Option<(u8, ColliderHandle)>,
     drawn: Option<([u8; 6], Option<Hat>, Option<Hat>)>,
 }
-
-/// Un chevron vient de s'enclencher. Pour les sons.
-#[derive(Message)]
-pub struct Clunk;
 
 pub struct DecorPlugin;
 
 impl Plugin for DecorPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Show>()
-            .add_message::<Clunk>()
-            .add_systems(Startup, build)
-            .add_systems(Update, (listen, engrave, stir, portal, wonders, block_ways).chain());
+        app.init_resource::<Show>().add_systems(Startup, build).add_systems(Update, (listen, engrave, stir, wonders, block_ways).chain());
     }
-}
-
-fn middle(island: &Island, ring: usize) -> (Vec3, Quat, Vec3) {
-    let s = island.spot(["anneauA", "anneauB"][ring]);
-    (s.at + Vec3::Y * HEART, Quat::from_rotation_y(s.yaw), s.ahead())
 }
 
 fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints: Res<Paints>) {
@@ -123,23 +93,6 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
         put(&mut commands, "swingSeat", Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), Piece::Swing(k), 160.0);
     }
     put(&mut commands, "roundabout", spot("tourniquet"), Piece::Roundabout, 160.0);
-    for r in 0..2 {
-        let (at, turn, ahead) = middle(island, r);
-        let on = Transform::from_translation(at).with_rotation(turn);
-        put(&mut commands, "ringTrack", on, Piece::Track(r), 200.0);
-        for (n, k) in CHEVRONS.iter().enumerate() {
-            let spin = Quat::from_rotation_z(*k as f32 * TAU / 9.0);
-            put(&mut commands, "ringLight", on.with_rotation(turn * spin), Piece::Chevron(n), 260.0);
-        }
-        let pool = put(&mut commands, "ringPool", on, Piece::Pool, 300.0);
-        commands.entity(pool).insert(NotShadowCaster);
-        for k in 0..BLADES {
-            let a = k as f32 * TAU / BLADES as f32;
-            let rim = turn * vec3(a.sin() * 2.0, a.cos() * 2.0, 0.0) + ahead * (0.16 + (k % 4) as f32 * 0.006);
-            let blade = on.with_translation(at + rim).with_rotation(turn * Quat::from_rotation_z(-a));
-            put(&mut commands, "irisBlade", blade, Piece::Blade(r, k), 160.0);
-        }
-    }
     for (k, at) in game::buttons(island).into_iter().enumerate() {
         put(&mut commands, "button", Transform::from_translation(at), Piece::Button(k), 110.0);
     }
@@ -181,7 +134,7 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
     let stage = island.spot("estrade");
     let podium = Transform::from_translation(stage.local(0.0, 0.0, -0.2)).with_rotation(Quat::from_rotation_y(stage.yaw));
     put(&mut commands, "podium", podium.with_scale(Vec3::splat(0.9)), Piece::Podium, 200.0);
-    put(&mut commands, "fin", Transform::default(), Piece::Fin, 260.0);
+
     put(&mut commands, "ufo", Transform::default(), Piece::Ufo, 900.0);
     put(&mut commands, "dragonHead", Transform::default(), Piece::DragonHead, 900.0);
     for k in 0..COILS {
@@ -195,13 +148,13 @@ fn listen(time: Res<Time>, party: Res<Party>, hero: Res<Hero>, mut heard: Messag
         match e {
             Event::Block { k } => show.bumps[*k as usize % 4] = now,
             Event::Ufo { at } => show.ufo = Some((Vec3::from(*at), now)),
-            Event::Fin { player } => show.fin = Some((*player, now)),
+
             Event::Dragon { on: true } => show.dragon.0 = hero.walker.at,
             _ => {}
         }
     }
     if !party.on() {
-        (show.ufo, show.fin, show.phone) = (None, None, None);
+        (show.ufo, show.phone) = (None, None);
     }
 }
 
@@ -402,127 +355,10 @@ fn stir(
     }
 }
 
-/// L'angle de l'anneau intérieur après tant de secondes : sept quarts de tour contrariés, qui reviennent au départ.
-fn track_angle(since: f32) -> f32 {
-    const TURNS: [f32; 7] = [1.9, -2.6, 1.3, -1.7, 2.4, -2.1, 0.8];
-    TURNS.iter().enumerate().map(|(k, turn)| turn * smooth(0.0, 0.72, since / BEAT - k as f32)).sum()
-}
-
-/// Combien de chevrons sont enclenchés.
-fn locked(ring: Ring, since: f32) -> usize {
-    match ring {
-        Ring::Shut => 0,
-        Ring::Open { .. } => 7,
-        // Le septième ne prend que si l'adresse est bonne.
-        Ring::Dialing { good, .. } => ((since / BEAT + 0.24) as usize).min(if good { 7 } else { 6 }),
-    }
-}
-
-fn portal(
-    time: Res<Time>,
-    (land, party): (Res<Land>, Res<Party>),
-    (mut show, mut hour, mut specks): (ResMut<Show>, ResMut<Hour>, ResMut<Specks>),
-    mut clunk: MessageWriter<Clunk>,
-    eye: Query<&GlobalTransform, With<Camera3d>>,
-    menu: Res<crate::menu::Menu>,
-    mut all: Query<(&Piece, &mut Transform, &mut Visibility)>,
-) {
-    if menu.photo {
-        return;
-    }
-    let (t, dt) = (time.elapsed_secs(), time.delta_secs());
-    let island = &*land.0;
-    let calm = Fixtures::default();
-    let fix = party.state.as_ref().map_or(&calm, |s| &s.fixtures);
-    let since = match fix.ring {
-        Ring::Shut => 0.0,
-        Ring::Dialing { since, .. } | Ring::Open { since } => party.since(since).max(0.0),
-    };
-    let open = matches!(fix.ring, Ring::Open { .. });
-    for r in 0..2 {
-        let step = dt / 1.1;
-        let want = fix.iris[r] as u8 as f32;
-        show.iris[r] = (show.iris[r] + (want - show.iris[r]).clamp(-step, step)).clamp(0.0, 1.0);
-    }
-    let eye = eye.iter().next().map_or(Vec3::ZERO, |e| e.translation());
-    let near = (eye.y < DEEP) as usize;
-    let lit = locked(fix.ring, since);
-    if lit != show.lit {
-        if lit > show.lit {
-            clunk.write(Clunk);
-            for r in 0..2 {
-                let (at, turn, _) = middle(island, r);
-                let k = CHEVRONS[lit - 1] as f32 * TAU / 9.0;
-                specks.sparks(at + turn * vec3(-k.sin(), k.cos(), 0.12) * 2.5, 12, 3.0, 0xffa04a);
-            }
-        }
-        show.lit = lit;
-    }
-    // Le passage s'ouvre d'un coup et se referme en tremblant.
-    let wide = if open { smooth(0.0, 0.25, since) * (1.0 - smooth(Ring::OPEN - 0.5, Ring::OPEN, since)) } else { 0.0 };
-
-    for (what, mut at, mut seen) in &mut all {
-        let on = match *what {
-            Piece::Track(r) => {
-                let spin = if matches!(fix.ring, Ring::Dialing { .. }) { track_angle(since) } else { 0.0 };
-                at.rotation = middle(island, r).1 * Quat::from_rotation_z(spin);
-                true
-            }
-            Piece::Chevron(n) => n < lit,
-            Piece::Pool => {
-                at.scale = vec3(wide, wide, 1.0).max(Vec3::splat(0.01));
-                wide > 0.02
-            }
-            Piece::Blade(r, k) => {
-                // Lame après lame, tout autour.
-                let shut = (show.iris[r] * 1.7 - k as f32 / BLADES as f32 * 0.7).clamp(0.0, 1.0);
-                let a = k as f32 * TAU / BLADES as f32;
-                at.rotation = middle(island, r).1 * Quat::from_rotation_z(-a + (1.0 - shut) * 1.15);
-                at.scale = vec3(1.0, 0.18 + 0.82 * shut, 1.0);
-                shut > 0.02
-            }
-            _ => continue,
-        };
-        seen.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
-    }
-
-    let (at, turn, ahead) = middle(island, near);
-    let shining = wide * if fix.iris[near] { 0.35 } else { 1.0 };
-    let glow = (shining * 10.0).round() / 10.0;
-    let ring = if glow > 0.0 { at.extend(glow) } else { Vec4::ZERO };
-    if hour.ring != ring {
-        hour.ring = ring;
-    }
-    if !open {
-        return;
-    }
-    // Le vortex : une gerbe qui jaillit, puis se ravale.
-    if since < 1.3 && !fix.iris[near] {
-        let reach = smooth(0.05, 0.4, since) * (1.0 - smooth(0.7, 1.3, since)) * 5.4;
-        for _ in 0..(dt * 700.0) as usize {
-            let (a, r, along) = (specks.dice.range(0.0, TAU), specks.dice.next().sqrt(), specks.dice.next());
-            let wide = r * (1.75 - along * 0.9);
-            let p = at + turn * vec3(a.sin() * wide, a.cos() * wide, 0.0) + ahead * reach * along;
-            let (size, color) = (specks.dice.range(0.14, 0.42), *specks.dice.pick(&[0xffffff, 0xbfeeff, 0x7fd4ff]));
-            let mut s = Speck::new(if along > 0.5 { Sort::Smoke } else { Sort::Flake }, p, size, 0.22, color);
-            (s.vel, s.alpha) = (ahead * 3.0, 0.85);
-            specks.add(s);
-        }
-        let mut s = Speck::new(Sort::Halo, at + ahead * reach * 0.5, 5.0, 1.0, 0x7fd4ff);
-        s.alpha = 0.5;
-        specks.hold(s, 0.0);
-    } else if specks.dice.next() < dt * 14.0 && !fix.iris[near] {
-        let (a, r) = (specks.dice.range(0.0, TAU), specks.dice.range(0.2, 1.8));
-        let mut s = Speck::new(Sort::Spark, at + turn * vec3(a.sin() * r, a.cos() * r, 0.1), 0.09, 1.2, 0xbfeeff);
-        s.vel = ahead * 0.7 + Vec3::Y * (t * 3.0).sin() * 0.2;
-        specks.add(s);
-    }
-}
-
-/// Aileron, soucoupe et dragon.
+/// Soucoupe et dragon.
 fn wonders(
     time: Res<Time>,
-    (party, hero): (Res<Party>, Res<Hero>),
+    party: Res<Party>,
     (mut show, mut specks): (ResMut<Show>, ResMut<Specks>),
     mut all: Query<(&Piece, &mut Transform, &mut Visibility)>,
 ) {
@@ -531,15 +367,6 @@ fn wonders(
     let up = party.state.as_ref().is_some_and(|s| s.fixtures.dragon);
     show.dragon.1 = (show.dragon.1 + if up { dt / 3.0 } else { -dt / 1.6 }).clamp(0.0, 1.0);
 
-    let fin = show.fin.filter(|f| t - f.1 < 8.0).and_then(|(id, since)| {
-        let at = if id == party.me { hero.walker.at } else { party.at(id as u16)?.at };
-        let age = t - since;
-        let (a, r) = (age * 1.5, 11.0 - age * 1.15);
-        let p = at + vec3(a.sin(), 0.0, a.cos()) * r;
-        // Il surgit, tourne, puis se rapproche.
-        let sunk = (1.0 - smooth(0.0, 1.0, age)) + smooth(7.3, 8.0, age);
-        Some(Transform::from_translation(p.with_y(-0.05 - sunk * 1.4)).with_rotation(Quat::from_rotation_y(a + PI / 2.0)))
-    });
     let ufo = show.ufo.filter(|u| t - u.1 < 10.5).map(|(at, since)| {
         let age = t - since;
         let come = 1.0 - smooth(0.0, 2.3, age);
@@ -569,7 +396,6 @@ fn wonders(
     }
     for (what, mut at, mut seen) in &mut all {
         let to = match *what {
-            Piece::Fin => fin,
             Piece::Ufo => ufo,
             Piece::DragonHead => (out > 0.0).then(|| along(t * 0.42)),
             Piece::Coil(k) => (out > 0.0).then(|| {
@@ -587,7 +413,7 @@ fn wonders(
     }
 }
 
-/// Le portail et la cabine arrêtent aussi celui qu'on dirige.
+/// Le portail, les iris et la cabine arrêtent aussi celui qu'on dirige.
 fn block_ways(party: Res<Party>, land: Res<Land>, mut show: ResMut<Show>, mut solid: ResMut<Solid>) {
     let island = &*land.0;
     let fix = party.state.as_ref().map(|s| &s.fixtures);
@@ -602,6 +428,16 @@ fn block_ways(party: Res<Party>, land: Res<Land>, mut show: ResMut<Show>, mut so
             show.gate = Some(world.insert_collider(game::gate(island), None));
         }
     }
+    for (k, iris) in show.iris.iter_mut().enumerate() {
+        if fix.is_some_and(|f| f.iris[k]) == iris.is_some() {
+            continue;
+        }
+        moved = true;
+        match iris.take() {
+            Some(h) => _ = world.remove_collider(h),
+            None => *iris = Some(world.insert_collider(game::iris(island, k), None)),
+        }
+    }
     let phone = fix.map_or(0, |f| f.phone);
     if show.box_.map(|b| b.0) != Some(phone) {
         moved = true;
@@ -614,31 +450,5 @@ fn block_ways(party: Res<Party>, land: Res<Land>, mut show: ResMut<Show>, mut so
     }
     if moved {
         world.step();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game::STEP;
-
-    #[test]
-    fn the_track_ends_where_it_started() {
-        assert!(track_angle(Ring::DIAL).abs() < 1e-3);
-        assert!((0..80).any(|k| track_angle(k as f32 * 0.1).abs() > 1.0));
-    }
-
-    #[test]
-    fn chevrons_lock_one_by_one() {
-        let good = Ring::Dialing { since: 0, good: true };
-        let mut last = 0;
-        for k in 0..=(Ring::DIAL / STEP) as u32 {
-            let n = locked(good, k as f32 * STEP);
-            assert!(n == last || n == last + 1);
-            last = n;
-        }
-        assert_eq!(last, 7);
-        assert_eq!(locked(Ring::Dialing { since: 0, good: false }, Ring::DIAL), 6, "une mauvaise adresse n'a pas de septième chevron");
-        assert_eq!(locked(Ring::Shut, 3.0), 0);
     }
 }

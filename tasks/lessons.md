@@ -34,6 +34,15 @@
 - **Rien ne s'ouvre à l'écran pendant que quelqu'un joue.** Les essais passent par un bureau caché.
 - **Un appui ne sert qu'une fois.** Ce qui répond en premier (la question posée, puis la page, puis les jambes) mange l'appui.
   Et ce qui était déjà tenu quand une page s'ouvre ne compte pas pour elle.
+- **Une scène et un défi éclair se marchent dessus.** Un défi qui emmène tout le monde coupait un voyage, et une scène de quatre
+  minutes empêchait tout défi. Règle : une scène dit où elle se joue. Sur l'île, le défi l'attend ; au loin, il commence sans elle.
+- **Après une téléportation, l'ancienne position arrive encore.** Un tiers de seconde de silence ne suffit pas sur une liaison
+  lente : l'hôte ignore ce qui vient de loin tant que le joueur ne s'est pas montré à l'arrivée.
+- **Une bulle s'efface au-delà de 34 m.** Une réplique criée depuis le large ne se lit pas sur le ponton : la dire de plus près.
+- **Rien ne clignote plus de trois fois par seconde en grand.** Des lampes « qui sautent » au hasard dépassaient la limite, et sur
+  toute l'île. Une lumière qui peine baisse en continu, elle ne saute pas.
+- **Une valeur de matière libre a peut-être déjà un locataire.** La gerbe de l'anneau reprenait la lueur numéro 4, et les plaques
+  de turbo du circuit se sont mises à bouillonner. Chercher tous les usages avant de donner un nouveau sens à un numéro.
 - **Un essai qui suit une bête pendant une minute ne donne pas le même trajet partout.** La vérification automatique tourne
   sous Linux, où les sinus n'ont pas le même dernier chiffre : le chat y a fait 10 bonds au lieu de 3, et la limite était à 9.
   Juger l'habitude (la médiane de sept essais aux dés différents), jamais une seule course contre une limite serrée.

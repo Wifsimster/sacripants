@@ -23,6 +23,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use game::casino::RIGGED;
+use game::eggs::{CUE, Egg};
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL, STASH};
 use world::island::CAVE;
 use world::signs::HOME;
@@ -50,7 +51,8 @@ enum Step {
     Press(GamepadButton, f32),
     /// Le stick gauche si vrai, le droit sinon.
     Lean(bool, Vec2),
-    /// Met le curseur sur une touche du cadran : `signe1` à `signe7` dans l'ordre de l'adresse, `dome` ou `effacer`.
+    /// Met le curseur sur une touche du cadran : `signe1` à `signe7` dans l'ordre de l'adresse, `loin1` à `loin7` de la seconde,
+    /// `code1` à `code3` de l'iris fermé, un signe par son numéro, `dome` ou `effacer`.
     Point(String),
     /// Se pose devant le villageois, la bête ou l'objet le plus proche de ce nom, et le regarde.
     Meet(String),
@@ -58,6 +60,8 @@ enum Step {
     Day(u8),
     /// Lance tout de suite ce défi éclair.
     Flash(FlashKind),
+    /// Joue tout de suite la scène de ce clin d'œil.
+    Cue(Egg),
     /// Pose le personnage là ; la hauteur est celle du sol, sauf si on la donne.
     Go(Vec2, Option<f32>),
     /// Lacet et tangage de la caméra en degrés, et distance.
@@ -198,6 +202,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             },
             "vise" => Step::Point(rest.into()),
             "rejoins" => Step::Meet(rest.into()),
+            "clin" => Step::Cue(*Egg::ALL.iter().find(|e| e.name() == rest)?),
             "defi" => Step::Flash(*FlashKind::ALL.iter().find(|k| format!("{k:?}") == rest)?),
             "journee" => Step::Day(rest.parse().ok()?),
             "photo" => Step::Photo(rest.into()),
@@ -428,12 +433,21 @@ fn play(
             true
         }
         Step::Point(what) => {
-            let nth = what.strip_prefix("signe").and_then(|n| n.parse::<usize>().ok());
-            let sign = nth.and_then(|n| Some(*party.state.as_ref()?.fixtures.address.get(n - 1).unwrap_or(&HOME)));
+            let fix = party.state.as_ref().map(|s| &s.fixtures);
+            let nth = |name: &str, list: &[u8]| {
+                let n = what.strip_prefix(name)?.parse::<usize>().ok()?;
+                Some(*list.get(n.wrapping_sub(1)).unwrap_or(&HOME))
+            };
+            let sign = what.parse().ok().or_else(|| {
+                let fix = fix?;
+                let code = fix.codes[usize::from(!fix.iris[0])];
+                nth("signe", &fix.address).or_else(|| nth("loin", &fix.far)).or_else(|| nth("code", &code))
+            });
             let button = buttons.iter().find(|(p, _)| match p {
                 Press::Sign(k) => Some(*k) == sign,
                 Press::Dome => what == "dome",
                 Press::Rub => what == "effacer",
+                Press::Known(_) => false,
             });
             if let Some((_, place)) = button.filter(|_| !begun) {
                 let position = place.translation / scale;
@@ -520,6 +534,12 @@ fn play(
         Step::Rig(gold, n, line) => {
             if let Ok(mut next) = RIGGED.lock() {
                 *next = Some((gold, n, line));
+            }
+            true
+        }
+        Step::Cue(egg) => {
+            if let Ok(mut next) = CUE.lock() {
+                *next = Some(egg);
             }
             true
         }

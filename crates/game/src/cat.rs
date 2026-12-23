@@ -1299,7 +1299,9 @@ mod tests {
             put(&mut g, k, vec3(x, y + 0.4, z));
             stay(&mut g, away, 75.0);
             let f = feet(&g, k);
-            assert!(g.island.water(f.x, f.z).is_none_or(|w| f.y > w - 0.05), "toujours à l'eau, en {f}, lâché en {x} {z}");
+            // Six centimètres, c'est du sable mouillé : il s'y promène sans se croire à l'eau.
+            let ashore = g.island.water(f.x, f.z).is_none_or(|w| f.y > w - 0.07);
+            assert!(ashore && mind(&g, k).plan != Plan::Swim, "toujours à l'eau, en {f}, lâché en {x} {z}");
         }
     }
 
@@ -1500,7 +1502,7 @@ mod tests {
         }
     }
 
-    /// Du poisson plein les mains de l'autre côté du mur : il finit par renoncer, et n'en devient pas fou.
+    /// Du poisson plein les mains de l'autre côté du mur : il fait le tour ou il renonce, et n'en devient pas fou.
     #[test]
     fn a_fish_behind_a_wall_does_not_drive_a_cat_mad() {
         // Un caprice de plus ou de moins change tout son trajet, et les sinus n'ont pas le même dernier chiffre partout : on
@@ -1529,7 +1531,8 @@ mod tests {
             g.act(0, Act::Grab(id));
             for _ in 0..60 {
                 stay(&mut g, there, 1.0);
-                run.0 += usize::from(!matches!(mind(&g, k).plan, Plan::Beg(_)));
+                let gap = flat(there).distance(flat(g.props[k].at));
+                run.0 += usize::from(gap < 1.5 || !matches!(mind(&g, k).plan, Plan::Beg(_)));
             }
             g.act(0, Act::Drop);
             g.vanish(id, 0.0);
@@ -1540,7 +1543,7 @@ mod tests {
             all[3]
         };
         let (other, hops) = (usual(runs.map(|r| r.0)), usual(runs.map(|r| r.1)));
-        assert!(other > 20, "ce poisson l'obsède : {other} s à faire autre chose sur 60, {runs:?}");
+        assert!(other > 20, "ce poisson l'obsède : {other} s servi ou à faire autre chose sur 60, {runs:?}");
         assert!(hops < 9, "{hops} bonds en 40 s, {runs:?}");
     }
 

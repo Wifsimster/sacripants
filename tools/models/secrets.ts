@@ -16,7 +16,7 @@ const box = (b: Builder, color: string, x: number, y: number, z: number, w: numb
   b.use(color, { vary: 0.03, ...stuff }).move(x, y, z, () => b.box(w, h, d, { bevel, middle: true }));
 };
 /** Pixel letters and drawings: one box for each `#`. */
-const pixels = (b: Builder, rows: readonly string[], size: number, depth: number, color: string, stuff = {}): void => {
+export const pixels = (b: Builder, rows: readonly string[], size: number, depth: number, color: string, stuff = {}): void => {
   b.use(color, { ...still, ...stuff });
   rows.forEach((row, j) => [...row].forEach((c, i) => {
     if (c === '#') b.move((i - (row.length - 1) / 2) * size, ((rows.length - 1) / 2 - j) * size, 0, () => b.box(size, size, depth, { bevel: 0, middle: true }));
@@ -168,7 +168,7 @@ const crossSign = (): MeshData => {
 
 // ------------------------------------------------------ science fiction
 
-const monolith = (): MeshData => { const b = new Builder(920); box(b, '#101014', 0, 2.1, 0, 2.1, 4.8, 0.53, 0.01, still); return b.build(0); };
+
 const phoneBox = (): MeshData => {
   const b = new Builder(921);
   const blue = '#2456a8';
@@ -190,18 +190,6 @@ const phoneBox = (): MeshData => {
   b.use('#eef6ff', { glow: 3, ...still }).move(0, 3.2, 0, () => b.cylinder(0.1, 0.1, 0.22, 10));
   return b.build(0.2);
 };
-/** The great ring, 4 m across: the fixed rim. What turns, lights up or closes comes apart, below. Its middle is at y = 2.15. */
-const ringGate = (): MeshData => {
-  const b = new Builder(922);
-  b.move(0, 2.15, 0, () => {
-    for (let k = 0; k < 36; k++) b.roll((k / 36) * Math.PI * 2, () => b.use(k % 4 ? '#7c858e' : '#69727b', { vary: 0.04, snow: 0.6 }).move(0, 2.46, 0, () => b.box(0.45, 0.24, 0.6, { bevel: 0.04, middle: true })));
-    for (let k = 0; k < 9; k++) b.roll((k / 9) * Math.PI * 2, () => {
-      b.use('#4e565e', { vary: 0.03, snow: 0.6 }).move(0, 2.52, 0.24, () => b.slab([[-0.27, 0.16], [0.27, 0.16], [0.12, -0.24], [-0.12, -0.24]], 0.2));
-    });
-  });
-  for (let k = 0; k < 3; k++) box(b, k % 2 ? '#8d9298' : STONE, 0, 0.02 + (2 - k) * -0.02, 0, 3.6 - k * 0.1, 0.36 - k * 0.12, 1.7 + k * 0.5, 0.05);
-  return b.build(0.4);
-};
 /** The inner ring, with its symbols: it spins while dialling. Centred on the origin. */
 const ringTrack = (): MeshData => {
   const b = new Builder(983);
@@ -210,19 +198,6 @@ const ringTrack = (): MeshData => {
     for (const half of [0, Math.PI]) b.turn(half, () => b.move(0, 2.16, 0.215, () => engrave(b, k, 0.115, '#3f4852', 0.13)));
   });
   return b.build(0.2);
-};
-/** One chevron's light, at the top of a ring centred on the origin. */
-const ringLight = (): MeshData => {
-  const b = new Builder(984);
-  for (const half of [0, Math.PI]) b.turn(half, () => b.use('#e8420c', { glow: 2, ...still }).move(0, 2.5, 0.35, () => b.slab([[-0.17, 0.12], [0.17, 0.12], [0, -0.18]], 0.08)));
-  return b.build(0);
-};
-/** One of the twenty blades of the iris: hinged at the origin, it reaches the middle at y = -2. */
-const irisBlade = (): MeshData => {
-  const b = new Builder(985);
-  b.use('#aab4bf', { vary: 0.02, snow: 0 }).slab([[-0.36, 0.06], [0.36, 0.06], [0.3, -0.7], [0.14, -1.45], [0.02, -2.06], [-0.1, -1.5], [-0.3, -0.75]], 0.03);
-  b.use('#76818d', still).move(0, 0, 0.018, () => b.slab([[-0.36, 0.06], [-0.29, 0.06], [-0.22, -0.75], [-0.03, -1.55], [0.02, -2.06], [-0.1, -1.5], [-0.3, -0.75]], 0.02));
-  return b.build(0);
 };
 /** A standing stone with a blank face, at y = 0.92, where the game shows one sign and its rank. */
 const signStone = (): MeshData => {
@@ -317,8 +292,6 @@ const ringDesk = (): MeshData => {
   b.move(0.57, 0.88, 0.02, () => b.ball(0.05));
   return b.build(0.3);
 };
-/** A film of light inside the ring. */
-const ringPool = (): MeshData => { const b = new Builder(923); b.pitch(Math.PI / 2, () => b.use('#5cc8ff', { glow: 4, ...still }).lathe([[2.0, 0], [0, 0.03]], 28)); b.pitch(-Math.PI / 2, () => b.lathe([[2.0, 0], [0, 0.03]], 28)); return b.build(0); };
 const tracks = (): MeshData => {
   const b = new Builder(924);
   for (const s of [-1, 1]) for (let k = 0; k < 14; k++) box(b, k % 2 ? '#2a2422' : '#38302c', s * 0.72 + Math.sin(k * 0.5) * 0.02, 0.03, -4 + k * 0.6, 0.26, 0.03, 0.62, 0, still);
@@ -383,7 +356,6 @@ const idol = (): MeshData => {
 };
 const pedestal = (): MeshData => { const b = new Builder(931); b.use(STONE).move(0, -0.2, 0, () => b.lathe([[0.5, 0], [0.5, 0.3], [0.3, 0.38], [0.28, 0.95], [0.42, 1.05], [0.42, 1.2], [0, 1.2]], 10)); return b.build(0.4); };
 const boulder = (): MeshData => { const b = new Builder(932); b.use('#9a9186', { vary: 0.12 }).ball(1, 1, 1, { detail: 3, rough: 0.09 }); return b.build(0.2); };
-const fin = (): MeshData => { const b = new Builder(933); b.turn(Math.PI / 2, () => b.use('#5b6b7a', still).slab([[-0.7, -0.5], [0.75, -0.5], [0.6, 0.1], [0.68, 0.85], [0.1, 0.6], [-0.35, 0.1]], 0.12)); return b.build(0.1); };
 const footprint = (): MeshData => {
   const b = new Builder(934);
   b.use('#6d5a3e', { vary: 0.05 }).move(0, 0.02, 0, () => b.lathe([[1.0, 0], [0, 0.01]], 18));
@@ -639,9 +611,9 @@ const energy = (): MeshData => { const b = new Builder(982); b.use('#bff0ff', { 
 
 export const SECRETS: Record<string, () => MeshData> = {
   swingFrame, swingSeat, slide, roundabout, sandbox, snowman, snowWall, igloo, sled, crossSign,
-  monolith, phoneBox, ringGate, ringTrack, ringLight, irisBlade, ringDesk, signStone, cave, crystals, caveArt, caveRope, ringPool,
+  phoneBox, ringTrack, ringDesk, signStone, cave, crystals, caveArt, caveRope,
   ...Object.fromEntries([...SIGNS.keys()].map((n) => [`sign${n}`, () => sign(n)])), tracks, pod, robot, milestone,
-  idol, pedestal, boulder, fin, footprint, henHouse,
+  idol, pedestal, boulder, footprint, henHouse,
   questionBlock, emptyBlock, pipe, heartCrate, console: console_, smallSign, cubeTree,
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`starBall${n}`, () => starBall(n)])),
   dragonHead, dragonPart, busStop, soot, blackBook, hammer,

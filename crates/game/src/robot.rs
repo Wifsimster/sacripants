@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use world::glam::{Vec2, Vec3, vec2, vec3};
-use world::island::DEEP;
+use world::island::{DEEP, RINGS, ROOM};
 use world::noise::Dice;
 use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
@@ -105,6 +105,10 @@ impl Robot {
             return Vec3::from(t);
         }
         let deep = self.walker.at.y < DEEP;
+        if self.walker.at.distance(ROOM) < 14.0 && self.dice.next() < 0.5 {
+            // De la pièce, on ne sort que par l'anneau.
+            return g.island.spot(RINGS[2]).local(0.0, 0.0, -0.6);
+        }
         for _ in 0..12 {
             let at = match self.dice.index(9) {
                 // Les lumières du casino, ça attire.
@@ -200,7 +204,7 @@ impl Robot {
             return (self.motion(stance), acts);
         }
         self.seat = 0.0;
-        if self.stun > 0.0 || info.fx == Some(Fx::Snowman) {
+        if self.stun > 0.0 || matches!(info.fx, Some(Fx::Snowman | Fx::Afar)) {
             stance = Stance::Dizzy;
         } else if self.wait > 0.0 {
             // On souffle un peu, parfois avec un geste.
@@ -231,8 +235,13 @@ impl Robot {
                     match o.act {
                         // Le cadran, c'est le client qui l'ouvre.
                         Act::Use(Place::Desk(k)) => {
-                            let a = state.fixtures.address;
-                            acts.push(Act::Dial { desk: k, signs: [a[0], a[1], a[2], a[3], a[4], a[5], 0] });
+                            let f = &state.fixtures;
+                            let chance = std::array::from_fn(|_| 1 + self.dice.index(38) as u8);
+                            let a = *self.dice.pick(&[f.address, f.address, f.far, chance]);
+                            acts.push(match f.barred(k) {
+                                Some(iris) => Act::Code { desk: k, signs: f.codes[iris as usize] },
+                                None => Act::Dial { desk: k, signs: [a[0], a[1], a[2], a[3], a[4], a[5], 0] },
+                            });
                         }
                         // La roulette, les machines et la vitrine aussi.
                         Act::Use(Place::Table) => {
@@ -310,14 +319,12 @@ impl Robot {
             acts.extend(k.map(|k| Act::Bump(k as u8)));
         }
         // Le passage de l'anneau, constaté par celui qui marche.
-        if matches!(state.fixtures.ring, Ring::Open { .. }) {
-            for (k, name) in ["anneauA", "anneauB"].into_iter().enumerate() {
-                let ring = g.island.spot(name);
-                let gap = self.walker.at - ring.at;
-                if gap.length() < 1.6 && gap.dot(ring.ahead()).abs() < 0.4 && !self.held {
-                    self.held = true;
-                    acts.push(Act::Cross(k as u8));
-                }
+        for (k, name) in RINGS.into_iter().enumerate().filter(|(k, _)| state.fixtures.leads(*k as u8).is_some()) {
+            let ring = g.island.spot(name);
+            let gap = self.walker.at - ring.at;
+            if gap.length() < 1.6 && gap.dot(ring.ahead()).abs() < 0.4 && !self.held {
+                self.held = true;
+                acts.push(Act::Cross(k as u8));
             }
         }
         let w = &self.walker;
@@ -398,6 +405,7 @@ impl Place {
             Place::Pipe(1),
             Place::Table,
             Place::Window,
+            Place::Ledger,
         ];
         all.extend((0..3).map(Place::Slot));
         all.extend((0..3).map(Place::Dig));

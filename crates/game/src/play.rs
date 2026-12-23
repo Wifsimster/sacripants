@@ -15,6 +15,7 @@ use world::{Island, Scene, Walker};
 use crate::angling::{Cast, shoal_spots};
 use crate::casino::House;
 use crate::circuit::{Course, Pilot};
+use crate::eggs::Nest;
 use crate::flash::Flash;
 use crate::folk::Folk;
 use crate::holidays::Chest;
@@ -83,6 +84,8 @@ pub struct Player {
     pub(crate) body: RigidBodyHandle,
     /// Les positions reçues avant cet instant datent d'avant une téléportation.
     pub(crate) mute: f32,
+    /// Là où on vient de l'envoyer : jusqu'à cet instant, qui se dit loin de là n'en a pas encore eu vent.
+    pub(crate) sent: (Vec3, f32),
     /// La dernière fois qu'il a dit où il était.
     heard: f32,
     pub(crate) stun: f32,
@@ -164,8 +167,12 @@ impl Player {
     pub fn airborne(&self) -> bool {
         matches!(self.stance, Stance::Air | Stance::Fall | Stance::Glide)
     }
+    /// On peut le frapper, l'attraper, lui voler son chapeau. Porté par quelqu'un ou entre deux anneaux, non.
+    pub(crate) fn there(&self) -> bool {
+        self.info.online && self.info.by.is_none() && self.info.fx != Some(Fx::Afar)
+    }
     pub fn free(&self, now: f32) -> bool {
-        self.info.online && now >= self.stun && self.info.by.is_none() && self.info.fx != Some(Fx::Snowman)
+        self.info.online && now >= self.stun && self.info.by.is_none() && !matches!(self.info.fx, Some(Fx::Snowman | Fx::Afar))
     }
     /// Perd le chapeau du dessus, et retrouve le sien s'il était dessous.
     pub(crate) fn bare(&mut self) -> Option<Hat> {
@@ -267,23 +274,24 @@ pub struct Game {
     pub(crate) shoal_spots: Vec<Vec2>,
     pub(crate) shoal_next: f32,
     /// Premier à avoir fait chaque bêtise et trouvé chaque clin d'œil.
-    pub(crate) firsts: u64,
-    pub(crate) first_secrets: u64,
+    pub(crate) firsts: Marks,
+    pub(crate) first_secrets: Marks,
     pub(crate) seen: HashSet<u64>,
     /// Ce qui doit arriver plus tard.
     pub(crate) later: Vec<(f32, Later)>,
     pub(crate) buttons: Vec<Vec3>,
     pub(crate) stage_since: f32,
     pub(crate) ufo_done: bool,
-    pub(crate) fin_next: f32,
+    pub(crate) eggs: Nest,
     pub(crate) simon: Option<Simon>,
     pub(crate) pads: [Vec3; 4],
     pub(crate) places: Places,
     /// Les buissons où l'on se cache.
     pub(crate) bushes: Vec<Vec3>,
     pub(crate) speech_broken: bool,
-    /// Le collisionneur du portail quand il est fermé, et qui y a touché en dernier.
+    /// Le collisionneur du portail quand il est fermé, et qui y a touché en dernier. Ceux des deux iris.
     pub(crate) gate: Option<ColliderHandle>,
+    pub(crate) iris: [Option<ColliderHandle>; 2],
     pub(crate) gate_by: Option<PlayerId>,
     pub(crate) dialer: Option<PlayerId>,
     pub(crate) phone_next: f32,
@@ -315,7 +323,7 @@ pub(crate) enum Later {
     GiantSleeps,
     Fire { by: PlayerId, sheep: Option<BodyId> },
     HensCalm,
-    Chomp { player: PlayerId },
+
     DragonAsks { player: PlayerId },
     FireAgain,
     BoatBack,
@@ -393,13 +401,14 @@ impl Game {
             buttons,
             stage_since: 0.0,
             ufo_done: false,
-            fin_next: 0.0,
+            eggs: Nest::default(),
             simon: None,
             pads,
             places,
             bushes,
             speech_broken: false,
             gate: None,
+            iris: [None; 2],
             gate_by: None,
             dialer: None,
             phone_next: 0.0,
@@ -502,6 +511,7 @@ impl Game {
             pace: 0.0,
             body,
             mute: 0.0,
+            sent: (Vec3::ZERO, 0.0),
             heard: 0.0,
             stun: 0.0,
             fx_until: 0.0,
@@ -573,6 +583,8 @@ impl Game {
         if p.question.take().is_some_and(|q| q.topic == Topic::Wish) {
             self.wish(id, 0);
         }
+        self.recall(id);
+        self.fix.scenes.retain(|s| s.who != id);
         self.tell(To::All, Event::Left(id));
         // En attendant le départ, une place abandonnée se libère tout de suite.
         if self.stage == Stage::Lobby {
@@ -585,6 +597,8 @@ impl Game {
         self.walk_out(id);
         if let Some(k) = self.players.iter().position(|p| p.info.id == id) {
             let p = self.players.remove(k);
+            // Qui reprendra ce numéro n'est jamais venu dans la pièce qui n'existe pas.
+            self.eggs.ring.forget(id);
             self.records.retain(|r| r.0 != p.token);
             self.scene.world.remove_body(p.body);
         }
@@ -594,9 +608,12 @@ impl Game {
         let now = self.now;
         let show = matches!(self.stage, Stage::Ceremony(_));
         let Some(p) = self.player_mut(id) else { return };
-        if !m.sane() || now < p.mute {
+        // Sur une liaison lente, la position d'avant le voyage arrive encore bien après lui.
+        let late = now < p.sent.1 && m.at().distance(p.sent.0) > 12.0;
+        if !m.sane() || now < p.mute || late {
             return;
         }
+        p.sent.1 = 0.0;
         if show {
             // Pendant la remise des prix, chacun reste à sa place : seuls les gestes comptent.
             (p.vel, p.pace, p.stance) = (Vec3::ZERO, 0.0, Stance::from_u8(m.stance).unwrap_or_default());
@@ -626,9 +643,11 @@ impl Game {
     }
 
     pub(crate) fn teleport(&mut self, id: PlayerId, at: Vec3, yaw: f32) {
-        let mute = self.now + 0.35;
+        self.recall(id);
+        let now = self.now;
         if let Some(p) = self.player_mut(id) {
-            (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
+            (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, now + 0.35, at.y);
+            p.sent = (at, now + 2.0);
             (p.info.seat, p.info.ride, p.stance) = (None, None, Stance::Stand);
         }
         self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
@@ -637,6 +656,11 @@ impl Game {
     /// Lâche tout : objet, copain, monture.
     pub(crate) fn let_go(&mut self, id: PlayerId) {
         self.drop_held(id, Vec3::ZERO);
+        self.untangle(id);
+    }
+
+    /// Lâche copain et monture, et garde ce qu'il a en main.
+    pub(crate) fn untangle(&mut self, id: PlayerId) {
         let Some(p) = self.player_mut(id) else { return };
         let (carry, by) = (p.info.carry.take(), p.info.by.take());
         p.info.ride = None;
@@ -763,6 +787,7 @@ impl Game {
         (self.race_best, self.lap_best, self.best_fish) = (None, None, None);
         self.later.clear();
         self.fix = Fixtures::default();
+        self.clear_eggs();
         self.shots.clear();
         for p in std::mem::take(&mut self.props) {
             self.scene.world.remove_body(p.body);
@@ -845,6 +870,7 @@ impl Game {
 
     pub(crate) fn back_to_lobby(&mut self) {
         self.close_house();
+        self.clear_eggs();
         self.stage = Stage::Lobby;
         self.phase = 0.25;
         self.stage_since = self.now;
