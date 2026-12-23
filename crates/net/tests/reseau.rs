@@ -235,6 +235,17 @@ fn sing<const N: usize>(from: &Link, who: PlayerId, nth: &mut u16, size: usize, 
     listen(who, nth, size, ears.map(|e| (e.0.tunes(), e.1)), |v| mouth.sing(v))
 }
 
+/// Écoute ce qui était déjà en route, jusqu'à ce que plus rien ne vienne : une demi-seconde de repos d'affilée chez tous.
+fn drain<const N: usize>(who: PlayerId, ears: [&Link; N]) {
+    let (start, mut rests) = (Instant::now(), 0);
+    while rests < 25 {
+        assert!(start.elapsed() < Duration::from_secs(20), "cela ne s'arrête pas");
+        thread::sleep(Duration::from_millis(20));
+        let calm = ears.map(|e| matches!(e.tunes().pop(who), Some(Slice::Rest)));
+        rests = if calm == [true; N] { rests + 1 } else { 0 };
+    }
+}
+
 fn listen<const N: usize>(who: PlayerId, nth: &mut u16, size: usize, ears: [(Voices, bool); N], send: impl Fn(Voice)) -> [usize; N] {
     let start = Instant::now();
     let mut heard = [0; N];
@@ -314,13 +325,12 @@ fn a_song_comes_from_the_deck_and_reaches_those_around_the_boombox() {
     expect(&mut near, "la platine de l'hôte", holds(Some(0)));
     let [n, f] = sing(&host, 0, &mut from_host, 160, [(&near, true), (&far, true)]);
     assert!(n >= 20 && f >= 20, "à portée : {n} et {f}");
-    // Le temps que ce qui était déjà parti soit entendu.
-    let _ = sing(&near, ids[0], &mut from_near, 160, [(&host, false), (&far, false)]);
+    drain(ids[0], [&host, &far]);
     assert_eq!(sing(&near, ids[0], &mut from_near, 160, [(&host, false), (&far, false)]), [0, 0]);
 
     near.act(Act::Tune(radio, 0));
     expect(&mut far, "le silence", holds(None));
-    let _ = sing(&host, 0, &mut from_host, 160, [(&near, false), (&far, false)]);
+    drain(0, [&near, &far]);
     assert_eq!(sing(&host, 0, &mut from_host, 160, [(&near, false), (&far, false)]), [0, 0], "éteint pour tout le monde");
 }
 
