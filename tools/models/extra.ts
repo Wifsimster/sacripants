@@ -1,5 +1,8 @@
 import type { Vec3 } from './lib/engine/math.ts';
 import { Builder, type MeshData } from './lib/engine/mesh.ts';
+import { freshFish as fish } from './fish.ts';
+import { oldBoot } from './flotsam.ts';
+import * as greens from './lib/assets/greens.ts';
 import { gable, STONE, STRAW, WOOD, WOOD_DARK, WOOD_PALE } from './lib/assets/homes.ts';
 
 /**
@@ -481,61 +484,13 @@ const pie = (): MeshData => {
   }
   return b.build(0.2);
 };
-const cheese = (): MeshData => {
-  const b = new Builder(861);
-  b.use('#f2c23c', { vary: 0.01, snow: 0 }).move(0, -0.22, 0, () => b.lathe([[0, 0], [0.62, 0], [0.68, 0.06], [0.68, 0.38], [0.62, 0.44], [0, 0.44]], 24));
-  b.use('#d9a02a', still);
-  for (const [a, y, r] of [[0.4, 0.05, 0.09], [1.6, -0.06, 0.07], [2.7, 0.06, 0.1], [4, -0.04, 0.08], [5.2, 0.07, 0.07]] as const) b.move(Math.sin(a) * 0.67, y, Math.cos(a) * 0.67, () => b.turn(a, () => b.ball(r, r, 0.02)));
-  b.use('#d8402f', still).move(0, 0.222, 0, () => b.lathe([[0.3, 0], [0, 0.006]], 16));
-  return b.build(0.2);
-};
-const fish = (): MeshData => {
-  const b = new Builder(862);
-  b.use('#5ab0d6', { vary: 0, snow: 0 }).ball(0.11, 0.17, 0.32, { detail: 2 });
-  b.use('#dff2fa', still).move(0, -0.05, 0.02, () => b.ball(0.095, 0.13, 0.28, { detail: 2 }));
-  b.use('#3d8cb8', still).move(0, 0, -0.38, () => b.turn(Math.PI / 2, () => b.slab([[-0.08, 0], [0.12, 0.19], [0.07, 0], [0.12, -0.19]], 0.03)));
-  b.move(0, 0.17, -0.03, () => b.turn(Math.PI / 2, () => b.slab([[-0.14, 0], [0.12, 0], [0.08, 0.1]], 0.025)));
-  b.use('#ffffff', still);
-  for (const s of [-1, 1]) b.move(s * 0.075, 0.05, 0.2, () => b.ball(0.035, 0.04, 0.035));
-  b.use('#1f1a18', still);
-  for (const s of [-1, 1]) b.move(s * 0.1, 0.05, 0.215, () => b.ball(0.016, 0.02, 0.018));
-  return b.build(0.15);
-};
-const oldBoot = (): MeshData => {
-  const b = new Builder(863);
-  b.use('#7a5236', { vary: 0.05, snow: 0 }).tube([[0, 0.28, -0.08], [0, 0, -0.08], [0, -0.1, -0.05]], [0.12, 0.11, 0.11], 10);
-  b.move(0, -0.12, 0.08, () => b.ball(0.11, 0.09, 0.2, { detail: 2 }));
-  b.use('#4a3220', still).move(0, -0.2, 0.03, () => b.box(0.2, 0.05, 0.44, { bevel: 0.02 }));
-  return b.build(0.3);
-};
-const tomato = (): MeshData => {
-  const b = new Builder(864);
-  b.use('#e23b2a', still).ball(0.14, 0.12, 0.14, { detail: 2 });
-  b.use('#5b9a3c', still);
-  for (let k = 0; k < 5; k++) b.blade([0, 0.11, 0], [Math.sin(k * 1.257), 0.15, Math.cos(k * 1.257)], 0.09, 0.04, [0, 1, 0], 1, 0, 0.01);
-  return b.build(0.1);
-};
-const apple = (): MeshData => {
-  const b = new Builder(865);
-  b.use('#c9d23c', still).ball(0.13, 0.125, 0.13, { detail: 2 });
-  b.use('#e2553a', still).move(0.03, 0.015, 0.02, () => b.ball(0.12, 0.115, 0.12, { detail: 2 }));
-  b.use('#6b4a30', still).tube([[0, 0.1, 0], [0.02, 0.18, 0]], 0.012, 4);
-  b.use('#5b9a3c', still).blade([0.01, 0.15, 0], [1, 0.4, 0.2], 0.11, 0.06, [0, 1, 0], 1, 0);
-  return b.build(0.1);
-};
-const carrot = (): MeshData => {
-  const b = new Builder(866);
-  b.use('#ef7f26', { vary: 0, snow: 0 }).pitch(Math.PI / 2, () => b.move(0, -0.2, 0, () => b.lathe([[0, -0.08], [0.05, 0.1], [0.08, 0.32], [0.05, 0.38], [0, 0.38]], 10)));
-  b.use('#5b9a3c', still);
-  for (let k = 0; k < 5; k++) b.blade([0, 0, 0.17], [Math.sin(k * 1.26) * 0.4, Math.cos(k * 1.26) * 0.4, 1], 0.22, 0.05, [0, 1, 0], 1, 0.01);
-  return b.build(0.1);
-};
-const pumpkin = (): MeshData => {
-  const b = new Builder(867);
-  b.use('#ee8a2c', { vary: 0, snow: 0.2 }).ball(0.42, 0.34, 0.42, { detail: 3, shape: (v) => 1 - Math.abs(Math.cos(Math.atan2(v[0], v[2]) * 4)) ** 8 * 0.09 * (1 - v[1] * v[1]) });
-  b.use('#6d8c3a', still).tube([[0, 0.28, 0], [0.02, 0.42, 0.01], [0.09, 0.48, 0.03]], [0.06, 0.045, 0.04], 7);
-  return b.build(0.2);
-};
+/** Something from the garden, drawn at the size of a hand. */
+const picked = (seed: number, draw: (b: Builder) => void, ao = 0.15) => (): MeshData => { const b = new Builder(seed); draw(b); return b.build(ao); };
+const cheese = picked(861, (b) => b.move(0, -0.21, 0, () => greens.cheese(b, 0.68)), 0.25);
+const tomato = picked(864, (b) => greens.tomato(b, 0.14));
+const apple = picked(865, (b) => greens.apple(b, 0.13));
+const carrot = picked(866, (b) => b.move(0, 0, 0.02, () => greens.carrot(b, 0.62)));
+const pumpkin = picked(867, (b) => greens.pumpkin(b, 0.42), 0.25);
 const bucket = (): MeshData => {
   const b = new Builder(868);
   b.use('#9fb0ba', { vary: 0.02, snow: 0 }).move(0, -0.2, 0, () => b.lathe([[0, 0], [0.17, 0], [0.24, 0.38], [0.22, 0.38], [0.16, 0.04], [0, 0.04]], 14));

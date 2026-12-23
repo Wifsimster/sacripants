@@ -1,531 +1,989 @@
-import type { Vec3 } from './lib/engine/math.ts';
-import { Builder, type MeshData } from './lib/engine/mesh.ts';
+import { clamp, smoothstep, sub, type Vec3 } from './lib/engine/math.ts';
+import { Builder, mix, type MeshData } from './lib/engine/mesh.ts';
+import {
+  arms, belt, blot, coat, cover, curl, curve, dim, eye, eyes, fang, fin, gills, grin, gullet, INK, lift, limb, lips, lump, matte, pair, plate, ribbon,
+  ring, scales, seat, spread, still, surface, thorn, through, trunk, web, wet, worm, write, type Outline, type Paint, type Point, type Trunk, type Web,
+} from './lib/assets/anatomy.ts';
+import { ancien, contrebandier, crabe, grenouille, manchot, poulpe, sousMarin, tortue } from './creatures.ts';
+import { bouteille, canardBain, cartouche, cassette, piece } from './flotsam.ts';
 
 /**
  * Everything that can bite. Each one is a metre long, nose towards +z, centred
  * on the origin: the game gives it the size it was caught at.
  */
 
-const still = { vary: 0, snow: 0 } as const;
-const matte = { vary: 0.02, snow: 0 } as const;
-
-type Band = readonly [from: number, color: string];
-interface Swimmer {
-  /** Half height, and how flat it is seen from the front. */
-  h: number;
-  w?: number;
-  /** Where it is the thickest, 0 at the nose and 1 at the root of the tail. */
-  hump?: number;
-  /** Colours from the nose to the tail, each starting somewhere between 0 and 1. */
-  skin: readonly Band[];
-  belly?: string;
-  fin: string;
-  /** Length and half height of the tail, and how deeply it is forked. */
-  tail?: readonly [number, number, number];
-  /** Back fin: where it starts, how long, how high. */
-  back?: readonly [number, number, number];
-  /** Radius of the eyes, how many, and how high they sit. */
-  eye?: number;
-  eyes?: 0 | 2 | 3;
-  up?: number;
-  brow?: string;
-  lips?: string;
-  /** How far the nose stops from the front, to leave room for a horn. */
-  nose?: number;
-  glow?: 0 | 1 | 2;
+interface Body extends Outline {
+  paint: Paint;
+  cuts?: readonly number[];
+  slant?: (t: number, a: number) => number;
+  rows?: number;
+  around?: number;
+  /** How much the tail swings aside. */
+  bend?: number;
 }
-
-const pair = (draw: (s: 1 | -1) => void): void => {
-  draw(1);
-  draw(-1);
-};
-const eyeball = (b: Builder, r: number, brow?: string): void => {
-  b.use('#ffffff', still).ball(r * 0.7, r, r, { detail: 2 });
-  b.use('#1f1a18', still).move(r * 0.45, 0, r * 0.18, () => b.ball(r * 0.4, r * 0.55, r * 0.5, { detail: 1 }));
-  b.use('#ffffff', { ...still, glow: 1 }).move(r * 0.82, r * 0.26, r * 0.34, () => b.ball(r * 0.12, r * 0.17, r * 0.15, { detail: 1 }));
-  if (brow) b.use(brow, still).move(r * 0.35, r * 0.95, r * 0.1, () => b.pitch(0.45, () => b.box(r * 0.9, r * 0.36, r * 2.1, { bevel: 0, middle: true })));
-};
-/** A flat fin standing in the plane of the body: x runs towards the nose, y up. */
-const fin = (b: Builder, outline: ReadonlyArray<readonly [number, number]>, thick = 0.022): void => {
-  b.turn(-Math.PI / 2, () => b.slab(outline, thick));
-};
-
-const swim = (b: Builder, o: Swimmer): { half: (t: number) => number; z: (t: number) => number; w: number } => {
-  const [long, spread, fork] = o.tail ?? [0.2, 0.2, 0.5];
-  const nose = 0.5 - (o.nose ?? 0);
-  const root = -0.5 + long * 0.82;
-  const hump = o.hump ?? 0.38;
-  const w = o.w ?? 0.62;
-  const z = (t: number): number => nose + (root - nose) * t;
-  const half = (t: number): number => {
-    const k = t < hump ? Math.sqrt(Math.max(0, 1 - ((hump - t) / hump) ** 2)) : 1 - 0.86 * ((t - hump) / (1 - hump)) ** 1.55;
-    return o.h * Math.max(0, k);
-  };
-  const glow = o.glow ?? 0;
-  o.skin.forEach(([from, color], k) => {
-    const to = o.skin[k + 1]?.[0] ?? 1;
-    const steps = Math.max(1, Math.ceil((to - from) * 15));
-    // The wheel turns around y, which `pitch` lays towards the nose: the profile goes from the tail up.
-    const rim = Array.from({ length: steps + 1 }, (_, s): readonly [number, number] => {
-      const t = to + (from - to) * (s / steps);
-      return [half(t), z(t)];
-    });
-    b.use(color, { ...matte, glow }).size(w, 1, 1, () => b.pitch(Math.PI / 2, () => b.lathe(rim, 18)));
-  });
-  if (o.belly) {
-    const rim = Array.from({ length: 12 }, (_, s): readonly [number, number] => {
-      const t = 0.9 - (s / 11) * 0.87;
-      return [half(t) * 0.86, z(t)];
-    });
-    b.use(o.belly, { ...matte, glow }).move(0, -o.h * 0.19, 0, () => b.size(w * 0.94, 1, 1, () => b.pitch(Math.PI / 2, () => b.lathe([[0, z(0.92)], ...rim, [0, z(0.02)]], 18))));
-  }
-  b.use(o.fin, { ...matte, glow });
-  const tip = -0.5;
-  fin(b, [[root + 0.05, 0.02], [tip + long * 0.35, spread * 0.72], [tip, spread], [tip + long * fork, 0], [tip, -spread], [tip + long * 0.35, -spread * 0.72], [root + 0.05, -0.02]], 0.026);
-  if (o.back) {
-    const [at, run, high] = o.back;
-    const a = z(at);
-    const y = half(at) * 0.9;
-    fin(b, [[a, y], [a - run * 0.35, y + high], [a - run, half(Math.min(1, at + run)) * 0.86]], 0.024);
-    fin(b, [[a - run * 0.45, -half(at + run * 0.5) * 0.9], [a - run * 1.1, -half(at + run) - high * 0.55], [a - run * 1.05, -half(Math.min(1, at + run)) * 0.8]], 0.022);
-  }
-  // Small arms, which is what the side fins of a cartoon fish are.
-  pair((s) => b.move(s * half(0.42) * w * 0.94, -o.h * 0.22, z(0.42), () => b.size(s, 1, 1, () => b.turn(-0.75, () => b.pitch(0.25, () => b.move(0, 0, -0.07, () => b.ball(0.012, o.h * 0.3, 0.085, { detail: 1 })))))));
-  const r = o.eye ?? o.h * 0.27;
-  const at = 0.17;
-  if (o.eyes !== 0) {
-    pair((s) => b.move(s * half(at) * w * 0.86, o.up ?? o.h * 0.2, z(at), () => b.size(s, 1, 1, () => b.turn(-0.3, () => eyeball(b, r, o.brow)))));
-    if (o.eyes === 3) b.move(0, half(at) * 0.9 + r * 0.2, z(at + 0.04), () => b.turn(-Math.PI / 2, () => b.roll(0.5, () => eyeball(b, r))));
-  }
-  if (o.lips) b.use(o.lips, still).move(0, -o.h * 0.12, nose - 0.012, () => { b.move(0, 0.014, 0, () => b.ball(o.h * w * 0.34, 0.02, 0.026)); b.move(0, -0.016, -0.004, () => b.ball(o.h * w * 0.3, 0.02, 0.024)); });
-  return { half, z, w };
-};
-const fishy = (seed: number, o: Swimmer, more?: (b: Builder, s: ReturnType<typeof swim>) => void): (() => MeshData) => () => {
+/** A fish: its skin, then whatever makes it that one. */
+const fish = (seed: number, o: Body, more: (b: Builder, k: Trunk, paint: Paint) => void): (() => MeshData) => () => {
   const b = new Builder(seed);
-  const s = swim(b, o);
-  more?.(b, s);
-  return b.build(0.12);
+  const k = trunk(o);
+  b.use('#ffffff', wet);
+  cover(b, k, o.paint, { rows: o.rows, around: o.around, cuts: o.cuts, slant: o.slant });
+  more(b, k, o.paint);
+  return curl(b.build(0.35), o.bend ?? 0.18);
 };
-/** Teeth along a mouth, pointing down or up. */
-const teeth = (b: Builder, n: number, wide: number, size: number, up: boolean): void => {
-  b.use('#fffaf0', still);
-  for (let k = 0; k < n; k++) b.move((k / (n - 1) - 0.5) * wide, 0, -Math.abs(k / (n - 1) - 0.5) * wide * 0.9, () => b.size(1, up ? 1 : -1, 1, () => b.cylinder(size * 0.5, 0, size, 5)));
+/** The tail fin: its root stands `h` high around z, its tips go from the top one to the bottom one. */
+const tail = (b: Builder, z: number, h: number, to: readonly Point[], n: number, o: Web): void => fin(b, [[z + 0.03, h], [z, 0], [z + 0.03, -h]], to, n, { thick: h * 0.7, ...o });
+/** The small triangles that run down to the tail of a fast fish. */
+const finlets = (b: Builder, k: Trunk, from: number, to: number, n: number, size: number, color: string): void => {
+  b.use(color, wet);
+  for (let q = 0; q < n; q++) for (const a of [0, Math.PI]) {
+    const t = from + (q / (n - 1)) * (to - from);
+    const [p, s] = [k.at(t, a, -0.004), a ? -1 : 1];
+    b.move(0, p[1], p[2], () => b.turn(-Math.PI / 2, () => { const line: Point[] = [[size * 0.5, 0], [-size * 0.7, s * size], [-size * 0.35, 0]]; b.slab(s > 0 ? line : line.reverse(), size * 0.22); }));
+  }
 };
-const lines = (b: Builder, color: string, paths: ReadonlyArray<readonly Vec3[]>, r: number): void => {
-  b.use(color, still);
-  for (const p of paths) b.tube(p, r, 5);
+/** What is worn on the head: `t` along the back, leaning backwards by `lean`. */
+const onHead = (b: Builder, k: Trunk, t: number, lean: number, draw: () => void): void => {
+  const p = k.at(t, 0);
+  b.move(0, p[1], p[2], () => b.pitch(-lean, draw));
 };
 
 // ------------------------------------------------------------ in the sea
 
-const sardine = fishy(1001, { h: 0.115, skin: [[0, '#3f6f9e']], belly: '#dfeaf0', fin: '#6f97b8', tail: [0.16, 0.12, 0.62], back: [0.42, 0.13, 0.06], lips: '#c7d5de' }, (b, s) => {
-  b.use('#24486b', still);
-  for (let k = 0; k < 4; k++) pair((q) => b.move(q * s.half(0.4 + k * 0.12) * s.w * 0.9, 0.035, s.z(0.4 + k * 0.12), () => b.ball(0.008, 0.013, 0.013, { detail: 1 })));
+const sardine = fish(1001, {
+  line: [[0.5, 0.012, -0.03, 0.03], [0.42, 0.055, -0.066, 0.046], [0.3, 0.09, -0.1, 0.064], [0.1, 0.105, -0.128, 0.072], [-0.1, 0.086, -0.105, 0.058], [-0.25, 0.046, -0.05, 0.032], [-0.35, 0.026, -0.026, 0.014]],
+  snub: 0.07, paint: coat('#2166a0', '#a9d3e2', '#fdf8ec', 0.4, -0.3, 0.2),
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.28, to: 0.94, size: 0.05, low: 2.1 });
+  gills(b, k, 0.225, paint);
+  for (const s of [1, -1]) for (let q = 0; q < 6; q++) blot(b, k, 0.31 + q * 0.09, s * 1.0, 0.012, 0.013, '#1b4270', { lift: 0.007, n: 7 });
+  const f = { color: '#7fb0cf', edge: '#e2f0f2' };
+  fin(b, [[0.07, 0.098], [-0.08, 0.082]], [[0, 0.2], [-0.05, 0.155], [-0.12, 0.115]], 6, f);
+  fin(b, [[-0.16, -0.075], [-0.28, -0.035]], [[-0.2, -0.13], [-0.25, -0.09], [-0.32, -0.055]], 5, f);
+  tail(b, -0.35, 0.026, [[-0.5, 0.165], [-0.455, 0.075], [-0.42, 0], [-0.455, -0.075], [-0.5, -0.165]], 9, f);
+  arms(b, k, 0.28, 2.0, { root: 0.018, to: [[0.1, -0.02], [0.1, -0.06], [0.05, -0.05]], sweep: 1.20, droop: 0.5, n: 4 }, f);
+  arms(b, k, 0.55, 2.7, { root: 0.012, to: [[0.05, -0.02], [0.05, -0.04], [0.02, -0.03]], sweep: 1.20, droop: 0.3, n: 3 }, f);
+  // Quite pleased with that business at the port.
+  eyes(b, k, 0.12, 1.24, 0.042, { iris: '#e0a838', lid: '#4f95bf', open: 0.62, pupil: 0.46 });
+  lips(b, k, { y: -0.014, from: 0.4, wide: 1.2, smile: 0.018, r: 0.007, color: '#8fbcd0' });
 });
-const maquereau = fishy(1002, {
-  h: 0.125,
-  skin: [[0, '#4f86c6'], [0.24, '#fff3dd'], [0.31, '#4f86c6'], [0.39, '#fff3dd'], [0.46, '#4f86c6'], [0.54, '#fff3dd'], [0.61, '#4f86c6'], [0.69, '#fff3dd'], [0.76, '#4f86c6'], [0.84, '#fff3dd'], [0.9, '#4f86c6']],
-  fin: '#3a68a0', tail: [0.18, 0.15, 0.6], back: [0.36, 0.16, 0.08], lips: '#fff3dd',
-}, (b, s) => {
-  // A nightcap, for the pyjamas.
-  b.use('#e4572e', still).move(0, s.half(0.13) * 0.72, s.z(0.13), () => b.pitch(-0.5, () => { b.cylinder(0.062, 0.03, 0.09, 12); b.tube([[0, 0.085, 0], [0, 0.13, -0.03], [0, 0.11, -0.09]], [0.03, 0.02, 0.009], 8); }));
-  b.use('#ffffff', still).move(0, s.half(0.13) * 0.72 + 0.058, s.z(0.13) - 0.125, () => b.ball(0.026));
-});
-const clown = fishy(1003, {
-  h: 0.2, w: 0.56,
-  skin: [[0, '#ff7a1f'], [0.27, '#1f1a18'], [0.29, '#ffffff'], [0.38, '#1f1a18'], [0.4, '#ff7a1f'], [0.6, '#1f1a18'], [0.62, '#ffffff'], [0.72, '#1f1a18'], [0.74, '#ff7a1f'], [0.93, '#1f1a18'], [0.95, '#ffffff']],
-  fin: '#ff8f33', tail: [0.2, 0.14, 0.12], back: [0.3, 0.32, 0.09], eye: 0.06, lips: '#ffb06a',
-});
-const globe = (): MeshData => {
-  const b = new Builder(1004);
-  b.use('#f2c84b', matte).ball(0.38, 0.37, 0.4, { detail: 3 });
-  b.use('#fff6dc', matte).move(0, -0.07, 0.015, () => b.ball(0.35, 0.33, 0.38, { detail: 3 }));
-  b.use('#c98f24', still);
-  for (let k = 0; k < 46; k++) {
-    const y = 0.93 - (k / 46) * 1.7;
-    const a = k * 2.39996;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const [x, z] = [Math.sin(a) * r, Math.cos(a) * r];
-    if (z > 0.55 && Math.abs(y) < 0.6) continue;
-    b.move(x * 0.37, y * 0.36, z * 0.39, () => b.turn(Math.atan2(x, z), () => b.pitch(Math.acos(y), () => b.cylinder(0.02, 0, 0.1, 5))));
-  }
-  b.use('#e0a52e', matte);
-  fin(b, [[-0.36, 0.03], [-0.5, 0.11], [-0.47, 0], [-0.5, -0.11], [-0.36, -0.03]]);
-  pair((s) => b.move(s * 0.4, 0, 0.02, () => b.ball(0.03, 0.08, 0.1, { detail: 1 })));
-  pair((s) => b.move(s * 0.17, 0.12, 0.31, () => b.size(s, 1, 1, () => b.turn(-0.6, () => eyeball(b, 0.095, '#c98f24')))));
-  b.use('#e4695a', still).move(0, -0.05, 0.4, () => b.ball(0.055, 0.045, 0.04));
-  b.use('#7c2f2a', still).move(0, -0.05, 0.425, () => b.ball(0.03, 0.022, 0.03));
-  return b.build(0.1);
-};
-const crabe = (): MeshData => {
-  const b = new Builder(1005);
-  // The tin, its label and its lid.
-  b.move(0, 0.02, -0.12, () => b.pitch(-0.35, () => {
-    b.use('#c9d0d6', matte).lathe([[0.2, 0], [0.215, 0.02], [0.2, 0.04], [0.2, 0.36], [0.215, 0.38], [0.2, 0.4], [0, 0.4]], 22);
-    b.use('#3f9e58', still).lathe([[0.204, 0.08], [0.204, 0.32]], 22);
-    b.use('#bfe06a', still);
-    for (const [a, y] of [[0.25, 0.2], [0, 0.22], [-0.25, 0.2], [0.12, 0.14], [-0.12, 0.14]] as const) b.move(Math.sin(a) * 0.2, y, Math.cos(a) * 0.2, () => b.ball(0.04, 0.04, 0.02));
-    b.use('#dfe5ea', matte).move(0, 0.4, -0.2, () => b.pitch(-0.7, () => b.move(0, 0, -0.19, () => b.cylinder(0.19, 0.19, 0.015, 20))));
-  }));
-  b.use('#e4572e', matte).move(0, -0.04, 0.12, () => b.ball(0.2, 0.1, 0.16, { detail: 2 }));
-  pair((s) => {
-    for (let k = 0; k < 3; k++) b.use('#d1472a', matte).tube([[s * 0.13, -0.06, 0.16 - k * 0.09], [s * 0.3, 0.0, 0.18 - k * 0.14], [s * 0.38, -0.2, 0.2 - k * 0.17]], [0.03, 0.026, 0.01], 6);
-    b.use('#e4572e', matte).tube([[s * 0.13, -0.02, 0.22], [s * 0.27, 0.04, 0.3], [s * 0.22, 0.05, 0.38]], [0.035, 0.035, 0.03], 7);
-    b.move(s * 0.2, 0.06, 0.42, () => b.turn(-s * 0.4, () => { b.ball(0.07, 0.055, 0.085, { detail: 2 }); b.move(0.035, 0, 0.075, () => b.ball(0.022, 0.03, 0.05)); b.move(-0.035, 0, 0.075, () => b.ball(0.022, 0.03, 0.05)); }));
-    b.use('#d1472a', matte).tube([[s * 0.06, 0.02, 0.22], [s * 0.075, 0.12, 0.26]], 0.014, 5);
-    b.move(s * 0.075, 0.15, 0.265, () => b.size(s, 1, 1, () => b.turn(-1.3, () => eyeball(b, 0.05))));
+
+const maquereau = ((): (() => MeshData) => {
+  const [blue, cream] = ['#3f86d0', '#fff3dd'];
+  const cuts = [0.2, 0.27, 0.34, 0.41, 0.48, 0.55, 0.62, 0.69, 0.76, 0.83, 0.9];
+  const wash = coat('#1f5c9e', '#ffffff', '#ffffff', 0.7, -2, 0.35);
+  return fish(1002, {
+    line: [[0.5, 0.02, -0.035, 0.035], [0.41, 0.075, -0.08, 0.06], [0.28, 0.112, -0.12, 0.08], [0.08, 0.12, -0.135, 0.085], [-0.12, 0.088, -0.098, 0.062], [-0.27, 0.036, -0.038, 0.028], [-0.35, 0.02, -0.02, 0.016]],
+    snub: 0.09, cuts, rows: 14, around: 26, bend: -0.16,
+    slant: (t, a) => (t > 0.12 ? 0.018 * Math.sin(a * 4) * Math.min(1, (t - 0.12) * 8) * Math.max(0, Math.cos(a * 0.5) ** 2) : 0),
+    paint: (t, a) => { const n = cuts.filter((c) => t > c).length; const c = n === 0 || n % 2 === 0 ? blue : cream; return n % 2 === 0 ? mix(c, wash(t, a), 0.16) : dim(c, 0.02); },
+  }, (b, k) => {
+    const f = { color: '#4a90d4', edge: cream };
+    fin(b, [[0.13, 0.112], [0.02, 0.115]], [[0.1, 0.2], [0.05, 0.185], [0, 0.14]], 5, f);
+    fin(b, [[-0.08, 0.09], [-0.16, 0.07]], [[-0.1, 0.155], [-0.14, 0.115], [-0.19, 0.085]], 4, f);
+    finlets(b, k, 0.82, 0.96, 4, 0.024, blue);
+    fin(b, [[-0.08, -0.1], [-0.16, -0.075]], [[-0.1, -0.16], [-0.14, -0.125], [-0.19, -0.09]], 4, f);
+    tail(b, -0.35, 0.02, [[-0.5, 0.18], [-0.44, 0.08], [-0.405, 0], [-0.44, -0.08], [-0.5, -0.18]], 9, f);
+    arms(b, k, 0.3, 1.85, { root: 0.02, to: [[0.1, -0.01], [0.11, -0.06], [0.05, -0.06]], sweep: 1.05, droop: 0.7, n: 4 }, f);
+    // The collar of the pyjamas, piped in blue, and two buttons.
+    b.use('#ffffff', still);
+    belt(b, k, 0.2, 0.05, 0.012, (u) => (u < 0.1 || u > 0.9 ? '#e4572e' : '#fffaf0'), { tilt: 0.02 });
+    for (const t of [0.36, 0.5]) for (const s of [1, -1]) { const [p, n] = [k.at(t, s * 2.35), k.out(t, s * 2.35)]; seat(b, p, n, [0, 0, 1], () => b.roll(-Math.PI / 2, () => b.use('#e4572e', still).lathe([[0.015, 0], [0.015, 0.006], [0.009, 0.009], [0, 0.007]], 9))); }
+    // A nightcap, with its cuff and its pompom.
+    b.use('#ffffff', still);
+    onHead(b, k, 0.13, 0.35, () => {
+      limb(b, [[0, -0.02, 0], [0, 0.04, -0.012], [0.01, 0.085, -0.06], [0.035, 0.075, -0.14], [0.06, 0.02, -0.18]], [0.062, 0.056, 0.04, 0.026, 0.01], '', { around: 10, n: 14, bands: ['#e4572e', '#fff3dd', '#e4572e', '#fff3dd', '#e4572e', '#fff3dd', '#e4572e'] });
+      b.lathe([[0.058, -0.022], [0.072, -0.018], [0.075, 0], [0.068, 0.014], [0.054, 0.016]], 14);
+      b.use('#fffaf0', still).move(0.066, 0, -0.186, () => b.ball(0.027, 0.027, 0.027, { detail: 1, rough: 0.08 }));
+    });
+    eyes(b, k, 0.115, 1.3, 0.04, { iris: '#7a5a34', lid: '#5b9ada', open: 0.28, under: 0.35, mood: -0.25, pupil: 0.44 });
+    lips(b, k, { y: -0.02, from: 0.4, wide: 0.95, smile: -0.02, r: 0.009, color: '#8fc0ea' });
   });
-  return b.build(0.3);
-};
-const poulpe = (): MeshData => {
-  const b = new Builder(1006);
-  b.use('#b06ad0', matte).move(0, 0.16, -0.04, () => b.ball(0.25, 0.3, 0.27, { detail: 3 }));
-  b.use('#c98ae4', still);
-  for (const [x, y, z] of [[0.16, 0.34, 0.06], [-0.18, 0.28, 0.05], [0.05, 0.43, 0], [-0.08, 0.38, -0.2], [0.2, 0.2, -0.14]] as const) b.move(x, y, z, () => b.ball(0.035, 0.03, 0.035));
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2 + 0.39;
-    const [x, z] = [Math.sin(a), Math.cos(a)];
-    const lift = k % 2 ? 0.1 : -0.02;
-    b.use(k % 2 ? '#a45cc6' : '#b06ad0', matte).tube([[x * 0.14, -0.02, z * 0.14], [x * 0.28, -0.17, z * 0.28], [x * 0.4, -0.2 + lift, z * 0.4], [x * 0.46, -0.12 + lift * 1.6, z * 0.46], [x * 0.41, -0.06 + lift * 1.6, z * 0.42]], [0.085, 0.062, 0.045, 0.03, 0.012], 8);
+})();
+
+const clown = ((): (() => MeshData) => {
+  const cuts = [0.27, 0.288, 0.385, 0.403, 0.58, 0.598, 0.69, 0.708, 0.9, 0.918];
+  const [orange, black, white] = ['#ff7a1c', '#231a1c', '#fffaf2'];
+  const base = coat('#ef5f12', orange, '#ffb04a', 0.5, -0.45, 0.3);
+  return fish(1003, {
+    line: [[0.5, 0.02, -0.07, 0.05], [0.43, 0.105, -0.13, 0.092], [0.3, 0.185, -0.195, 0.122], [0.1, 0.222, -0.22, 0.13], [-0.08, 0.185, -0.182, 0.108], [-0.22, 0.1, -0.1, 0.062], [-0.32, 0.07, -0.07, 0.03]],
+    snub: 0.16, cuts, rows: 12, around: 28, bend: 0.22,
+    slant: (t, a) => (t > 0.24 && t < 0.42 ? 0.035 * Math.sin(a) ** 2 : t > 0.55 && t < 0.74 ? 0.05 * Math.sin(a) ** 4 : 0),
+    paint: (t, a) => { const n = cuts.filter((c) => t > c).length; return [base(t, a), black, white, black, base(t, a), black, white, black, base(t, a), black, white][n]; },
+  }, (b, k, paint) => {
+    const f = { color: '#ff8e2e', edge: black, rim: 0.13, notch: 0.03 };
+    fin(b, [[0.2, 0.2], [0.02, 0.22], [-0.18, 0.13]], [[0.12, 0.29], [0.05, 0.3], [-0.03, 0.262], [-0.12, 0.29], [-0.22, 0.27], [-0.25, 0.18]], 11, f);
+    fin(b, [[-0.03, -0.2], [-0.19, -0.12]], [[-0.07, -0.29], [-0.15, -0.3], [-0.23, -0.24], [-0.24, -0.16]], 7, f);
+    tail(b, -0.32, 0.066, [[-0.42, 0.14], [-0.485, 0.1], [-0.51, 0], [-0.485, -0.1], [-0.42, -0.14]], 9, f);
+    // One fin smaller than the other, and just as brave.
+    arms(b, k, 0.42, 1.9, { root: 0.045, to: [[0.13, 0.05], [0.18, -0.02], [0.16, -0.08], [0.09, -0.11]], sweep: 1.15, droop: 0.35, n: 6 }, f, (s) => (s < 0 ? { root: 0.03, to: [[0.07, 0.03], [0.1, -0.01], [0.09, -0.04], [0.05, -0.06]] } : {}));
+    arms(b, k, 0.4, 2.75, { root: 0.025, to: [[0.13, 0.0], [0.13, -0.05], [0.07, -0.07]], sweep: 1.00, droop: 0.2, n: 4 }, f);
+    gills(b, k, 0.215, paint, { from: 0.8, to: 2.3, bulge: 0.045 });
+    eyes(b, k, 0.13, 1.18, 0.068, { iris: '#b5561c', lid: '#ff8a30', open: 0.86, mood: -0.38, pupil: 0.5, look: [0.35, 0.16] });
+    lips(b, k, { y: -0.055, from: 0.36, wide: 0.72, smile: -0.022, r: 0.014, color: '#ffa04e' });
+  });
+})();
+
+const globe = fish(1004, {
+  line: [[0.43, 0.02, -0.12, 0.08], [0.38, 0.13, -0.22, 0.2], [0.25, 0.27, -0.32, 0.31], [0.04, 0.35, -0.37, 0.37], [-0.16, 0.28, -0.3, 0.3], [-0.29, 0.13, -0.15, 0.14], [-0.37, 0.055, -0.06, 0.04]],
+  snub: 0.1, rows: 24, around: 26, bend: 0,
+  relief: (t, a) => 0.02 * Math.exp(-(((t - 0.16) / 0.08) ** 2) - ((Math.abs(((a + Math.PI) % (2 * Math.PI)) - Math.PI) - 1.75) / 0.4) ** 2),
+  paint: coat('#c8791a', '#f8cb42', '#fff8e4', 0.45, -0.12, 0.22),
+}, (b, k, paint) => {
+  for (const [t, a, r] of [[0.3, 0.3, 0.05], [0.44, 0.75, 0.06], [0.42, 0.05, 0.05], [0.6, 0.35, 0.06], [0.63, 1.0, 0.045], [0.28, 0.85, 0.035], [0.53, 1.25, 0.03], [0.76, 0.6, 0.04], [0.74, 1.2, 0.03]] as const) for (const s of [1, -1]) blot(b, k, t, s * a, r, r * 0.8, '#9c5414', { rings: 3, lift: 0.004, edge: '#b56a1a' });
+  // It swells, and so do its thorns.
+  for (let q = 0; q < 96; q++) {
+    const y = 0.97 - (q / 96) * 1.92;
+    const [r, g] = [Math.sqrt(1 - y * y), q * 2.39996];
+    const { t, a } = k.probe([0, 0, 0.03], [r * Math.sin(g), y, r * Math.cos(g)]);
+    if (t < 0.24 && Math.abs(a) < 2.3) continue;
+    const c = paint(t, a);
+    thorn(b, k, t, a, 0.021, 0.085, dim(c, 0.18), { lean: 0.25, tip: '#fffaf0' });
   }
-  pair((s) => b.move(s * 0.1, 0.12, 0.2, () => b.size(s, 1, 1, () => b.turn(-1.1, () => eyeball(b, 0.075)))));
-  b.use('#6d2f86', still).move(0, 0.0, 0.225, () => b.ball(0.04, 0.02, 0.02));
-  // A bow tie: the concert is about to start.
-  b.use('#1f1a18', still).move(0, -0.075, 0.23, () => { pair((s) => b.move(s * 0.05, 0, 0, () => b.roll(s * Math.PI / 2, () => b.cylinder(0.012, 0.045, 0.06, 4)))); b.ball(0.02); });
-  return b.build(0.25);
-};
-const troisYeux = fishy(1007, { h: 0.2, hump: 0.42, skin: [[0, '#f0a63c']], belly: '#ffd98a', fin: '#d97f27', tail: [0.22, 0.19, 0.4], back: [0.44, 0.2, 0.09], eyes: 3, eye: 0.062, lips: '#e4695a' });
-const thon = fishy(1008, { h: 0.19, w: 0.74, hump: 0.36, skin: [[0, '#2f4f8a']], belly: '#d7e2ec', fin: '#f2c23c', tail: [0.2, 0.24, 0.72], back: [0.34, 0.12, 0.13], brow: '#22386a', lips: '#b9c7d6' }, (b, s) => {
+  const f = { color: '#efae2e', edge: '#fff0b0' };
+  fin(b, [[-0.2, 0.25], [-0.29, 0.14]], [[-0.27, 0.35], [-0.35, 0.3], [-0.37, 0.18]], 5, f);
+  fin(b, [[-0.21, -0.26], [-0.29, -0.15]], [[-0.27, -0.35], [-0.35, -0.3], [-0.37, -0.19]], 5, f);
+  tail(b, -0.37, 0.05, [[-0.47, 0.1], [-0.51, 0.05], [-0.5, 0], [-0.51, -0.05], [-0.47, -0.1]], 6, f);
+  arms(b, k, 0.46, 1.5, { root: 0.05, to: [[0.1, 0.09], [0.15, 0.04], [0.15, -0.04], [0.09, -0.09]], sweep: 1.05, droop: 0, n: 6 }, f);
+  // Offended.
+  eyes(b, k, 0.13, 1.02, 0.092, { iris: '#3f8f6a', lid: '#e0a02c', open: 0.6, mood: 0.42, under: 0.18, pupil: 0.4 }, { turn: 0.5 });
+  b.use('#ffffff', still);
+  for (const s of [1, -1]) blot(b, k, 0.19, s * 1.68, 0.04, 0.03, '#ff8f78', { rings: 2, lift: 0.006, edge: '#ffb878' });
+  lips(b, k, { y: -0.06, from: 0.3, wide: 0.42, smile: -0.02, r: 0.02, color: '#e8806a' });
+  b.use('#fffaf0', still);
+  pair(b, () => b.move(0.015, -0.077, 0.428, () => b.box(0.027, 0.03, 0.02, { bevel: 0.005, middle: true })));
+});
+
+const troisYeux = fish(1007, {
+  line: [[0.5, 0.0, -0.08, 0.06], [0.44, 0.09, -0.14, 0.115], [0.3, 0.165, -0.2, 0.15], [0.1, 0.2, -0.215, 0.152], [-0.1, 0.15, -0.155, 0.108], [-0.25, 0.075, -0.075, 0.055], [-0.33, 0.055, -0.055, 0.026]],
+  snub: 0.12, paint: coat('#e8641a', '#ff9630', '#ffd878', 0.5, -0.3, 0.26), bend: 0.2,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.34, to: 0.92, size: 0.062, low: 2.0, rim: 0.12 });
+  gills(b, k, 0.27, paint, { bulge: 0.05 });
+  // Perfectly normal little lights.
+  for (const [t, a, r] of [[0.42, 0.7, 0.02], [0.5, 0.95, 0.012], [0.58, 0.62, 0.016], [0.68, 0.85, 0.011], [0.38, 1.15, 0.01]] as const) for (const s of [1, -1]) {
+    b.use('#ffffff', wet);
+    blot(b, k, t, s * a, r * 1.6, r * 1.6, '#c8a020', { lift: 0.0075, n: 9 });
+    b.use('#ffffff', { ...still, glow: 2 });
+    blot(b, k, t, s * a, r, r, '#5fae1e', { lift: 0.0095, n: 9 });
+  }
+  const f = { color: '#f07a22', edge: '#ffd070' };
+  fin(b, [[0.12, 0.185], [-0.12, 0.13]], [[0.06, 0.3], [-0.02, 0.3], [-0.11, 0.25], [-0.18, 0.16]], 8, f);
+  fin(b, [[-0.08, -0.155], [-0.21, -0.09]], [[-0.13, -0.25], [-0.21, -0.22], [-0.26, -0.13]], 5, f);
+  tail(b, -0.33, 0.05, [[-0.5, 0.19], [-0.48, 0.09], [-0.44, 0], [-0.48, -0.09], [-0.5, -0.19]], 9, f);
+  arms(b, k, 0.38, 2.0, { root: 0.032, to: [[0.13, 0.02], [0.16, -0.04], [0.12, -0.09], [0.06, -0.08]], sweep: 1.10, droop: 0.4, n: 5 }, f);
+  arms(b, k, 0.5, 2.75, { root: 0.02, to: [[0.08, 0], [0.09, -0.04], [0.04, -0.05]], sweep: 1.10, droop: 0.2, n: 3 }, f);
+  const gaze = { iris: '#7cc142', lid: '#ff8a28', open: 0.8, pupil: 0.34, size: 0.62 };
+  eyes(b, k, 0.15, 1.12, 0.074, gaze, { sink: 0.2, turn: 0.35 });
+  const top = k.at(0.13, 0, 0.026);
+  seat(b, top, [0, 0.42, 1], [0, 1, 0], () => eye(b, 0.07, { ...gaze, back: gaze.lid, look: [0, 0.1], open: 0.86 }));
+  lips(b, k, { y: -0.075, from: 0.34, wide: 0.85, smile: 0.03, r: 0.018, color: '#f0586a' });
+});
+
+const thon = fish(1008, {
+  line: [[0.5, 0.02, -0.04, 0.045], [0.41, 0.105, -0.125, 0.105], [0.24, 0.178, -0.19, 0.152], [0.05, 0.188, -0.2, 0.158], [-0.14, 0.128, -0.135, 0.105], [-0.28, 0.05, -0.05, 0.042], [-0.37, 0.022, -0.022, 0.03]],
+  snub: 0.1, paint: coat('#16356e', '#3f78c4', '#eef4f6', 0.38, -0.22, 0.2), bend: -0.2,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.36, to: 0.62, size: 0.05, low: 2.0, rim: 0.09 });
+  gills(b, k, 0.285, paint, { bulge: 0.06, from: 0.9, to: 2.5 });
+  for (const s of [1, -1]) ribbon(b, k, [[0.36, s * 1.0], [0.5, s * 1.25], [0.7, s * 1.4], [0.95, s * 1.57]], 0.007, '#9cc4ec', { lift: 0.008, n: 18 });
+  const yellow = '#ffc82a';
+  const blue = { color: '#2b5aa8', edge: '#7fb0e6' };
+  const gold = { color: yellow, edge: '#fff0a0', ray: '#e09a18' };
+  fin(b, [[0.16, 0.175], [-0.02, 0.17]], [[0.13, 0.3], [0.07, 0.26], [-0.03, 0.2]], 7, blue);
+  fin(b, [[-0.06, 0.15], [-0.13, 0.12]], [[-0.16, 0.34], [-0.13, 0.23], [-0.15, 0.15]], 5, gold);
+  fin(b, [[-0.08, -0.155], [-0.15, -0.12]], [[-0.19, -0.33], [-0.155, -0.22], [-0.17, -0.15]], 5, gold);
+  finlets(b, k, 0.76, 0.96, 6, 0.03, yellow);
+  tail(b, -0.36, 0.024, [[-0.5, 0.29], [-0.425, 0.14], [-0.395, 0], [-0.425, -0.14], [-0.5, -0.29]], 9, { ...blue, thick: 0.03 });
+  b.use('#ffffff', wet);
+  for (const s of [1, -1]) ribbon(b, k, [[0.86, s * 1.57], [0.94, s * 1.57], [0.995, s * 1.57]], 0.02, '#16356e', { lift: 0.016, n: 6 });
   // Biceps, where a tuna keeps them.
-  b.use('#3d62a4', matte);
-  pair((q) => b.move(q * s.half(0.42) * s.w * 0.95, 0.0, s.z(0.46), () => b.ball(0.05, 0.05, 0.065, { detail: 2 })));
-  b.use('#f2c23c', matte);
-  for (let k = 0; k < 4; k++) b.move(0, s.half(0.66 + k * 0.08) * 0.94, s.z(0.66 + k * 0.08), () => fin(b, [[0, 0], [-0.035, 0.03], [-0.03, 0]]));
+  pair(b, () => {
+    const p = k.at(0.37, 1.85);
+    limb(b, [[p[0] - 0.03, p[1], p[2]], [p[0] + 0.07, p[1] - 0.045, p[2] - 0.03], [p[0] + 0.13, p[1] + 0.02, p[2] + 0.02]], [0.036, 0.047, 0.034], (f) => mix('#3f78c4', '#2b5aa8', f), { around: 10, swell: (f, a) => (a < Math.PI ? 0.55 : 0.1) * Math.exp(-(((f - 0.45) / 0.2) ** 2)) });
+    b.move(p[0] + 0.13, p[1] + 0.02, p[2] + 0.02, () => web(b, [[-0.028, 0, 0.005], [-0.01, 0.01, 0.01], [0.01, 0.01, 0.01], [0.028, 0, 0.005]], [[-0.045, 0.11, 0.02], [-0.012, 0.13, 0.03], [0.022, 0.12, 0.03], [0.05, 0.085, 0.02]], { ...gold, thick: 0.03 }));
+  });
+  // The sweatband, and the number of a runner.
+  b.use('#ffffff', still);
+  belt(b, k, 0.232, 0.05, 0.013, '#fffaf0', { tilt: -0.035, stripe: ['#e4342e', 0.36] });
+  pair(b, () => {
+    const rows = [0.44, 0.5, 0.56, 0.62].map((t) => [0.78, 0.98, 1.18, 1.38, 1.58].map((a) => k.at(t, a, 0.012)));
+    b.use('#ffffff', still).skin(rows, (r, c) => (c === 0 ? '#e4342e' : '#fffaf0'));
+  });
+  for (const s of [1, -1]) { const n = k.out(0.53, s * 1.2); seat(b, k.at(0.53, s * 1.2, 0.0165), n, [0, 1, 0], () => b.turn(Math.PI / 2, () => write(b, '7', 0.075, 0.016, INK))); }
+  eyes(b, k, 0.155, 1.25, 0.05, { iris: '#e8b030', lid: '#2b5aa8', open: 0.6, mood: 0.45, pupil: 0.42 });
+  lips(b, k, { y: -0.035, from: 0.36, wide: 0.95, smile: -0.02, r: 0.012, color: '#a8c4dc' });
 });
-const espadon = fishy(1009, { h: 0.115, w: 0.72, nose: 0.3, skin: [[0, '#3b5f86']], belly: '#d5dfe6', fin: '#2b4766', tail: [0.18, 0.2, 0.75], back: [0.26, 0.13, 0.17], eye: 0.036, brow: '#24405c' }, (b) => {
-  b.use('#c3cad1', matte).tube([[0, 0, 0.16], [0, 0.012, 0.32], [0, 0.02, 0.5]], [0.032, 0.018, 0.004], 8);
-  // The guard of a foil, and a thin moustache.
-  b.use('#e0b24a', still).move(0, 0.0, 0.2, () => b.pitch(Math.PI / 2, () => b.lathe([[0.02, 0], [0.066, 0.01], [0.07, 0.024], [0.02, 0.03]], 16)));
-  lines(b, '#2b2320', [[[0.02, -0.035, 0.195], [0.06, -0.045, 0.19], [0.09, -0.02, 0.175]], [[-0.02, -0.035, 0.195], [-0.06, -0.045, 0.19], [-0.09, -0.02, 0.175]]], 0.007);
+
+const espadon = fish(1009, {
+  line: [[0.27, 0.0, -0.035, 0.03], [0.22, 0.045, -0.062, 0.05], [0.12, 0.1, -0.1, 0.078], [0.02, 0.112, -0.115, 0.084], [-0.12, 0.09, -0.095, 0.064], [-0.27, 0.036, -0.036, 0.03], [-0.37, 0.018, -0.018, 0.022]],
+  snub: 0.1, paint: coat('#1c3a78', '#4f7fc0', '#eef0f0', 0.36, -0.2, 0.16), bend: 0.16,
+}, (b, k, paint) => {
+  gills(b, k, 0.24, paint, { from: 0.7, to: 2.4 });
+  for (const s of [1, -1]) {
+    ribbon(b, k, [[0.32, s * 1.2], [0.55, s * 1.4], [0.95, s * 1.55]], 0.006, '#a8ccf0', { n: 18 });
+    for (let q = 0; q < 6; q++) ribbon(b, k, [[0.34 + q * 0.09, s * 0.35], [0.35 + q * 0.09, s * 0.8], [0.34 + q * 0.09, s * 1.15]], 0.012, '#2a5296', { n: 6 });
+  }
+  const f = { color: '#2f569c', edge: '#8fb8ec' };
+  // A sail held high, a tail like a crescent.
+  fin(b, [[0.15, 0.09], [-0.08, 0.1]], [[0.08, 0.35], [0.03, 0.26], [-0.04, 0.17], [-0.12, 0.14]], 9, { ...f, wave: 0.006 });
+  fin(b, [[-0.2, 0.062], [-0.25, 0.045]], [[-0.24, 0.11], [-0.27, 0.08], [-0.28, 0.05]], 4, f);
+  fin(b, [[-0.08, -0.105], [-0.17, -0.07]], [[-0.15, -0.21], [-0.16, -0.14], [-0.21, -0.085]], 5, f);
+  tail(b, -0.365, 0.02, [[-0.5, 0.25], [-0.44, 0.12], [-0.405, 0], [-0.44, -0.12], [-0.5, -0.25]], 9, { ...f, thick: 0.026 });
+  arms(b, k, 0.3, 2.1, { root: 0.022, to: [[0.17, -0.03], [0.14, -0.06], [0.07, -0.06]], sweep: 1.00, droop: 0.75, n: 5 }, f);
+  // The sword itself: a bright blade, a cup guard, and a button at the tip, to hurt no one.
+  b.use('#dfe7ee', wet);
+  limb(b, [[0, -0.008, 0.24], [0, 0.006, 0.36], [0, 0.016, 0.49]], [0.022, 0.012, 0.0045], (_, a) => (Math.cos(a * 2) > 0 ? '#aebccb' : '#f4f8fa'), { around: 8, n: 9, flat: 0.55 });
+  b.use('#e4342e', still).move(0, 0.0165, 0.493, () => b.ball(0.009));
+  b.use('#eab53c', wet).move(0, -0.004, 0.262, () => b.pitch(Math.PI / 2, () => b.lathe([[0.016, -0.004], [0.038, -0.01], [0.05, -0.02], [0.054, -0.02], [0.053, -0.013], [0.04, 0.004], [0.022, 0.012], [0, 0.013]], 16)));
+  // A musketeer's moustache.
+  pair(b, () => limb(b, [[0.012, -0.028, 0.247], [0.05, -0.046, 0.236], [0.088, -0.03, 0.215], [0.098, 0.008, 0.2]], [0.007, 0.011, 0.008, 0.002], '#3a2420', { around: 6 }));
+  eyes(b, k, 0.15, 1.2, 0.034, { iris: '#4fb0d8', lid: '#2f569c', open: 0.62, mood: 0.35, pupil: 0.46 });
+  b.use('#3a2420', still);
+  pair(b, () => { const p = k.at(0.16, 0.82); limb(b, [[p[0] + 0.012, p[1] + 0.0, p[2] + 0.034], [p[0] + 0.012, p[1] + 0.012, p[2]], [p[0] + 0.006, p[1] + 0.03, p[2] - 0.03]], [0.005, 0.0075, 0.002], '#3a2420', { around: 5 }); });
 });
+
 const raie = (): MeshData => {
   const b = new Builder(1010);
-  b.use('#6b7fa6', matte).move(0, 0, 0.1, () => b.ball(0.4, 0.075, 0.33, { detail: 3, shape: (v) => 1 - 0.34 * Math.abs(v[0]) * Math.abs(v[2]) * 2 + (v[2] > 0 ? 0.1 * v[2] : 0) }));
-  b.use('#eef2f7', matte).move(0, -0.028, 0.1, () => b.ball(0.37, 0.06, 0.31, { detail: 3 }));
-  b.use('#90a3c8', still);
-  for (const [x, z] of [[0.17, 0.05], [-0.2, 0.1], [0.24, 0.18], [-0.12, -0.05], [0.07, -0.08], [-0.27, 0.2]] as const) b.move(x, 0.058, z, () => b.ball(0.034, 0.012, 0.034));
-  b.use('#5a6d92', matte).tube([[0, 0.01, -0.18], [0, 0.03, -0.34], [0, 0, -0.5]], [0.03, 0.014, 0.005], 6);
-  pair((s) => b.move(s * 0.085, 0.085, 0.27, () => b.size(s, 1, 1, () => b.turn(-1.0, () => eyeball(b, 0.042)))));
-  b.use('#40506e', still).tube([[-0.05, 0.02, 0.445], [0, 0.008, 0.455], [0.05, 0.02, 0.445]], 0.007, 5);
-  return b.build(0.1);
+  // Across a wing: front edge, back edge, height, thickness.
+  const wing = curve([[0, 0.4, -0.2, 0, 0.078], [0.16, 0.395, -0.205, 0.004, 0.072], [0.36, 0.33, -0.17, 0.02, 0.052], [0.62, 0.19, -0.11, 0.07, 0.03], [0.86, 0.02, -0.12, 0.155, 0.014], [1, -0.13, -0.17, 0.235, 0.004]]);
+  const SPAN = 0.56;
+  const at = (u: number, f: number): Vec3 => {
+    const [ahead, back, y, thick] = wing(Math.abs(u));
+    const c = Math.cos(f);
+    return [u * SPAN, y + Math.sin(f) * thick * (0.72 + 0.28 * c), (ahead + back) / 2 + (c * (ahead - back)) / 2];
+  };
+  const [navy, sky] = ['#2b4a86', '#5f8fd0'];
+  const around = 18;
+  b.use('#ffffff', wet).skin(
+    Array.from({ length: 27 }, (_, r) => Array.from({ length: around + 1 }, (_, s) => { const u = (r / 26) * 2 - 1; const p = at(u, (-s / around) * Math.PI * 2); return Math.abs(u) === 1 ? ([p[0], 0.235, -0.15] as Vec3) : p; })),
+    (r, s) => {
+      const [u, f] = [Math.abs((r / 26) * 2 - 1), (-s / around) * Math.PI * 2];
+      const [up, front] = [Math.sin(f), Math.cos(f)];
+      if (up < -0.05) return u > 0.8 ? '#a9b8d6' : '#fdf8ee';
+      return mix(mix(navy, sky, Math.max(0, front * 0.5 + 0.25)), '#22386c', u ** 3);
+    },
+  );
+  const top = surface(0.6, (t, a) => at(a, Math.acos(1 - 2 * Math.min(0.99, Math.max(0.01, t)))));
+  // Two pale shoulders, and freckles no two mantas share.
+  for (const s of [1, -1]) blot(b, top, 0.3, s * 0.3, 0.05, 0.1, '#dfeaf8', { n: 18, rings: 3, lift: 0.004, wobble: 0.06, lean: s * 0.5 });
+  for (const [t, a, r] of [[0.55, 0.12, 0.017], [0.62, 0.24, 0.022], [0.72, 0.1, 0.014], [0.52, 0.42, 0.02], [0.7, 0.36, 0.013], [0.42, 0.56, 0.016], [0.6, 0.55, 0.012], [0.8, 0.2, 0.012], [0.45, 0.02, 0.013], [0.3, 0.72, 0.012]] as const) for (const s of [1, -1]) blot(b, top, t + (s < 0 ? 0.04 : 0), s * a, r, r, '#bcd4f2', { lift: 0.0035, n: 8 });
+  const under = surface(0.6, (t, a) => at(-a, -Math.acos(1 - 2 * Math.min(0.99, Math.max(0.01, t)))));
+  b.use('#ffffff', still);
+  for (const s of [1, -1]) for (let q = 0; q < 5; q++) ribbon(b, under, [[0.3 + q * 0.07, s * (0.1 - q * 0.008)], [0.31 + q * 0.07, s * (0.2 - q * 0.018)]], 0.012, '#9aa6c4', { n: 5 });
+  // Two horns that are really scoops, and the smile between them.
+  b.use('#ffffff', wet);
+  pair(b, () => {
+    limb(b, [[0.115, 0.004, 0.35], [0.135, 0.002, 0.43], [0.118, -0.012, 0.49], [0.092, -0.022, 0.5]], [0.05, 0.036, 0.026, 0.012], (f, a) => (Math.sin(a) < -0.2 ? '#fdf8ee' : mix(navy, sky, f)), { around: 9, flat: 0.62, n: 9 });
+    seat(b, [0.148, 0.022, 0.352], [1, 0.12, 0.62], [0, 1, 0], () => eye(b, 0.036, { iris: '#d89a3a', lid: '#3f68b0', open: 0.74, mood: -0.2, under: 0.12, pupil: 0.46 }));
+  });
+  b.use('#ffffff', still);
+  limb(b, [[-0.098, 0.012, 0.392], [-0.05, -0.012, 0.401], [0, -0.018, 0.403], [0.05, -0.012, 0.401], [0.098, 0.012, 0.392]], [0.004, 0.009, 0.004], '#223058', { around: 5, n: 11 });
+  b.use('#ffffff', wet);
+  limb(b, [[0, 0.02, -0.15], [0, 0.028, -0.26], [0.02, 0.03, -0.38], [0.05, 0.045, -0.5]], [0.03, 0.013, 0.008, 0.003], (f) => mix(navy, '#1c2f5c', f), { around: 7 });
+  fin(b, [[-0.14, 0.035], [-0.2, 0.024]], [[-0.17, 0.1], [-0.215, 0.085], [-0.235, 0.045]], 4, { color: '#3a5f9e', edge: '#8fb8ec' });
+  return b.build(0.3);
 };
-const lune = (): MeshData => {
-  const b = new Builder(1011);
-  b.use('#c9d3e6', { ...matte, glow: 1 }).move(0, 0, 0.04, () => b.ball(0.11, 0.36, 0.42, { detail: 3 }));
-  b.use('#aab8d4', still);
-  for (const [y, z, r] of [[0.16, -0.08, 0.06], [-0.12, -0.02, 0.045], [0.02, -0.22, 0.05], [0.22, 0.12, 0.035], [-0.2, 0.14, 0.04]] as const) pair((s) => b.move(s * 0.094, y, z, () => b.ball(0.02, r, r)));
-  b.use('#96a6c8', matte);
-  fin(b, [[-0.12, 0.3], [-0.28, 0.62], [-0.33, 0.22]], 0.04);
-  fin(b, [[-0.12, -0.3], [-0.28, -0.62], [-0.33, -0.22]], 0.04);
-  fin(b, [[-0.3, 0.24], [-0.44, 0.17], [-0.5, 0], [-0.44, -0.17], [-0.3, -0.24]], 0.04);
-  pair((s) => b.move(s * 0.09, 0.07, 0.3, () => b.size(s, 1, 1, () => b.turn(-0.25, () => eyeball(b, 0.058)))));
-  b.use('#e4a0a8', still).move(0, -0.02, 0.455, () => b.ball(0.03, 0.034, 0.022));
-  return b.build(0.1);
+
+/** A round hollow with a raised edge. */
+const crater = (b: Builder, k: Trunk, t: number, a: number, r: number, tone: string): void => {
+  const reach = Math.hypot(...sub(k.at(t, a + 0.02), k.at(t, a - 0.02))) / 0.04;
+  blot(b, k, t, a, r, r, dim(tone, 0.2), { n: 12, rings: 1, wobble: 0.03, lift: 0.002, edge: dim(tone, 0.24) });
+  ribbon(b, k, Array.from({ length: 13 }, (_, s): Point => { const f = (s / 12) * Math.PI * 2; return [t + (Math.cos(f) * r) / k.long, a + (Math.sin(f) * r) / reach]; }), r * 0.34, lift(tone, 0.35), { n: 14, taper: false, lift: 0.007, edge: dim(tone, 0.1) });
 };
-const requin = fishy(1012, { h: 0.155, w: 0.85, hump: 0.36, skin: [[0, '#7d8ea3']], belly: '#f2f5f7', fin: '#69798d', tail: [0.2, 0.24, 0.6], back: [0.36, 0.17, 0.17], eye: 0.036, up: 0.045 }, (b, s) => {
-  b.use('#8f3a3a', still).move(0, -0.062, s.z(0.12), () => b.ball(0.085, 0.024, 0.055, { detail: 2 }));
-  b.move(0, -0.045, s.z(0.12) + 0.042, () => teeth(b, 7, 0.14, 0.028, false));
-  // He blushes.
-  b.use('#f2a0a0', still);
-  pair((q) => b.move(q * 0.1, -0.005, s.z(0.16), () => b.ball(0.022, 0.018, 0.028)));
-  b.use('#69798d', matte);
-  pair((q) => b.move(q * 0.11, -0.05, s.z(0.42), () => b.roll(-q * 0.5, () => b.size(q, 1, 1, () => b.face([[0, 0, 0.06], [0.2, 0, -0.1], [0, 0, -0.06]], 1).face([[0, 0, -0.06], [0.2, 0, -0.1], [0, 0, 0.06]], 1)))));
+const lune = fish(1011, {
+  line: [[0.48, 0.03, -0.075, 0.04], [0.42, 0.16, -0.19, 0.075], [0.28, 0.3, -0.32, 0.105], [0.06, 0.365, -0.38, 0.118], [-0.12, 0.34, -0.355, 0.104], [-0.25, 0.27, -0.28, 0.07], [-0.31, 0.24, -0.25, 0.022]],
+  snub: 0.05, around: 28, rows: 16, bend: 0.12, paint: (t, a) => mix(coat('#8fa0c8', '#c3cfe8', '#f2f0ea', 0.62, -0.55, 0.4)(t, a), '#9fb0d4', Math.max(0, t - 0.75) * 2),
+}, (b, k) => {
+  const grey = '#bccae6';
+  // That's no moon: one crater is a little too round, and there is a trench around the middle.
+  for (const s of [1, -1]) {
+    crater(b, k, 0.42, s * 0.92, 0.082, grey);
+    b.use('#ffffff', still);
+    blot(b, k, 0.42, s * 0.92, 0.024, 0.024, '#f4f7ff', { n: 10, lift: 0.006, wobble: 0 });
+    b.use('#ffffff', wet);
+    ribbon(b, k, [[0.3, s * 1.6], [0.6, s * 1.6], [0.96, s * 1.6]], 0.016, '#6f80aa', { n: 18, lift: 0.003, edge: '#e2eaf8' });
+    for (const [t, a, r] of [[0.7, 1.1, 0.045], [0.55, 2.0, 0.05], [0.8, 2.05, 0.036], [0.34, 2.25, 0.03], [0.67, 0.62, 0.026], [0.86, 1.25, 0.022], [0.72, 2.45, 0.022], [0.24, 0.72, 0.024]] as const) crater(b, k, t + (s < 0 ? 0.015 : 0), s * a, r, grey);
+  }
+  const f = { color: '#93a5cd', edge: '#dfe8f8', thick: 0.035 };
+  fin(b, [[-0.07, 0.33], [-0.24, 0.27]], [[-0.21, 0.62], [-0.26, 0.61], [-0.31, 0.45], [-0.31, 0.3]], 8, f);
+  fin(b, [[-0.07, -0.345], [-0.24, -0.28]], [[-0.21, -0.63], [-0.26, -0.62], [-0.31, -0.46], [-0.31, -0.31]], 8, f);
+  // It stops short: a frill where others have a tail.
+  fin(b, [[-0.28, 0.255], [-0.305, 0], [-0.28, -0.265]], [[-0.36, 0.26], [-0.45, 0.17], [-0.485, 0], [-0.45, -0.18], [-0.36, -0.27]], 11, { ...f, notch: 0.22, wave: 0.008 });
+  arms(b, k, 0.4, 1.72, { root: 0.045, to: [[0.08, 0.06], [0.13, 0.02], [0.13, -0.05], [0.07, -0.07]], sweep: 1.1, droop: 0, n: 6 }, { ...f, thick: 0.016 });
+  eyes(b, k, 0.19, 1.18, 0.062, { iris: '#5f78c8', lid: '#a9b9dc', open: 0.6, mood: -0.3, under: 0.2, pupil: 0.5 });
+  lips(b, k, { y: -0.03, from: 0.36, wide: 0.75, smile: -0.012, r: 0.016, color: '#e8a0b4' });
 });
+
+const requin = fish(1012, {
+  line: [[0.5, 0.034, 0.0, 0.026], [0.44, 0.074, -0.028, 0.062], [0.32, 0.122, -0.086, 0.106], [0.14, 0.162, -0.142, 0.132], [-0.06, 0.138, -0.128, 0.108], [-0.24, 0.062, -0.06, 0.054], [-0.38, 0.026, -0.024, 0.026]],
+  snub: 0.05, bend: -0.24, paint: coat('#4a6a92', '#6f93bc', '#fbf8f0', 0.55, -0.12, 0.09),
+}, (b, k, paint) => {
+  gills(b, k, 0.31, paint, { n: 4, gap: 0.028, from: 1.05, to: 1.85, bulge: 0.012, wide: 0.007 });
+  const jaw = (d: number): Point[] => [[0.265 + d, 1.72], [0.2 + d, 2.1], [0.155 + d, 2.65], [0.145 + d, Math.PI], [0.155 + d, Math.PI * 2 - 2.65], [0.2 + d, Math.PI * 2 - 2.1], [0.265 + d, Math.PI * 2 - 1.72]];
+  // Rows of teeth he would rather nobody noticed.
+  b.use('#ffffff', still);
+  ribbon(b, k, jaw(0), 0.034, '#8a2f48', { n: 21, lift: 0.004, edge: '#4a1a34' });
+  grin(b, k, jaw(-0.014), 13, 0.022, [0, 0, -1]);
+  grin(b, k, jaw(0.016), 11, 0.017, [0, 0, 1]);
+  b.use('#ffffff', wet);
+  ribbon(b, k, jaw(-0.021), 0.014, '#dfe4ea', { n: 19, lift: 0.009 });
+  ribbon(b, k, jaw(0.022), 0.016, '#ffffff', { n: 19, lift: 0.01 });
+  const f = { color: '#5f84ae', edge: '#3f5f88', ray: '#56789f', notch: 0.015, rim: 0.1 };
+  fin(b, [[0.13, 0.15], [-0.05, 0.13]], [[-0.02, 0.335], [-0.055, 0.32], [-0.06, 0.22], [-0.09, 0.15]], 7, { ...f, thick: 0.03 });
+  fin(b, [[-0.22, 0.062], [-0.28, 0.045]], [[-0.27, 0.105], [-0.3, 0.09], [-0.31, 0.05]], 4, f);
+  fin(b, [[-0.2, -0.07], [-0.27, -0.05]], [[-0.26, -0.115], [-0.29, -0.1], [-0.3, -0.055]], 4, f);
+  // The upper half of the tail does most of the work.
+  fin(b, [[-0.33, 0.03], [-0.38, 0], [-0.34, -0.026]], [[-0.5, 0.29], [-0.475, 0.2], [-0.43, 0.07], [-0.42, 0.0], [-0.44, -0.08], [-0.455, -0.15]], 10, { ...f, thick: 0.03 });
+  arms(b, k, 0.56, 2.6, { root: 0.03, to: [[0.1, -0.02], [0.09, -0.06], [0.04, -0.06]], sweep: 0.9, droop: 0.2, n: 4 }, f);
+  // Both hands to his cheeks.
+  pair(b, () => web(b, [[0.1, -0.075, 0.13], [0.108, -0.085, 0.1], [0.106, -0.095, 0.07], [0.1, -0.105, 0.04], [0.09, -0.11, 0.015]], [[0.128, -0.02, 0.33], [0.142, -0.05, 0.315], [0.15, -0.085, 0.28], [0.152, -0.115, 0.22], [0.14, -0.135, 0.15]], { ...f, thick: 0.026, bow: [0.035, -0.02, 0] }));
+  b.use('#ffffff', still);
+  for (const s of [1, -1]) blot(b, k, 0.215, s * 1.52, 0.036, 0.022, '#ff9aa0', { n: 12, lift: 0.004, edge: '#d99ab0', rings: 2 });
+  eyes(b, k, 0.17, 1.02, 0.045, { iris: '#38608a', lid: '#4a6a92', open: 0.74, mood: -0.55, under: 0.15, pupil: 0.58, size: 0.9, look: [0.1, -0.12] });
+  pair(b, () => b.use('#33496a', still).move(0.03, 0.045, 0.478, () => b.ball(0.006, 0.005, 0.009)));
+});
+
 const baudroie = (): MeshData => {
   const b = new Builder(1013);
-  b.use('#5a4668', matte).move(0, 0, 0.06, () => b.ball(0.29, 0.29, 0.34, { detail: 3, rough: 0.02 }));
-  b.use('#3a1c30', still).move(0, -0.06, 0.3, () => b.ball(0.2, 0.12, 0.12, { detail: 2 }));
-  b.move(0, 0.035, 0.4, () => teeth(b, 7, 0.3, 0.08, false));
-  b.move(0, -0.15, 0.39, () => teeth(b, 7, 0.28, 0.09, true));
-  b.use('#6d567c', matte);
-  fin(b, [[-0.2, 0.04], [-0.5, 0.18], [-0.42, 0], [-0.5, -0.18], [-0.2, -0.04]], 0.04);
-  fin(b, [[-0.02, 0.27], [-0.16, 0.4], [-0.22, 0.2]], 0.03);
-  pair((s) => b.move(s * 0.27, -0.06, 0.0, () => b.ball(0.02, 0.07, 0.09)));
-  pair((s) => b.move(s * 0.14, 0.13, 0.3, () => b.size(s, 1, 1, () => b.turn(-0.8, () => eyeball(b, 0.055)))));
-  // The street lamp.
-  b.use('#3b2f45', matte).tube([[0, 0.26, 0.12], [0, 0.46, 0.2], [0, 0.5, 0.36], [0, 0.44, 0.44]], [0.022, 0.016, 0.014, 0.012], 7);
-  b.use('#2b2430', still).move(0, 0.4, 0.45, () => b.cylinder(0.065, 0.02, 0.05, 10));
-  b.use('#ffe58a', { ...still, glow: 2 }).move(0, 0.375, 0.45, () => b.ball(0.055, 0.055, 0.055, { detail: 2 }));
-  return b.build(0.1);
-};
-const sousMarin = (): MeshData => {
-  const b = new Builder(1014);
-  b.use('#f7cf2f', matte).size(0.82, 1, 1, () => b.pitch(Math.PI / 2, () => b.lathe([[0, -0.4], [0.07, -0.38], [0.15, -0.26], [0.2, -0.08], [0.21, 0.14], [0.19, 0.32], [0.12, 0.45], [0, 0.5]], 22)));
-  b.use('#e4572e', still).size(0.83, 1.01, 1, () => b.pitch(Math.PI / 2, () => { b.lathe([[0.2, -0.09], [0.213, -0.04]], 22); }));
-  b.use('#f7cf2f', matte).move(0, 0.17, 0.04, () => b.size(0.7, 1, 1.3, () => b.lathe([[0.09, 0], [0.09, 0.12], [0.07, 0.15], [0, 0.155]], 16)));
-  b.use('#e4572e', still).move(0, 0.3, 0.08, () => b.tube([[0, 0, 0], [0, 0.12, 0], [0, 0.13, 0.05]], 0.014, 6));
-  for (const z of [-0.14, 0.04, 0.22]) pair((s) => b.move(s * 0.16, 0.03, z, () => b.roll(-s * Math.PI / 2, () => { b.use('#c8a020', still).cylinder(0.055, 0.052, 0.018, 14); b.use('#bfe6f5', { ...still, glow: 2 }).move(0, 0.012, 0, () => b.cylinder(0.038, 0.036, 0.012, 14)); })));
-  b.use('#3f9ec4', matte);
-  fin(b, [[-0.3, 0.08], [-0.46, 0.2], [-0.42, 0]], 0.03);
-  fin(b, [[-0.3, -0.08], [-0.46, -0.2], [-0.42, 0]], 0.03);
-  b.use('#e0b24a', still).move(0, 0, -0.44, () => { b.ball(0.026); for (let k = 0; k < 3; k++) b.roll((k * Math.PI * 2) / 3, () => b.move(0, 0.065, 0, () => b.turn(0.5, () => b.ball(0.026, 0.055, 0.009)))); });
-  return b.build(0.15);
-};
-const ancien = (): MeshData => {
-  const b = new Builder(1015);
-  const skin = '#5b9a6a';
-  b.use(skin, matte).move(0, -0.14, -0.03, () => b.ball(0.2, 0.23, 0.18, { detail: 3 }));
-  b.use('#8cc490', still).move(0, -0.17, 0.05, () => b.ball(0.14, 0.17, 0.12, { detail: 2 }));
-  b.use(skin, matte).move(0, 0.2, 0.02, () => b.ball(0.23, 0.24, 0.23, { detail: 3 }));
-  for (let k = 0; k < 5; k++) {
-    const x = (k - 2) * 0.062;
-    b.use(k % 2 ? '#4f8a5e' : '#6aa878', matte).tube([[x * 0.9, 0.12, 0.2], [x * 1.25, 0, 0.26], [x * 1.4, -0.1, 0.25], [x * 1.7, -0.13, 0.31]], [0.036, 0.03, 0.021, 0.008], 7);
-  }
-  pair((s) => {
-    b.move(s * 0.1, 0.23, 0.2, () => b.size(s, 1, 1, () => b.turn(-1.0, () => { b.use('#ffd84a', { ...still, glow: 2 }).ball(0.04, 0.062, 0.062, { detail: 2 }); b.use('#1f1a18', still).move(0.028, 0, 0.006, () => b.ball(0.02, 0.045, 0.014)); })));
-    b.use(skin, matte).tube([[s * 0.16, -0.04, 0.02], [s * 0.27, -0.12, 0.08], [s * 0.22, -0.15, 0.17]], [0.05, 0.042, 0.03], 7);
-    b.move(s * 0.11, -0.35, 0.05, () => b.ball(0.075, 0.05, 0.11, { detail: 2 }));
-    b.use('#3f7450', matte).move(s * 0.13, 0.02, -0.17, () => b.turn(-s * 0.5, () => b.size(s, 1, 1, () => b.slab([[0, -0.08], [0.08, 0.06], [0.2, 0.2], [0.24, 0.07], [0.19, 0.02], [0.2, -0.05], [0.12, -0.06]], 0.02))));
+  const skin = coat('#46306e', '#7b52a4', '#c79acb', 0.45, -0.45, 0.4);
+  const k = trunk({
+    line: [[0.3, 0.06, -0.21, 0.205], [0.26, 0.13, -0.25, 0.24], [0.15, 0.235, -0.3, 0.285], [-0.02, 0.25, -0.28, 0.275], [-0.17, 0.165, -0.19, 0.17], [-0.29, 0.07, -0.08, 0.07], [-0.36, 0.045, -0.05, 0.026]],
+    snub: 0, relief: (t, a) => 0.007 * Math.sin(t * 31) * Math.sin(a * 5 + t * 9),
   });
-  return b.build(0.2);
+  b.use('#ffffff', wet);
+  cover(b, k, skin, { rows: 18, around: 26, open: true });
+  b.use('#ffffff', still);
+  gullet(b, k, 0.24, '#c4527a', '#3a1034', 26);
+  // An enormous mouth, the lower jaw well ahead of the other.
+  const lip = (a: number, ahead: number): Vec3 => { const p = k.at(0, a); return [p[0], p[1], p[2] + ahead]; };
+  const [above, below] = [[1.85, 1.2, 0.6, 0, -0.6, -1.2, -1.85].map((a) => lip(a, 0.012)), [1.7, 2.1, 2.6, Math.PI, -2.6, -2.1, -1.7].map((a, j) => lip(a, 0.01 + 0.055 * Math.sin((j / 6) * Math.PI)))];
+  b.use('#ffffff', wet);
+  limb(b, above, [0.02, 0.03, 0.034, 0.03, 0.02], (f, a) => (Math.sin(a) < -0.3 ? '#b0608e' : '#7b52a4'), { around: 8, n: 17 });
+  limb(b, below, [0.02, 0.042, 0.052, 0.042, 0.02], (f, a) => (Math.sin(a) > 0.4 ? '#c878a4' : '#8f62b4'), { around: 8, n: 19 });
+  b.move(0, -0.17, 0.2, () => b.pitch(-0.12, () => lump(b, [0.1, 0.035, 0.13], (v) => (Math.abs(v[0]) < 0.15 ? '#d8557c' : '#f0799a'), { rows: 7, around: 12 })));
+  // No two teeth agree.
+  const along = (line: readonly Vec3[], n: number): Vec3[] => through(line, n + 2).slice(1, -1);
+  along(above, 11).forEach((p, j) => { const h = [0.05, 0.085, 0.045, 0.11, 0.055, 0.04, 0.075, 0.12, 0.05, 0.09, 0.05][j]; fang(b, [p[0], p[1] - 0.012, p[2] + 0.01], [p[0] * 0.94, p[1] - 0.02 - h, p[2] + 0.02], 0.0115, '#fff6dc', [0, 0, 0.014]); });
+  along(below, 10).forEach((p, j) => { const h = [0.06, 0.1, 0.05, 0.075, 0.12, 0.05, 0.1, 0.055, 0.09, 0.05][j]; fang(b, [p[0], p[1] + 0.03, p[2]], [p[0] * 0.95, p[1] + 0.042 + h, p[2] - 0.004], 0.0115, '#fff6dc', [0, 0, 0.014]); });
+  b.use('#ffffff', wet);
+  for (const [t, a, r] of [[0.3, 0.4, 0.016], [0.36, 0.9, 0.012], [0.45, 0.55, 0.018], [0.52, 1.1, 0.014], [0.6, 0.4, 0.012], [0.3, 1.35, 0.013], [0.42, 1.5, 0.017], [0.35, 2.0, 0.012], [0.24, 1.75, 0.01], [0.58, 1.6, 0.012], [0.68, 0.9, 0.012]] as const) for (const s of [1, -1]) thorn(b, k, t + s * 0.01, s * a, r, r * 1.3, '#8f62b4', { sides: 6, tip: '#e0a8dc' });
+  const f = { color: '#8a5bb0', edge: '#e6a6d0', notch: 0.2, thick: 0.03 };
+  fin(b, [[-0.02, 0.24], [-0.2, 0.13]], [[-0.1, 0.38], [-0.18, 0.37], [-0.24, 0.29], [-0.26, 0.18]], 6, f);
+  fin(b, [[-0.13, -0.21], [-0.25, -0.1]], [[-0.2, -0.32], [-0.27, -0.27], [-0.3, -0.15]], 5, f);
+  tail(b, -0.36, 0.045, [[-0.47, 0.19], [-0.5, 0.1], [-0.51, 0], [-0.5, -0.1], [-0.47, -0.19]], 8, f);
+  arms(b, k, 0.5, 1.75, { root: 0.045, to: [[0.13, 0.05], [0.17, 0], [0.16, -0.06], [0.09, -0.1]], sweep: 1, droop: 0.3, n: 6 }, f);
+  // Reading glasses, for the last chapter.
+  const [t, a, r] = [0.2, 0.62, 0.066];
+  eyes(b, k, t, a, r, { iris: '#e8a03a', lid: '#5e3f86', open: 0.6, mood: -0.3, under: 0.2, pupil: 0.44, look: [0, -0.18] }, { turn: 1.5, sink: 0.05 });
+  const [p, n] = [k.at(t, a), k.out(t, a)];
+  const face: Vec3 = [n[0] * 0.55, n[1] * 0.1, n[2] * 0.5 + 1.5];
+  pair(b, () => {
+    b.use('#f2c14e', wet);
+    seat(b, [p[0] + 0.012, p[1] + 0.004, p[2] + 0.062], face, [0, 1, 0], () => ring(b, 0.064, 0.0065, 20));
+    limb(b, [[p[0] + 0.074, p[1] + 0.012, p[2] + 0.048], [p[0] + 0.105, p[1] + 0.02, p[2] - 0.02], [p[0] + 0.105, p[1] - 0.01, p[2] - 0.09]], [0.0055, 0.005], '#f2c14e', { around: 5, n: 6 });
+  });
+  b.use('#f2c14e', wet);
+  limb(b, [[-p[0] + 0.05, p[1] + 0.012, p[2] + 0.074], [0, p[1] + 0.034, p[2] + 0.095], [p[0] - 0.05, p[1] + 0.012, p[2] + 0.074]], [0.0055, 0.0055], '#f2c14e', { around: 5, n: 7 });
+  // A proper lampshade, with its fringe and its little chain.
+  const [y, z] = [0.43, 0.39];
+  b.use('#ffffff', wet);
+  limb(b, [[0, 0.24, 0.1], [0, 0.4, 0.12], [0, 0.49, 0.22], [0, 0.5, 0.33], [0, y, z]], [0.024, 0.016, 0.011, 0.008, 0.007], (q) => mix('#5e3f86', '#e6a6d0', q * q), { around: 7, n: 13 });
+  b.move(0, y, z, () => {
+    const around = 28;
+    const hoop = (r: number, h: number, pleat = 0.035): Vec3[] => Array.from({ length: around + 1 }, (_, s) => { const g = (s / around) * Math.PI * 2; const q = r * (1 + (s % 2 ? pleat : -pleat)); return [Math.sin(g) * q, h, Math.cos(g) * q]; });
+    const [cloth, trim] = ['#ffdf9a', '#e0486c'];
+    b.use('#ffffff', still);
+    b.skin([hoop(0.108, -0.122, 0), hoop(0.108, -0.106, 0), hoop(0.104, -0.106), hoop(0.05, 0.004), hoop(0.05, 0.004, 0), hoop(0.05, 0.014, 0), hoop(0, 0.02, 0)], (q, s) => (q < 2 || q > 3 ? trim : s % 2 ? lift(cloth, 0.35) : dim(cloth, 0.08)));
+    for (let s = 0; s < 22; s++) { const g = (s / 22) * Math.PI * 2; b.move(Math.sin(g) * 0.106, -0.118, Math.cos(g) * 0.106, () => b.use(s % 2 ? trim : '#ffc85a', still).cylinder(0.0035, 0.0065, -0.022, 4)); }
+    b.use('#ffffff', { ...still, glow: 2 }).skin([hoop(0.046, 0, 0), hoop(0.1, -0.104, 0), hoop(0.104, -0.12, 0)], (q) => ['#c88a2c', '#a8702a', '#7c4c22'][q]);
+    b.use('#d8a03c', { ...still, glow: 2 }).move(0, -0.06, 0, () => b.ball(0.034, 0.042, 0.034, { detail: 2 }));
+    b.use('#f2c14e', still);
+    limb(b, [[0.03, -0.05, 0.03], [0.034, -0.13, 0.034], [0.034, -0.165, 0.034]], [0.003, 0.003], '#f2c14e', { around: 4, n: 4 });
+    b.move(0.034, -0.172, 0.034, () => b.ball(0.009, 0.011, 0.009, { detail: 1 }));
+  });
+  return curl(b.build(0.35), 0.16);
 };
 
-// ------------------------------------------------------------ where it is cold
+// ------------------------------------------------------- in cold water
 
-const hareng = fishy(1016, { h: 0.12, skin: [[0, '#8fc4dc']], belly: '#f4fbff', fin: '#6ba8c6', tail: [0.18, 0.14, 0.6], back: [0.42, 0.13, 0.07], lips: '#cfe8f2' }, (b, s) => {
-  b.use('#f8fdff', still);
-  for (let k = 0; k < 7; k++) b.move(((k % 3) - 1) * 0.02, s.half(0.25 + k * 0.09) * 0.93, s.z(0.25 + k * 0.09), () => b.ball(0.035, 0.022, 0.045, { rough: 0.05 }));
-  for (let k = 0; k < 4; k++) b.move(0, -s.half(0.34 + k * 0.12) * 1.12, s.z(0.34 + k * 0.12), () => b.size(1, -1, 1, () => b.cylinder(0.014, 0, 0.055 + (k % 2) * 0.03, 5)));
+const hareng = fish(1021, {
+  line: [[0.5, 0.0, -0.034, 0.03], [0.42, 0.048, -0.07, 0.05], [0.3, 0.086, -0.108, 0.068], [0.1, 0.1, -0.132, 0.074], [-0.1, 0.082, -0.108, 0.058], [-0.25, 0.042, -0.05, 0.03], [-0.35, 0.022, -0.024, 0.013]],
+  snub: 0.08, paint: coat('#3f86b8', '#a8dcec', '#fbfaf4', 0.42, -0.3, 0.24), bend: -0.18,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.3, to: 0.94, size: 0.054, low: 2.1, rim: 0.2 });
+  gills(b, k, 0.24, paint, { bulge: 0.045 });
+  // Frost on his back, icicles underneath.
+  b.use('#ffffff', still);
+  for (const [t, a, rt, ra] of [[0.42, 0.12, 0.06, 0.04], [0.53, -0.3, 0.045, 0.03], [0.62, 0.2, 0.05, 0.03], [0.76, -0.1, 0.045, 0.024], [0.88, 0.1, 0.035, 0.018]] as const) blot(b, k, t, a, rt, ra, '#ffffff', { n: 12, rings: 2, lift: 0.014, wobble: 0.24, edge: '#d4f0fa' });
+  b.use('#ffffff', wet);
+  for (const [t, a, h] of [[0.42, 2.9, 0.06], [0.48, 3.3, 0.095], [0.54, 3.0, 0.05], [0.66, 3.2, 0.075], [0.72, 3.0, 0.045], [0.84, 3.14, 0.05]] as const) thorn(b, k, t, a, 0.011, h, '#8fd4ee', { sides: 6, tip: '#f4fdff' });
+  const f = { color: '#79c0de', edge: '#f0fbff' };
+  fin(b, [[0.03, 0.095], [-0.1, 0.078]], [[-0.02, 0.19], [-0.07, 0.16], [-0.14, 0.11]], 6, f);
+  tail(b, -0.35, 0.023, [[-0.5, 0.17], [-0.45, 0.075], [-0.415, 0], [-0.45, -0.075], [-0.5, -0.17]], 9, f);
+  arms(b, k, 0.31, 2.0, { root: 0.018, to: [[0.1, -0.02], [0.1, -0.06], [0.05, -0.05]], droop: 0.5, n: 4 }, f);
+  arms(b, k, 0.55, 2.7, { root: 0.012, to: [[0.05, -0.02], [0.05, -0.04], [0.02, -0.03]], droop: 0.3, n: 3 }, f);
+  // The game is afoot: a magnifying glass, a tweed cap with two peaks, and a pipe for bubbles.
+  const [t, a] = [0.135, 1.2];
+  eyes(b, k, t, a, 0.038, { iris: '#c88a3a', lid: '#6fb4d6', open: 0.55, mood: 0.2, pupil: 0.44 }, { each: (s) => (s < 0 ? { r: 0.05, open: 0.9, pupil: 0.36 } : {}) });
+  const [p, n] = [k.at(t, -a, 0.034), k.out(t, -a)];
+  b.use('#e8b440', wet);
+  seat(b, p, [n[0], n[1] * 0.55, n[2] * 0.5 + 0.25], [0, 1, 0], () => {
+    ring(b, 0.058, 0.0075, 20);
+    limb(b, [[0, -0.062, -0.012], [0, -0.09, -0.02]], [0.007, 0.007], '#e8b440', { around: 6, n: 3 });
+    limb(b, [[0, -0.088, -0.02], [0, -0.17, -0.044]], [0.01, 0.013], '#7a4a2c', { around: 7, n: 4 });
+  });
+  const tweed = (v: Vec3): string => { const [q, w] = [Math.round((Math.atan2(v[0], v[2]) / Math.PI) * 9), Math.round((Math.acos(v[1]) / Math.PI) * 10)]; return w % 3 === 0 ? (q % 3 ? '#8a5c38' : '#6a4028') : q % 3 ? '#d2a86c' : '#a8764a'; };
+  onHead(b, k, 0.19, 0.16, () => {
+    b.use('#ffffff', still);
+    b.move(0, -0.006, 0, () => lump(b, [0.066, 0.062, 0.078], tweed, { rows: 10, around: 18 }));
+    for (const s of [1, -1]) b.move(0, 0.0, s * 0.082, () => b.pitch(s * 0.32, () => lump(b, [0.045, 0.008, 0.045], '#7a5636', { rows: 5, around: 12 })));
+    pair(b, () => b.move(0.058, 0.022, 0, () => b.roll(0.42, () => lump(b, [0.012, 0.042, 0.036], '#a07a4e', { rows: 6, around: 10 }))));
+    b.move(0, 0.062, 0, () => { b.use('#e0486c', still).ball(0.01); pair(b, () => b.move(0.022, 0.003, 0, () => b.roll(0.25, () => b.ball(0.018, 0.007, 0.011, { detail: 1 })))); });
+  });
+  b.use('#ffffff', wet);
+  limb(b, [[0.02, -0.026, 0.478], [0.045, -0.05, 0.5], [0.075, -0.085, 0.49]], [0.006, 0.007, 0.009], '#6a3a22', { around: 6, n: 7 });
+  b.move(0.078, -0.09, 0.488, () => b.use('#a8623a', wet).lathe([[0, -0.012], [0.014, -0.008], [0.02, 0.008], [0.019, 0.026], [0.014, 0.026], [0.012, 0.018], [0, 0.017]], 12));
+  b.use('#e8f8ff', wet);
+  for (const [x, y, z, r] of [[0.08, -0.05, 0.488, 0.009], [0.09, -0.02, 0.482, 0.013], [0.082, 0.02, 0.488, 0.0075]] as const) b.move(x, y, z, () => b.ball(r));
+  lips(b, k, { y: -0.018, from: 0.4, wide: 1.1, smile: 0.012, r: 0.007, color: '#8fcbe0' });
 });
-const saumon = fishy(1017, { h: 0.145, skin: [[0, '#e8836a']], belly: '#ffd9c4', fin: '#c4604c', tail: [0.17, 0.16, 0.45], back: [0.42, 0.14, 0.08], lips: '#f2b0a0' }, (b, s) => {
-  // A climbing rope, a hat with a feather.
-  b.use('#f2c23c', still);
-  for (const t of [0.5, 0.545, 0.59]) b.size(s.w + 0.03, 1, 1, () => b.move(0, 0, s.z(t), () => b.pitch(Math.PI / 2, () => b.lathe([[s.half(t) * 0.99, -0.014], [s.half(t) * 1.07, 0], [s.half(t) * 0.99, 0.014]], 18))));
-  b.use('#3f7a4a', still).move(0, s.half(0.14) * 0.74, s.z(0.14), () => b.pitch(-0.35, () => { b.lathe([[0, 0], [0.1, 0], [0.1, 0.014], [0.058, 0.02], [0.05, 0.085], [0, 0.095]], 16); }));
-  b.use('#e4572e', still).move(0.05, s.half(0.14) * 0.74 + 0.04, s.z(0.14) - 0.02, () => b.pitch(-0.7, () => b.ball(0.008, 0.07, 0.02)));
-});
-const narval = fishy(1018, { h: 0.15, w: 0.84, nose: 0.3, hump: 0.4, skin: [[0, '#9fb2c8']], belly: '#f3f6f9', fin: '#8296ae', tail: [0.14, 0.15, 0.5], eye: 0.036, up: 0.01 }, (b, s) => {
-  b.use('#7c90a8', still);
-  for (const [t, y] of [[0.4, 0.08], [0.5, 0.05], [0.58, 0.08], [0.68, 0.03], [0.34, 0.1]] as const) pair((q) => b.move(q * s.half(t) * s.w * 0.72, y, s.z(t), () => b.ball(0.022, 0.018, 0.026)));
-  // The horn turns on itself.
-  b.use('#fff3dd', matte).tube([[0, 0.03, 0.17], [0, 0.06, 0.5]], [0.026, 0.003], 8);
-  b.use('#e0c890', still);
-  for (let k = 0; k < 7; k++) b.move(0, 0.033 + k * 0.0037, 0.19 + k * 0.04, () => b.pitch(0.35, () => b.pitch(Math.PI / 2, () => b.lathe([[0.024 - k * 0.0029, -0.005], [0.031 - k * 0.0031, 0], [0.024 - k * 0.0029, 0.005]], 9))));
-  b.use('#40506e', still).tube([[-0.04, -0.055, 0.185], [0, -0.065, 0.196], [0.04, -0.055, 0.185]], 0.006, 5);
-});
-const omble = fishy(1019, { h: 0.14, skin: [[0, '#5e8f8a']], belly: '#f2b28a', fin: '#e07a4a', tail: [0.18, 0.15, 0.35], back: [0.42, 0.15, 0.08], lips: '#cfe0dc' }, (b, s) => {
-  b.use('#ffd9b8', still);
-  for (const [t, y] of [[0.36, 0.07], [0.46, 0.03], [0.52, 0.08], [0.62, 0.045], [0.7, 0.02], [0.4, 0.0]] as const) pair((q) => b.move(q * s.half(t) * s.w * 0.86, y, s.z(t), () => b.ball(0.012, 0.014, 0.016, { detail: 1 })));
-  // A bobble scarf.
-  b.use('#d8344a', still).size(s.w + 0.05, 1, 1, () => b.move(0, 0, s.z(0.32), () => b.pitch(Math.PI / 2, () => b.lathe([[s.half(0.32) * 0.98, -0.034], [s.half(0.32) * 1.09, -0.02], [s.half(0.32) * 1.09, 0.02], [s.half(0.32) * 0.98, 0.034]], 18))));
-  b.move(0.095, -0.08, s.z(0.36), () => b.pitch(0.5, () => b.box(0.02, 0.15, 0.06, { bevel: 0.005, middle: true })));
-});
-const contrebandier = (): MeshData => {
-  const b = new Builder(1020);
-  b.use('#5d6670', matte).box(0.62, 1, 0.14, { bevel: 0.03, middle: true });
-  b.use('#3e454d', still);
-  pair((s) => { b.move(s * 0.31, 0, 0, () => b.box(0.05, 0.86, 0.17, { bevel: 0.01, middle: true })); for (let k = 0; k < 4; k++) b.use(['#e4572e', '#ffd84a', '#7ac74f', '#4fb4cf'][k], { ...still, glow: 2 }).move(s * 0.34, 0.24 - k * 0.14, 0.03, () => b.box(0.012, 0.06, 0.05, { bevel: 0, middle: true })); b.use('#3e454d', still); });
-  // A little man in relief, both hands up, quite sure of himself.
-  b.use('#76818c', matte).move(0, 0, 0.05, () => {
-    b.move(0, 0.26, 0, () => { b.ball(0.12, 0.135, 0.08, { detail: 2 }); });
-    b.move(0, -0.06, 0, () => b.ball(0.15, 0.2, 0.07, { detail: 2 }));
-    pair((s) => {
-      b.tube([[s * 0.13, 0.04, 0.01], [s * 0.2, 0.0, 0.04], [s * 0.17, 0.12, 0.06]], [0.04, 0.036, 0.03], 7);
-      b.move(s * 0.165, 0.16, 0.065, () => b.ball(0.04, 0.05, 0.025));
-      b.tube([[s * 0.07, -0.2, 0], [s * 0.075, -0.4, 0.01]], [0.055, 0.045], 7);
+
+const saumon = fish(1022, {
+  line: [[0.49, 0.014, -0.02, 0.024], [0.42, 0.056, -0.066, 0.052], [0.3, 0.108, -0.114, 0.076], [0.1, 0.132, -0.142, 0.088], [-0.1, 0.106, -0.114, 0.066], [-0.26, 0.05, -0.052, 0.034], [-0.35, 0.036, -0.036, 0.018]],
+  snub: 0.08, paint: coat('#c23f3a', '#f4745c', '#ffe0c0', 0.46, -0.3, 0.26), bend: 0.24,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.32, to: 0.92, size: 0.066, low: 2.0, rim: 0.14 });
+  gills(b, k, 0.245, paint, { bulge: 0.05 });
+  for (const [t, a] of [[0.3, 0.55], [0.36, 0.3], [0.62, 0.35], [0.67, 0.75], [0.72, 0.4], [0.78, 0.7], [0.83, 0.35], [0.33, 0.9], [0.6, 0.95], [0.88, 0.65]] as const) for (const s of [1, -1]) blot(b, k, t, s * a, 0.011, 0.011, '#7c2436', { lift: 0.0078, n: 7 });
+  const f = { color: '#e0564a', edge: '#ffd0a0' };
+  fin(b, [[0.03, 0.128], [-0.11, 0.1]], [[-0.02, 0.24], [-0.08, 0.215], [-0.15, 0.14]], 7, f);
+  fin(b, [[-0.24, 0.056], [-0.27, 0.047]], [[-0.29, 0.1], [-0.31, 0.085], [-0.3, 0.06]], 3, f);
+  fin(b, [[-0.13, -0.1], [-0.24, -0.056]], [[-0.18, -0.18], [-0.24, -0.145], [-0.28, -0.075]], 5, f);
+  tail(b, -0.35, 0.035, [[-0.5, 0.18], [-0.475, 0.09], [-0.455, 0], [-0.475, -0.09], [-0.5, -0.18]], 9, f);
+  arms(b, k, 0.31, 2.0, { root: 0.022, to: [[0.12, -0.02], [0.12, -0.07], [0.06, -0.06]], droop: 0.5, n: 5 }, f);
+  arms(b, k, 0.56, 2.65, { root: 0.016, to: [[0.07, -0.02], [0.07, -0.05], [0.03, -0.04]], droop: 0.3, n: 4 }, f);
+  // The hooked jaw of those who swim up every river.
+  b.use('#ffffff', wet);
+  limb(b, [[0, -0.02, 0.43], [0, -0.018, 0.49], [0, 0.0, 0.515]], [0.026, 0.017, 0.007], (q) => mix('#f4886a', '#ffc49a', q), { around: 8, n: 6 });
+  lips(b, k, { y: -0.004, from: 0.38, wide: 1.0, smile: -0.012, r: 0.009, color: '#f9a088' });
+  // Roped up: there is a waterfall left, and it is Monday.
+  b.use('#ffffff', still);
+  for (const [t, tilt] of [[0.42, 0.016], [0.452, -0.012]] as const) belt(b, k, t, 0.026, 0.022, (u, a) => (Math.sin(a * 11 + u * 5) > 0 ? '#ffd35a' : '#e08a2c'), { around: 33, tilt, round: true });
+  const side = k.at(0.45, -1.75, 0.024);
+  b.use('#c8d2da', wet).move(...side, () => b.turn(0.1, () => { seat(b, [0, 0, 0], [1, 0, 0], [0, 1, 0], () => b.size(1, 1.35, 1, () => ring(b, 0.02, 0.0045, 14))); }));
+  // His ice axe, along the flank.
+  const [head, foot] = [k.at(0.5, -1.05, 0.03), k.at(0.82, -1.6, 0.03)];
+  limb(b, [head, k.at(0.66, -1.3, 0.024), foot], [0.009, 0.009, 0.007], '#a8683a', { around: 6, n: 8 });
+  b.use('#dfe7ee', wet);
+  const pick: Vec3[] = [k.at(0.56, -0.62, 0.02), k.at(0.52, -0.8, 0.034), head, k.at(0.485, -1.4, 0.034), k.at(0.49, -1.62, 0.028)];
+  limb(b, pick, [0.003, 0.01, 0.012, 0.012, 0.016], '#dfe7ee', { around: 6, n: 11, flat: 0.6 });
+  // An alpine hat, its cord, its feather.
+  onHead(b, k, 0.175, 0.2, () => {
+    b.use('#3f8a52', still).move(0, -0.008, 0, () => {
+      b.size(0.9, 1, 1.1, () => b.lathe([[0.04, -0.004], [0.088, 0.0], [0.092, 0.006], [0.086, 0.01], [0.06, 0.012], [0.057, 0.02], [0.05, 0.06], [0.038, 0.074], [0.02, 0.068], [0, 0.062]], 20));
+      b.use('#f6d8a0', still).size(0.9, 1, 1.1, () => b.lathe([[0.058, 0.012], [0.063, 0.017], [0.0615, 0.026], [0.056, 0.029]], 20));
+      b.use('#ffffff', still);
+      const quill: Vec3[] = [[0.052, 0.02, -0.01], [0.062, 0.08, -0.03], [0.06, 0.15, -0.085]];
+      limb(b, quill, [0.0025, 0.017, 0.013, 0.002], (q) => (q > 0.72 ? '#ffffff' : q > 0.62 ? '#3a5aa8' : '#e4402e'), { around: 6, n: 11, flat: 0.22, up: [1, 0.2, 0] });
     });
   });
-  b.use('#4a525b', still);
-  pair((s) => b.move(s * 0.045, 0.275, 0.122, () => b.ball(0.022, 0.012, 0.012)));
-  b.tube([[-0.04, 0.2, 0.12], [0.01, 0.188, 0.126], [0.05, 0.21, 0.118]], 0.007, 5);
+  eyes(b, k, 0.13, 1.25, 0.04, { iris: '#4f8f5a', lid: '#e8604e', open: 0.7, mood: 0.3, pupil: 0.46, look: [0.4, 0.15] });
+});
+
+const narval = (): MeshData => {
+  const b = new Builder(1023);
+  const wash = coat('#7f9ed0', '#b9cdea', '#fdf9f4', 0.35, -0.3, 0.4);
+  const k = trunk({ line: [[0.25, 0.05, -0.09, 0.07], [0.2, 0.115, -0.13, 0.115], [0.08, 0.148, -0.165, 0.148], [-0.08, 0.13, -0.145, 0.13], [-0.24, 0.06, -0.07, 0.066], [-0.36, 0.022, -0.026, 0.034], [-0.4, 0.012, -0.014, 0.034]], snub: 0.17 });
+  b.use('#ffffff', wet);
+  cover(b, k, wash, { rows: 18, around: 26 });
+  for (const [t, a, r] of [[0.32, 0.35, 0.026], [0.4, 0.8, 0.02], [0.47, 0.2, 0.03], [0.5, 0.95, 0.016], [0.57, 0.55, 0.024], [0.65, 0.15, 0.018], [0.7, 0.8, 0.017], [0.77, 0.4, 0.014], [0.36, 1.2, 0.013], [0.6, 1.2, 0.012], [0.44, 1.35, 0.01]] as const) for (const s of [1, -1]) blot(b, k, t + s * 0.008, s * a, r, r * 0.8, '#6484be', { n: 11, wobble: 0.22, edge: '#7a98cc' });
+  // A horn turned like a sugar stick, and the ring of a unicorn that has made it.
+  const twist = (f: number, a: number): number => Math.cos(a * 2 - f * 46);
+  limb(b, [[0, 0.03, 0.2], [0, 0.045, 0.36], [0, 0.065, 0.515]], [0.024, 0.017, 0.0025], (f, a) => (twist(f, a) > 0 ? mix('#fff0cc', '#ffffff', f) : mix('#e8a24c', '#f6cf86', f)), { around: 10, n: 36, swell: (f, a) => 0.13 * twist(f, a) });
+  b.use('#f2c14e', wet).move(0, 0.032, 0.238, () => b.turn(-Math.PI / 2, () => ring(b, 0.03, 0.009, 16)));
+  // Horizontal flukes: this one is no fish.
+  const f = { color: '#8fabd8', edge: '#e2ecfa', thick: 0.026, notch: 0.02 };
+  web(b, spread([[-0.03, -0.375], [0, -0.39], [0.03, -0.375]], 9).map(([x, z]): Vec3 => [x, 0, z]), spread([[-0.19, -0.475], [-0.1, -0.495], [0, -0.455], [0.1, -0.495], [0.19, -0.475]], 9).map(([x, z]): Vec3 => [x, 0.02 * Math.cos(x * 12), z]), f);
+  arms(b, k, 0.38, 2.15, { root: 0.032, to: [[0.13, -0.01], [0.14, -0.05], [0.07, -0.07]], sweep: 0.9, droop: 0.4, twist: -1, n: 5 }, f);
+  // The mane.
+  const tones = ['#ff9ec4', '#ffc48a', '#ffe58a', '#a4e6b4', '#9ad4ff', '#c8a4f4'];
+  b.use('#ffffff', still);
+  for (let q = 0; q < 15; q++) {
+    const s = [0, 1, -1][q % 3];
+    const p = k.at(0.13 + q * 0.027, s * 0.16, -0.008);
+    const l = 0.8 + 0.2 * Math.sin(q * 2.3);
+    limb(b, [p, [p[0] + s * 0.012, p[1] + 0.055 * l, p[2] - 0.012], [p[0] + s * 0.034, p[1] + 0.066 * l, p[2] - 0.06 * l], [p[0] + s * 0.062, p[1] + 0.03, p[2] - 0.115 * l], [p[0] + s * 0.066, p[1] + 0.036, p[2] - 0.16 * l]], [0.014, 0.023, 0.023, 0.015, 0.001], (g) => mix(tones[q % 6], lift(tones[q % 6], 0.55), g), { around: 6, n: 8, flat: 0.8 });
+  }
+  for (const s of [1, -1]) {
+    blot(b, k, 0.28, s * 1.75, 0.022, 0.016, '#ffb0c4', { n: 12, wobble: 0, edge: '#dcbfd8', rings: 2 });
+    for (const [t, a, r] of [[0.62, 1.5, 0.026], [0.72, 1.25, 0.017]] as const) blot(b, k, t, s * a, r, r, '#ffe07a', { n: 10, wobble: 0, lift: 0.004 });
+  }
+  eyes(b, k, 0.2, 1.4, 0.046, { iris: '#8a62c8', lid: '#9ab4e0', open: 0.8, lash: 3, mood: -0.3, pupil: 0.5, look: [0.3, 0.2] });
+  lips(b, k, { y: -0.055, from: 0.12, wide: 0.75, smile: 0.018, r: 0.008, color: '#a8bee4', thin: true });
+  return curl(b.build(0.3), -0.2);
+};
+
+const omble = fish(1024, {
+  line: [[0.5, 0.004, -0.03, 0.032], [0.42, 0.06, -0.074, 0.062], [0.3, 0.104, -0.12, 0.08], [0.1, 0.122, -0.14, 0.088], [-0.1, 0.096, -0.108, 0.064], [-0.26, 0.046, -0.05, 0.034], [-0.35, 0.034, -0.034, 0.018]],
+  snub: 0.1, paint: coat('#1f6c72', '#3fa39a', '#ff9440', 0.4, -0.36, 0.22), bend: -0.2,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.42, to: 0.92, size: 0.052, low: 2.0, rim: 0.12 });
+  for (const [t, a, r] of [[0.4, 0.75, 0.013], [0.46, 1.1, 0.011], [0.52, 0.6, 0.014], [0.57, 1.3, 0.012], [0.62, 0.9, 0.013], [0.68, 0.55, 0.01], [0.72, 1.15, 0.012], [0.79, 0.8, 0.01], [0.84, 1.2, 0.009], [0.9, 0.9, 0.008], [0.42, 1.5, 0.01]] as const) for (const s of [1, -1]) blot(b, k, t, s * a, r, r, '#ffe2b0', { lift: 0.0078, n: 9 });
+  const f = { color: '#f07a2e', edge: '#fff8ea', rim: 0.18 };
+  fin(b, [[0.03, 0.118], [-0.1, 0.092]], [[-0.02, 0.22], [-0.08, 0.2], [-0.14, 0.13]], 7, { ...f, color: '#2f8a88' });
+  fin(b, [[-0.12, -0.1], [-0.23, -0.056]], [[-0.17, -0.18], [-0.23, -0.145], [-0.27, -0.075]], 5, f);
+  tail(b, -0.35, 0.034, [[-0.5, 0.18], [-0.47, 0.09], [-0.445, 0], [-0.47, -0.09], [-0.5, -0.18]], 9, f);
+  arms(b, k, 0.4, 2.35, { root: 0.022, to: [[0.12, -0.02], [0.12, -0.07], [0.06, -0.06]], droop: 0.6, n: 5 }, f);
+  arms(b, k, 0.58, 2.7, { root: 0.016, to: [[0.07, -0.02], [0.07, -0.05], [0.03, -0.04]], droop: 0.3, n: 4 }, f);
+  // A helmet with its visor up, a gorget, a plume: everything but the horse.
+  const [steel, gold] = ['#b4c4d6', '#f2c14e'];
+  b.use('#ffffff', wet);
+  plate(b, k, [0.17, 0.32], [-2.0, 2.0], 0.018, (t, a) => mix(steel, '#e8f0f6', 0.5 + 0.5 * Math.cos(a * 3)), { n: 3, around: 20, rim: '#8fa2ba' });
+  plate(b, k, [0.315, 0.385], [0, Math.PI * 2], 0.014, (t) => (t < 0.33 ? gold : steel), { n: 3, around: 26, rim: gold });
+  ribbon(b, k, [[0.18, 0], [0.24, 0], [0.31, 0]], 0.02, gold, { lift: 0.028, taper: false, n: 6 });
+  const hinge = k.at(0.2, 1.62, 0.02);
+  b.move(0, hinge[1], hinge[2], () => b.pitch(-0.95, () => b.move(0, -hinge[1], -hinge[2], () => {
+    plate(b, k, [0.03, 0.2], [-1.62, 1.62], 0.026, (t, a) => mix(steel, '#e8f0f6', 0.5 + 0.5 * Math.cos(a * 4)), { n: 5, around: 16, back: '#5a6c86', rim: gold });
+    for (const s of [1, -1]) for (let q = 0; q < 3; q++) ribbon(b, k, [[0.085 + q * 0.026, s * 0.35], [0.085 + q * 0.026, s * 0.75], [0.09 + q * 0.026, s * 1.15]], 0.009, '#2c3650', { lift: 0.029, n: 7 });
+  })));
+  pair(b, () => { seat(b, [hinge[0] + 0.008, hinge[1], hinge[2]], [1, 0, 0], [0, 1, 0], () => b.roll(-Math.PI / 2, () => b.use(gold, wet).lathe([[0.017, 0], [0.017, 0.006], [0.01, 0.012], [0, 0.013]], 12))); });
+  b.use('#ffffff', still);
+  const top = k.at(0.3, 0, 0.02);
+  for (let q = 0; q < 5; q++) limb(b, [top, [(q - 2) * 0.012, top[1] + 0.07 + 0.012 * (2 - Math.abs(q - 2)), top[2] - 0.03], [(q - 2) * 0.024, top[1] + 0.062, top[2] - 0.11], [(q - 2) * 0.03, top[1] - 0.012, top[2] - 0.17 - 0.012 * (q % 2)]], [0.007, 0.021, 0.02, 0.003], (g) => mix('#b81e3e', '#ff6a5a', g), { around: 6, n: 9 });
+  // His arms: a fish, naturally, on a party shield.
+  b.use('#ffffff', still);
+  for (const s of [1, -1]) {
+    const shield = (g: number, d: number, grow: number): Vec3 => { const [w, h] = [0.056 * grow, 0.066 * grow]; const e = d < 0.35 ? 1 : Math.sqrt(Math.max(0, 1 - ((d - 0.35) / 0.65) ** 1.7)); return k.at(0.5 + ((g * e * w) / k.long) * s, s * (1.32 + ((d - 0.45) * h * 2) / 0.12), 0.022 - 0.012 * (g * e) ** 2 + (grow < 1 ? 0.004 : 0)); };
+    const put = (grow: number, tone: (g: number, d: number) => string): void => { const line = [0, 0.18, 0.36, 0.55, 0.74, 0.9, 1].map((d) => [-1, -0.5, -0.001, 0.001, 0.5, 1].map((g) => shield(g, d, grow))); b.skin(line.reverse(), (r, c) => tone([-1, -0.5, -0.01, 0.01, 0.5, 1][c], 1 - r / 6)); };
+    put(1, () => gold);
+    put(0.84, (g) => (g < 0 ? '#c8324a' : '#fff6e2'));
+  }
+  eyes(b, k, 0.125, 1.28, 0.042, { iris: '#c8782c', lid: '#2f8a88', open: 0.66, mood: 0.25, pupil: 0.46 });
+  lips(b, k, { y: -0.03, from: 0.38, wide: 0.95, smile: 0.006, r: 0.01, color: '#ffb070' });
+});
+
+// ------------------------------------------------------------- the lake
+
+const carpe = (): MeshData => {
+  const b = new Builder(1041);
+  const paint = coat('#c4341c', '#f2602c', '#ffcf8a', 0.5, -0.42, 0.26);
+  const k = trunk({ line: [[0.42, -0.005, -0.085, 0.05], [0.38, 0.06, -0.125, 0.082], [0.27, 0.155, -0.175, 0.12], [0.08, 0.215, -0.205, 0.138], [-0.12, 0.155, -0.15, 0.1], [-0.26, 0.08, -0.08, 0.052], [-0.33, 0.062, -0.062, 0.026]], snub: 0 });
+  b.use('#ffffff', wet);
+  cover(b, k, paint, { rows: 18, around: 24, open: true });
+  b.use('#ffffff', still);
+  gullet(b, k, 0.13, '#f0808a', '#5a1a34', 24);
+  // It has forgotten to close its mouth.
+  const round = Array.from({ length: 13 }, (_, j) => k.at(0, (j / 12) * Math.PI * 2)).map((p): Vec3 => [p[0], p[1], p[2] + 0.008 - p[1] * 0.12]);
+  b.use('#ffffff', wet);
+  limb(b, round, [0.021, 0.021], (_, a) => (Math.sin(a) > 0 ? '#ffb48a' : '#f28a6a'), { around: 7, n: 19, up: [0, 0, 1] });
+  scales(b, k, paint, { from: 0.31, to: 0.93, size: 0.082, low: 2.15, rim: 0.22 });
+  gills(b, k, 0.265, paint, { bulge: 0.05 });
+  const f = { color: '#ffd88a', edge: '#fff6da', ray: '#eaa84a', root: '#f0823c' };
+  fin(b, [[0.15, 0.2], [-0.15, 0.13]], [[0.12, 0.34], [0.05, 0.3], [-0.03, 0.29], [-0.12, 0.27], [-0.21, 0.2]], 11, { ...f, notch: 0.12, wave: 0.008 });
+  fin(b, [[-0.1, -0.15], [-0.22, -0.09]], [[-0.15, -0.26], [-0.21, -0.23], [-0.26, -0.13]], 5, f);
+  tail(b, -0.33, 0.055, [[-0.5, 0.23], [-0.475, 0.11], [-0.42, 0], [-0.475, -0.11], [-0.5, -0.23]], 10, { ...f, wave: 0.01 });
+  // Fins held out, as when one falls down the stairs.
+  arms(b, k, 0.35, 1.85, { root: 0.035, to: [[0.13, 0.07], [0.19, 0.03], [0.19, -0.04], [0.12, -0.08]], sweep: 0.8, droop: -0.1, n: 6 }, f);
+  arms(b, k, 0.5, 2.6, { root: 0.022, to: [[0.09, 0.01], [0.11, -0.04], [0.05, -0.06]], droop: 0.2, n: 4 }, f);
+  pair(b, (s) => limb(b, [[0.05, -0.035, 0.4], [0.105, -0.075, 0.42], [0.125, -0.16, 0.4], [0.15, -0.215 - s * 0.012, 0.44]], [0.012, 0.01, 0.007, 0.002], (q) => mix('#ffb45a', '#fff0c0', q), { around: 6, n: 10 }));
+  // One eye on each side of the question.
+  eyes(b, k, 0.13, 1.1, 0.07, { white: '#fffdf4', iris: '#c8a03a', lid: '#e04a24', open: 0.98, pupil: 0.3, size: 0.52 }, { sink: 0.15, turn: 0.4, each: (s) => ({ look: s > 0 ? [0.1, 0.42] : [0.55, -0.32] }) });
+  return curl(b.build(0.35), 0.26);
+};
+
+const brochet = fish(1042, {
+  line: [[0.5, 0.0, -0.022, 0.034], [0.44, 0.012, -0.034, 0.046], [0.35, 0.03, -0.05, 0.048], [0.27, 0.062, -0.074, 0.06], [0.08, 0.088, -0.1, 0.074], [-0.14, 0.08, -0.09, 0.066], [-0.29, 0.044, -0.05, 0.036], [-0.38, 0.03, -0.03, 0.017]],
+  snub: 0.05, paint: coat('#47682a', '#86a83c', '#f8efc4', 0.42, -0.42, 0.26), bend: 0.2, rows: 20,
+}, (b, k, paint) => {
+  // Light bars on a dark flank: he thinks he is a clump of reeds.
+  for (const s of [1, -1]) for (let q = 0; q < 11; q++) for (let r = 0; r < 3; r++) blot(b, k, 0.33 + q * 0.055 + (r % 2) * 0.026, s * (0.62 + r * 0.42), 0.021 - r * 0.002, 0.011, '#e8e48a', { n: 8, wobble: 0.2, lift: 0.003 });
+  gills(b, k, 0.265, paint, { from: 0.7, bulge: 0.045 });
+  const f = { color: '#b8783a', edge: '#e4b05a', ray: '#7a4a22' };
+  fin(b, [[-0.16, 0.075], [-0.3, 0.042]], [[-0.2, 0.19], [-0.27, 0.185], [-0.33, 0.12], [-0.33, 0.06]], 7, f);
+  fin(b, [[-0.17, -0.085], [-0.3, -0.045]], [[-0.21, -0.18], [-0.27, -0.175], [-0.33, -0.12], [-0.33, -0.06]], 7, f);
+  tail(b, -0.38, 0.028, [[-0.5, 0.16], [-0.47, 0.08], [-0.435, 0], [-0.47, -0.08], [-0.5, -0.16]], 9, f);
+  arms(b, k, 0.33, 2.25, { root: 0.02, to: [[0.1, -0.01], [0.11, -0.05], [0.05, -0.05]], droop: 0.5, n: 5 }, f);
+  arms(b, k, 0.6, 2.7, { root: 0.016, to: [[0.08, -0.01], [0.08, -0.05], [0.04, -0.04]], droop: 0.3, n: 4 }, f);
+  // A long duck's bill, with a saw in it.
+  const gape = (d: number): Point[] => [[0.235, 1.4 + d * 0.3], [0.17, 1.62 + d], [0.1, 1.68 + d], [0.035, 1.62 + d]];
+  for (const s of [1, -1]) {
+    const line = (d: number): Point[] => gape(d).map(([t, a]) => [t, s * a]);
+    b.use('#ffffff', still);
+    ribbon(b, k, line(0), 0.017, '#5a1a30', { lift: 0.003, n: 12 });
+    grin(b, k, line(-0.13), 11, 0.013, [0, -1, 0], { jut: 0.5 });
+    grin(b, k, line(0.14), 11, 0.014, [0, 1, 0], { jut: 0.5 });
+    b.use('#ffffff', wet);
+    ribbon(b, k, line(-0.24), 0.013, '#a8c454', { lift: 0.008, n: 12 });
+    ribbon(b, k, line(0.28), 0.014, '#dfe08a', { lift: 0.008, n: 12 });
+  }
+  limb(b, [[-0.034, -0.016, 0.478], [-0.02, -0.014, 0.499], [0, -0.013, 0.506], [0.02, -0.014, 0.499], [0.034, -0.016, 0.478]], [0.0045, 0.0045], '#5a1a30', { around: 5, n: 8 });
+  // Three hooks he never gave back, and the watch.
+  const hook = (p: Vec3, turn: number): void => { b.move(...p, () => b.turn(turn, () => { limb(b, [[0, 0.012, 0], [0.006, -0.02, 0], [0.018, -0.034, 0], [0.03, -0.02, 0], [0.026, -0.008, 0]], [0.0035, 0.0035, 0.001], '#dfe6ee', { around: 5, n: 9 }); limb(b, [[0, 0.012, 0], [-0.01, 0.03, 0.004], [-0.004, 0.05, 0.02], [-0.02, 0.07, 0.024]], [0.0016, 0.0012], '#fff6e2', { around: 4, n: 6 }); })); };
+  b.use('#ffffff', wet);
+  hook(k.at(0.055, -1.3, 0.004), -1.2);
+  hook(k.at(0.12, -1.25, 0.004), -1.5);
+  hook(k.at(0.09, 1.25, 0.004), 1.4);
+  const from = k.at(0.075, -1.85, 0.004);
+  for (let q = 0; q < 7; q++) b.move(from[0] - 0.004 - q * 0.002, from[1] - 0.004 - q * 0.0125, from[2] - q * 0.001, () => b.turn(q % 2 ? Math.PI / 2 : 0, () => b.use('#f2c14e', wet).size(0.55, 1, 1, () => ring(b, 0.0065, 0.002, 7))));
+  b.move(from[0] - 0.02, from[1] - 0.128, from[2] - 0.008, () => b.turn(-1.45, () => {
+    b.use('#f2c14e', wet).move(0, 0.036, 0, () => b.ball(0.008, 0.01, 0.008, { detail: 1 }));
+    b.pitch(Math.PI / 2, () => {
+      b.lathe([[0, -0.012], [0.03, -0.01], [0.037, -0.004], [0.038, 0.004], [0.034, 0.01], [0.03, 0.0095]], 18);
+      b.use('#fffaf0', still).lathe([[0.031, 0.008], [0, 0.008]], 18);
+    });
+    b.use(INK, still);
+    for (const [x, y, l, a] of [[0, 0.0, 0.02, 0.5], [0, 0.0, 0.014, -1.1]] as const) b.move(x, y, 0.0095, () => b.roll(a, () => b.move(0, l / 2, 0, () => b.box(0.004, l, 0.002, { bevel: 0, middle: true }))));
+    for (let q = 0; q < 4; q++) b.move(Math.sin(q * Math.PI / 2) * 0.025, Math.cos(q * Math.PI / 2) * 0.025, 0.0095, () => b.box(0.004, 0.004, 0.002, { bevel: 0, middle: true }));
+  }));
+  eyes(b, k, 0.215, 0.92, 0.032, { iris: '#f2b82c', lid: '#5a7c30', open: 0.5, mood: 0.6, under: 0.2, pupil: 0.4, look: [0.55, 0] }, { sink: 0.2 });
+});
+
+const glouton = fish(1044, {
+  line: [[0.46, 0.02, -0.075, 0.15], [0.42, 0.075, -0.125, 0.195], [0.31, 0.135, -0.17, 0.222], [0.14, 0.15, -0.185, 0.175], [-0.08, 0.1, -0.12, 0.1], [-0.28, 0.056, -0.066, 0.046], [-0.41, 0.036, -0.044, 0.018]],
+  snub: 0.12, square: 2.3, paint: coat('#2c4038', '#527060', '#efdcae', 0.3, -0.42, 0.34), bend: 0.3, rows: 20, around: 26,
+}, (b, k) => {
+  // Marbled like the bottom of the lake.
+  for (const [t, a, r] of [[0.3, 0.4, 0.05], [0.36, 1.0, 0.045], [0.46, 0.35, 0.055], [0.5, 1.15, 0.04], [0.58, 0.6, 0.045], [0.66, 1.2, 0.03], [0.7, 0.4, 0.034], [0.78, 0.9, 0.028], [0.86, 0.5, 0.022], [0.2, 0.25, 0.03], [0.43, 0.75, 0.026], [0.9, 1.3, 0.018]] as const) for (const s of [1, -1]) blot(b, k, t + s * 0.014, s * a, r, r * 0.62, '#7c9a72', { n: 11, wobble: 0.38, rings: 2, lift: 0.003, edge: '#5c7a66', lean: a * s });
+  const f = { color: '#4c6a5c', edge: '#9ab48a', ray: '#2c4038', notch: 0.08 };
+  fin(b, [[0.09, 0.145], [0.0, 0.125]], [[0.05, 0.27], [0.01, 0.25], [-0.03, 0.17]], 5, f);
+  // One fin that runs all the way under him.
+  fin(b, [[-0.02, -0.13], [-0.38, -0.05]], [[-0.05, -0.2], [-0.15, -0.21], [-0.28, -0.17], [-0.42, -0.1]], 15, { ...f, wave: 0.008 });
+  tail(b, -0.41, 0.036, [[-0.46, 0.12], [-0.51, 0.08], [-0.52, 0], [-0.51, -0.08], [-0.46, -0.11]], 8, f);
+  arms(b, k, 0.34, 1.9, { root: 0.045, to: [[0.15, 0.03], [0.2, -0.03], [0.17, -0.09], [0.09, -0.1]], sweep: 0.9, droop: 0.3, n: 6 }, { ...f, thick: 0.024 });
+  arms(b, k, 0.55, 2.5, { root: 0.025, to: [[0.08, 0], [0.09, -0.05], [0.04, -0.06]], droop: 0.3, n: 4 }, f);
+  // A mouth that goes all the way round, and one gold tooth.
+  lips(b, k, { y: -0.018, from: 0.24, wide: 1.28, smile: 0.02, r: 0.023, color: '#8a9c74', under: '#d8bc8c' });
+  const bite = (w: number, up: number): Vec3 => k.probe([0, -0.018 + 0.02 * (w / 1.28) ** 2, 0.24], [Math.sin(w), 0, Math.cos(w)]).p.map((v, i) => v + [Math.sin(w) * 0.02, up, Math.cos(w) * 0.024][i]) as unknown as Vec3;
+  for (const [w, h] of [[-0.95, 0.034], [-0.42, 0.045], [0.2, 0.034], [0.75, 0.042]] as const) fang(b, bite(w, -0.004), bite(w, h * 1.35), 0.0155, w === -0.42 ? '#ffc92e' : '#fff4d6');
+  // Whiskers like fishing rods.
+  pair(b, (s) => {
+    const p = k.at(0.075, 1.15);
+    limb(b, [p, [p[0] + 0.08, p[1] + 0.055, p[2] + 0.035], [p[0] + 0.15, p[1] + 0.01, p[2] - 0.05], [p[0] + 0.17, p[1] - 0.09, p[2] - 0.17], [p[0] + 0.21, p[1] - 0.1 + s * 0.02, p[2] - 0.29]], [0.017, 0.013, 0.01, 0.007, 0.002], (q) => mix('#4c6a5c', '#c8c89a', q), { around: 7, n: 14 });
+    for (const [x, l] of [[0.035, 0.13], [0.09, 0.17]] as const) { const q = k.probe([x, 0, 0.36], [0, -1, 0]).p; limb(b, [q, [q[0] + 0.015, q[1] - l * 0.5, q[2] + 0.02], [q[0] + 0.04, q[1] - l, q[2] - 0.02]], [0.01, 0.007, 0.002], (g) => mix('#d8bc8c', '#fff0c8', g), { around: 6, n: 7 }); }
+  });
+  // Forty years of Firmin: a scar, three hooks, the red and white float, a lure.
+  b.use('#ffffff', still);
+  ribbon(b, k, [[0.36, -0.55], [0.44, -0.95], [0.5, -1.5]], 0.014, '#e8b8a0', { lift: 0.007, n: 14 });
+  for (let q = 0; q < 5; q++) { const [t, a] = [0.375 + q * 0.027, -0.62 - q * 0.19]; ribbon(b, k, [[t - 0.018, a - 0.07], [t + 0.018, a + 0.07]], 0.008, '#e8b8a0', { lift: 0.0085, n: 5 }); }
+  b.use('#ffffff', wet);
+  const hook = (p: Vec3, turn: number, more?: () => void): void => { b.move(...p, () => b.turn(turn, () => { limb(b, [[0, 0.016, 0], [0.006, -0.03, 0], [0.024, -0.05, 0], [0.042, -0.03, 0], [0.036, -0.012, 0]], [0.005, 0.005, 0.0015], '#b8c4cc', { around: 5, n: 9 }); more?.(); })); };
+  hook(bite(-1.12, 0.016), -1.1);
+  hook(bite(0.98, 0.016), 1.2);
+  hook(bite(-0.72, 0.02), -0.8, () => {
+    limb(b, [[0, 0.016, 0], [-0.03, 0.05, 0.02], [-0.05, 0.02, 0.04], [-0.052, -0.07, 0.04]], [0.002, 0.002], '#fff6e2', { around: 4, n: 8 });
+    b.move(-0.052, -0.09, 0.04, () => { b.use('#ffffff', wet); lump(b, [0.024, 0.029, 0.024], (v) => (v[1] > 0.12 ? '#e4342e' : '#fffaf0'), { rows: 9, around: 10 }); limb(b, [[0, 0.02, 0], [0, 0.046, 0]], [0.0035, 0.0035], INK, { around: 5, n: 3 }); });
+  });
+  const lure = k.at(0.25, -0.75, 0.006);
+  seat(b, lure, k.out(0.25, -0.75), [0, 1, 0], () => { b.use('#ffffff', wet).pitch(0.5, () => { lump(b, [0.013, 0.018, 0.04], (v) => (v[2] > 0.2 ? '#e4342e' : '#ffd84a'), { rows: 6, around: 10 }); }); });
+  // Weed on his back.
+  b.use('#7cae4a', still);
+  for (const [t, a, h] of [[0.3, 0.1, 0.05], [0.33, -0.14, 0.07], [0.36, 0.12, 0.045], [0.52, -0.1, 0.05], [0.55, 0.08, 0.06]] as const) { const p = k.at(t, a, -0.004); limb(b, [p, [p[0] + a * 0.1, p[1] + h * 0.6, p[2] - 0.015], [p[0] + a * 0.3, p[1] + h, p[2] - 0.05]], [0.008, 0.011, 0.001], (q) => mix('#4c7a34', '#a4cc5c', q), { around: 5, n: 5, flat: 0.35 }); }
+  eyes(b, k, 0.16, 0.92, 0.036, { iris: '#ffd23a', lid: '#3a5246', open: 0.52, mood: 0.45, under: 0.25, pupil: 0.36, look: [0.6, -0.05] }, { sink: 0.1 });
+});
+
+const dragon = (): MeshData => {
+  const b = new Builder(1045);
+  const [red, deep, gold, cream] = ['#e8362a', '#a81a30', '#ffc02e', '#ffe9b0'];
+  // From the neck to the tail.
+  const k = worm([[0, 0.135, 0.235], [0, 0.03, 0.165], [-0.045, -0.09, 0.1], [-0.05, -0.13, -0.01], [0, -0.05, -0.12], [0.05, 0.1, -0.2], [0.03, 0.15, -0.31], [0, 0.07, -0.41]], [0.058, 0.066, 0.086, 0.092, 0.08, 0.062, 0.042, 0.02]);
+  const paint = coat(deep, red, '#ff7a3a', 0.6, -0.5, 0.3);
+  b.use('#ffffff', wet);
+  k.skin(b, paint, 26, 10);
+  scales(b, k, paint, { from: 0.03, to: 0.97, size: 0.076, high: 0.45, low: 2.0, rim: 0.2, lift: 0.0085 });
+  // Belly plates, each one tucked under the next.
+  const plates = 15;
+  b.use('#ffffff', still);
+  b.skin(Array.from({ length: plates * 2 }, (_, r) => { const t = 0.015 + (Math.floor((r + 1) / 2) / plates) * 0.96; return [2.2, 2.45, 2.8, Math.PI, 3.48, 3.83, 4.08].map((a, s) => k.at(t, a, s === 0 || s === 6 ? 0.002 : r % 2 ? 0.015 : 0.005)); }), (r) => (r % 2 ? cream : '#e8a84a'));
+  // Flames down the spine.
+  const rays = 13;
+  b.use('#ffffff', still);
+  web(b, Array.from({ length: rays }, (_, q) => k.at(0.03 + (q / (rays - 1)) * 0.95, 0, -0.006)), Array.from({ length: rays }, (_, q) => { const t = 0.03 + (q / (rays - 1)) * 0.95; return k.at(clamp(t + 0.03, 0, 1), 0, 0.062 * (1 - 0.35 * t)); }), { color: '#ff9a2a', edge: '#ffe27a', ray: '#e8622a', thick: 0.016, notch: 0.42, rim: 0.3 });
+  // The tail of the carp it used to be, only grander.
+  const end = k.at(1, 0);
+  web(b, spread([[0.028, -0.395], [0, -0.425], [-0.028, -0.395]], 9).map(([y, z]): Vec3 => [end[0], end[1] - 0.02 + y, z]), spread([[0.17, -0.44], [0.12, -0.5], [0.04, -0.485], [-0.05, -0.5], [-0.12, -0.42]], 9).map(([y, z]): Vec3 => [end[0], end[1] - 0.01 + y, z]), { color: '#ff9a2a', edge: '#ffe99a', ray: '#e8622a', wave: 0.014, notch: 0.12 });
+  // Four paws, and claws to sign treaties with.
+  const paw = (hip: Vec3, knee: Vec3, foot: Vec3, r: number, s: number, hold = false): void => {
+    b.use('#ffffff', wet);
+    limb(b, [hip, knee, foot], [r, r * 0.8, r * 0.52], (q) => mix(red, deep, q * 0.6), { around: 7, n: 6, swell: (q, a) => 0.35 * Math.exp(-(((q - 0.25) / 0.2) ** 2)) * (0.6 + 0.4 * Math.sin(a)) });
+    limb(b, [knee, [knee[0] + s * 0.02, knee[1] + 0.03, knee[2] - 0.045], [knee[0] + s * 0.03, knee[1] + 0.02, knee[2] - 0.085]], [r * 0.55, r * 0.5, 0.002], (q) => mix('#ff9a2a', '#ffe27a', q), { around: 5, n: 5 });
+    for (const [x, z] of [[-0.6, 0.8], [0, 1], [0.6, 0.8], [0, -0.8]] as const) {
+      const [dx, dz] = [x * 0.045, z * 0.045];
+      const up = hold ? 0.03 : 0;
+      limb(b, [foot, [foot[0] + dx, foot[1] - 0.002 + up * 0.4, foot[2] + dz], [foot[0] + dx * 1.5, foot[1] - 0.026 + up * 1.2, foot[2] + dz * 1.5]], [r * 0.42, r * 0.36, 0.002], (q) => (q > 0.6 ? '#fff6dc' : mix(deep, red, q)), { around: 4, n: 4 });
+    }
+  };
+  paw([-0.07, -0.1, 0.06], [-0.16, -0.15, 0.09], [-0.15, -0.23, 0.15], 0.034, -1);
+  paw([0.03, -0.09, 0.09], [0.13, -0.1, 0.14], [0.13, -0.03, 0.245], 0.034, 1, true);
+  paw([-0.04, -0.02, -0.14], [-0.13, -0.06, -0.17], [-0.125, -0.16, -0.12], 0.032, -1);
+  paw([0.07, -0.02, -0.15], [0.16, -0.05, -0.18], [0.16, -0.15, -0.14], 0.032, 1);
+  // The pearl. Nobody asks where it comes from.
+  b.use('#ffffff', wet).move(0.13, 0.03, 0.262, () => lump(b, [0.04, 0.04, 0.04], (v) => mix('#8fd8e8', '#ffffff', clamp(0.5 + v[1] * 0.6 - v[0] * 0.2, 0, 1)), { rows: 9, around: 14 }));
+  // The head: a camel's, says the book, with the jaws of a crocodile.
+  b.move(0, 0.165, 0.25, () => b.pitch(-0.08, () => {
+    const skull = trunk({ line: [[0.25, 0.028, -0.012, 0.042], [0.2, 0.046, -0.016, 0.054], [0.13, 0.04, -0.018, 0.048], [0.07, 0.075, -0.024, 0.068], [0.0, 0.085, -0.045, 0.075], [-0.07, 0.05, -0.05, 0.055]], snub: 0.12, square: 2.3 });
+    const tan = coat(deep, red, '#ff9a5a', 0.5, -0.6, 0.3);
+    b.use('#ffffff', wet);
+    cover(b, skull, tan, { rows: 9, around: 18 });
+    b.move(0, -0.018, 0.03, () => b.pitch(0.42, () => {
+      const jaw = trunk({ line: [[0.19, 0.004, -0.024, 0.036], [0.13, 0.006, -0.03, 0.042], [0.05, 0.01, -0.036, 0.05], [-0.04, 0.012, -0.036, 0.05]], snub: 0.1, square: 2.6 });
+      cover(b, jaw, (t, a) => (Math.cos(a) > 0.35 ? '#8a1a3a' : mix(red, '#ffb46a', smoothstep(0.1, -0.8, Math.cos(a)))), { rows: 6, around: 14 });
+      b.use('#ffffff', still);
+      limb(b, [[0, 0.008, -0.01], [0, 0.028, 0.07], [0, 0.016, 0.14], [0.008, 0.044, 0.2]], [0.018, 0.02, 0.016, 0.004], '#ff7a92', { around: 7, n: 9, flat: 0.45 });
+      pair(b, () => { for (const [x, z, h] of [[0.027, 0.166, 0.042], [0.036, 0.13, 0.022], [0.037, 0.1, 0.024], [0.04, 0.07, 0.02]] as const) fang(b, [x, 0.002, z], [x * 1.05, h, z + 0.004], 0.0068, '#fffaea', [0, 0, 0], 4); });
+      b.use('#ffffff', still);
+      for (let q = 0; q < 5; q++) { const x = (q - 2) * 0.016; limb(b, [[x, -0.024, 0.13 - Math.abs(x)], [x * 1.4, -0.06, 0.12], [x * 1.8, -0.1 + Math.abs(x), 0.075]], [0.011, 0.012, 0.001], (g) => mix('#ff9a2a', '#fff0a0', g), { around: 5, n: 5 }); }
+    }));
+    pair(b, () => {
+      for (const [x, z, h] of [[0.03, 0.225, 0.05], [0.042, 0.19, 0.026], [0.043, 0.16, 0.024], [0.042, 0.13, 0.022]] as const) fang(b, [x, -0.008, z], [x * 1.05, -0.012 - h, z + 0.003], 0.0072, '#fffaea', [0, 0, 0], 4);
+      b.use('#ffffff', wet);
+      b.move(0.026, 0.038, 0.222, () => lump(b, [0.017, 0.015, 0.019], (v) => (v[2] > 0.5 && v[1] > -0.4 ? '#4a1024' : red), { rows: 7, around: 9 }));
+      // Whiskers, brows, ears, antlers.
+      limb(b, [[0.036, 0.024, 0.225], [0.1, 0.05, 0.245], [0.15, 0.0, 0.2], [0.17, -0.06, 0.1], [0.22, -0.055, 0.0]], [0.0095, 0.008, 0.006, 0.0045, 0.001], (q) => mix(gold, '#fff6c8', q), { around: 5, n: 11 });
+      for (let q = 0; q < 3; q++) limb(b, [[0.034 + q * 0.014, 0.066 - q * 0.003, 0.085 - q * 0.02], [0.06 + q * 0.016, 0.105 - q * 0.008, 0.07 - q * 0.03], [0.07 + q * 0.024, 0.112 - q * 0.012, 0.02 - q * 0.035]], [0.009, 0.012, 0.001], (g) => mix('#ff9a2a', '#fff0a0', g), { around: 5, n: 5 });
+      limb(b, [[0.068, 0.03, -0.01], [0.115, 0.05, -0.03], [0.15, 0.04, -0.07]], [0.012, 0.022, 0.002], (q, a) => (Math.sin(a) > 0.3 ? '#ffa07a' : red), { around: 6, n: 6, flat: 0.45 });
+      limb(b, [[0.03, 0.07, -0.01], [0.055, 0.14, -0.05], [0.07, 0.2, -0.11], [0.06, 0.24, -0.19]], [0.014, 0.012, 0.0095, 0.002], (q) => mix('#d8a45a', '#fff2cc', q), { around: 6, n: 10 });
+      limb(b, [[0.06, 0.155, -0.062], [0.088, 0.195, -0.035], [0.092, 0.225, -0.02]], [0.009, 0.007, 0.0015], (q) => mix('#e0b46a', '#fff2cc', q), { around: 5, n: 5 });
+      limb(b, [[0.068, 0.205, -0.12], [0.1, 0.235, -0.13], [0.11, 0.265, -0.125]], [0.008, 0.006, 0.0015], (q) => mix('#e8c07a', '#fff2cc', q), { around: 5, n: 5 });
+    });
+    // The mane, blowing backwards even indoors.
+    b.use('#ffffff', still);
+    for (let q = 0; q < 13; q++) {
+      const a = ((q - 6) / 6) * 2.3;
+      const p = skull.at(0.84 - (q % 2) * 0.08, a, -0.006);
+      const [x, y] = [Math.sin(a), Math.cos(a)];
+      const l = 1 + 0.25 * (q % 2);
+      limb(b, [p, [p[0] + x * 0.045, p[1] + y * 0.045, p[2] - 0.045], [p[0] + x * 0.06, p[1] + y * 0.045 + 0.01, p[2] - 0.1 * l], [p[0] + x * 0.095, p[1] + y * 0.06 + 0.02, p[2] - 0.155 * l]], [0.02, 0.022, 0.014, 0.001], (g) => mix(q % 2 ? '#ff7a24' : '#ffa62e', '#fff0a0', g), { around: 5, n: 6 });
+    }
+    eyes(b, skull, 0.53, 0.98, 0.027, { white: '#fff3b8', iris: '#38b06a', lid: deep, open: 0.6, mood: 0.55, pupil: 0.62, slit: 0.4, look: [0.5, 0] }, { sink: 0.1, turn: 0.6 });
+  }));
   return b.build(0.35);
 };
-const manchot = (): MeshData => {
-  const b = new Builder(1021);
-  b.use('#2a2d3a', matte).ball(0.24, 0.4, 0.23, { detail: 3, shape: (v) => 1 - 0.12 * Math.max(0, v[1]) });
-  b.use('#fffaf0', matte).move(0, -0.05, 0.05, () => b.ball(0.19, 0.31, 0.195, { detail: 3 }));
-  b.use('#2a2d3a', matte).move(0, 0.32, 0, () => b.ball(0.175, 0.165, 0.17, { detail: 3 }));
-  b.use('#fffaf0', still);
-  pair((s) => b.move(s * 0.06, 0.315, 0.1, () => b.ball(0.07, 0.085, 0.07, { detail: 2 })));
-  pair((s) => b.move(s * 0.062, 0.33, 0.155, () => { b.use('#1f1a18', still).ball(0.02, 0.028, 0.016); }));
-  b.use('#f2a02e', still).move(0, 0.265, 0.17, () => b.pitch(Math.PI / 2, () => b.cylinder(0.04, 0.004, 0.085, 8)));
-  pair((s) => { b.use('#2a2d3a', matte).tube([[s * 0.21, 0.12, 0], [s * 0.31, -0.04, 0.03], [s * 0.34, -0.16, 0.07]], [0.05, 0.05, 0.018], 7); b.use('#f2a02e', still).move(s * 0.1, -0.41, 0.08, () => b.ball(0.08, 0.03, 0.12, { detail: 2 })); });
-  b.use('#d8344a', still).move(0, 0.165, 0.2, () => { pair((s) => b.move(s * 0.045, 0, 0, () => b.roll(s * Math.PI / 2, () => b.cylinder(0.012, 0.045, 0.055, 4)))); b.ball(0.02); });
-  b.use('#1f1a18', still);
-  for (const y of [0.05, -0.06]) b.move(0, y, 0.245, () => b.ball(0.014, 0.014, 0.01));
-  return b.build(0.2);
-};
 
-// ------------------------------------------------------------ in the lake
+// ------------------------------------------------- the fountain, the cave
 
-const carpe = fishy(1022, { h: 0.225, w: 0.55, hump: 0.4, skin: [[0, '#e2502f']], belly: '#ffd2a0', fin: '#ffe6b0', tail: [0.24, 0.23, 0.35], back: [0.32, 0.26, 0.13], eye: 0.07, lips: '#ffc7a0' }, (b, s) => {
-  lines(b, '#ffe6b0', [[[0.05, -0.05, 0.44], [0.16, -0.13, 0.42], [0.2, -0.24, 0.34]], [[-0.05, -0.05, 0.44], [-0.16, -0.13, 0.42], [-0.2, -0.24, 0.34]]], 0.011);
-  b.use('#c83f22', still);
-  for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) pair((q) => b.move(q * s.half(0.42 + r * 0.1) * s.w * 0.93, 0.1 - k * 0.075 + (r % 2) * 0.035, s.z(0.42 + r * 0.1), () => b.ball(0.012, 0.03, 0.022, { detail: 1 })));
-});
-const brochet = fishy(1023, { h: 0.095, w: 0.78, hump: 0.42, skin: [[0, '#6f8a3c'], [0.3, '#8aa64c'], [0.37, '#6f8a3c'], [0.48, '#8aa64c'], [0.55, '#6f8a3c'], [0.66, '#8aa64c'], [0.73, '#6f8a3c']], belly: '#efe9b8', fin: '#a86a34', tail: [0.15, 0.13, 0.4], back: [0.68, 0.13, 0.09], eye: 0.03, up: 0.045, brow: '#465a24' }, (b) => {
-  b.use('#7a2f2a', still).move(0, -0.012, 0.44, () => b.ball(0.06, 0.018, 0.085, { detail: 2 }));
-  b.move(0, 0.0, 0.485, () => teeth(b, 7, 0.09, 0.03, false));
-  b.move(0, -0.03, 0.48, () => teeth(b, 6, 0.08, 0.026, true));
-});
-const grenouille = (): MeshData => {
-  const b = new Builder(1024);
-  const skin = '#76b947';
-  b.use(skin, matte).move(0, -0.08, -0.04, () => b.ball(0.3, 0.24, 0.32, { detail: 3 }));
-  b.use('#e6f2b0', matte).move(0, -0.12, 0.05, () => b.ball(0.25, 0.19, 0.26, { detail: 3 }));
-  b.use(skin, matte).move(0, 0.12, 0.13, () => b.ball(0.28, 0.17, 0.22, { detail: 3 }));
-  pair((s) => {
-    b.use(skin, matte).move(s * 0.15, 0.25, 0.16, () => b.ball(0.095, 0.095, 0.095, { detail: 2 }));
-    b.move(s * 0.16, 0.26, 0.21, () => b.size(s, 1, 1, () => b.turn(-1.2, () => eyeball(b, 0.075))));
-    b.use(skin, matte).move(s * 0.3, -0.18, -0.1, () => b.turn(s * 0.5, () => b.ball(0.1, 0.13, 0.22, { detail: 2 })));
-    b.use('#649e3a', matte).move(s * 0.36, -0.31, 0.12, () => b.ball(0.13, 0.03, 0.16, { detail: 2 }));
-    b.tube([[s * 0.2, -0.12, 0.18], [s * 0.24, -0.28, 0.26]], [0.045, 0.035], 7);
-    b.move(s * 0.24, -0.31, 0.3, () => b.ball(0.075, 0.025, 0.085, { detail: 2 }));
+const bulle = (): MeshData => {
+  const b = new Builder(1051);
+  const paint = coat('#f0561c', '#ff9430', '#ffe2a0', 0.5, -0.42, 0.3);
+  const k = trunk({ line: [[0.44, 0.0, -0.085, 0.07], [0.39, 0.085, -0.15, 0.13], [0.26, 0.165, -0.22, 0.182], [0.09, 0.2, -0.25, 0.195], [-0.05, 0.14, -0.18, 0.135], [-0.15, 0.068, -0.075, 0.062], [-0.2, 0.05, -0.05, 0.03]], snub: 0.14 });
+  b.use('#ffffff', wet);
+  cover(b, k, paint, { rows: 16, around: 24 });
+  scales(b, k, paint, { from: 0.42, to: 0.94, size: 0.076, low: 2.0, rim: 0.16 });
+  gills(b, k, 0.34, paint, { bulge: 0.06 });
+  const f = { color: '#ffa648', edge: '#fff2cc', ray: '#f0782a', root: '#f46a20' };
+  fin(b, [[0.12, 0.19], [-0.1, 0.1]], [[0.07, 0.34], [-0.03, 0.35], [-0.14, 0.27], [-0.18, 0.16]], 8, { ...f, notch: 0.08, wave: 0.01 });
+  // Four veils for a tail: he has them ironed.
+  pair(b, (s) => {
+    for (const [up, w] of [[1, 0.012], [-1, 0.03]] as const) web(b, through([[0.018, up * 0.048, -0.175], [0.018, 0, -0.2]], 7), through([[0.06, up * 0.23, -0.34], [0.1 + w, up * 0.235, -0.45], [0.13 + w, up * 0.13, -0.51], [0.1 + w, up * 0.03, -0.43]], 7), { ...f, thick: 0.02, wave: 0.016, bow: [0.03, up * 0.02, 0], notch: 0.05 });
+    fin(b, [[0.0, -0.21], [-0.1, -0.13]], [[-0.07, -0.33], [-0.15, -0.31], [-0.17, -0.2]], 5, f, 0.03 + s * 0.002);
   });
-  b.use('#3f6b26', still).tube([[-0.19, 0.1, 0.29], [-0.09, 0.06, 0.345], [0.09, 0.06, 0.345], [0.19, 0.1, 0.29]], 0.011, 6);
-  b.use('#f2c23c', { ...still, glow: 1 }).move(0, 0.26, 0.06, () => { b.lathe([[0.1, 0], [0.105, 0.05], [0.09, 0.05], [0.088, 0]], 16); for (let k = 0; k < 5; k++) b.turn((k * Math.PI * 2) / 5, () => b.move(0, 0.045, 0.097, () => { b.cylinder(0.026, 0, 0.08, 5); b.move(0, 0.085, 0, () => b.ball(0.014)); })); });
-  return b.build(0.2);
-};
-const glouton = fishy(1025, { h: 0.2, w: 0.86, hump: 0.3, skin: [[0, '#4d5a4a']], belly: '#c9c2a0', fin: '#3a4638', tail: [0.15, 0.17, 0.15], back: [0.34, 0.15, 0.1], eye: 0.042, up: 0.09, brow: '#d9d4c0' }, (b, s) => {
-  // Half the lake is behind that mouth.
-  b.use('#5c2a2a', still).move(0, -0.045, 0.42, () => b.ball(0.15, 0.03, 0.08, { detail: 2 }));
-  b.use('#8c9a82', matte).move(0, -0.012, 0.425, () => b.ball(0.165, 0.026, 0.085, { detail: 2 })).move(0, -0.082, 0.415, () => b.ball(0.15, 0.028, 0.08, { detail: 2 }));
-  b.use('#fffaf0', still).move(0.06, -0.035, 0.492, () => b.box(0.028, 0.04, 0.012, { bevel: 0.003, middle: true }));
-  const w = (x: number, y: number, l: number): Vec3[] => [[x * 0.13, y, 0.42], [x * (0.13 + l * 0.45), y + 0.02, 0.42 - l * 0.1], [x * (0.13 + l * 0.8), y - 0.06, 0.4 - l * 0.4], [x * (0.13 + l * 0.75), y - 0.14, 0.38 - l * 0.8]];
-  lines(b, '#6b7862', [w(1, 0.01, 0.34), w(-1, 0.01, 0.34), w(1, -0.08, 0.2), w(-1, -0.08, 0.2)], 0.012);
-  // Thirty years of other people's hooks.
-  b.use('#c3cad1', still).tube([[0.15, -0.02, 0.4], [0.18, -0.07, 0.42], [0.155, -0.1, 0.44], [0.13, -0.07, 0.45]], 0.006, 5);
-  b.use('#e4342e', still).move(0.15, -0.02, 0.4, () => b.ball(0.018));
-  b.use('#a9b29a', still);
-  for (const [t, y, a] of [[0.42, 0.06, 0.4], [0.47, 0.05, 0.4], [0.6, 0.02, -0.3]] as const) b.move(s.half(t) * s.w * 0.93, y, s.z(t), () => b.pitch(a, () => b.ball(0.01, 0.055, 0.007)));
-});
-const dragon = (): MeshData => {
-  const b = new Builder(1026);
-  const path: Vec3[] = [[0, 0.1, 0.34], [0.02, 0.0, 0.24], [0.05, -0.12, 0.12], [0.02, -0.12, -0.02], [-0.05, 0.02, -0.13], [-0.03, 0.12, -0.25], [0.03, 0.06, -0.36], [0.02, 0.0, -0.44]];
-  b.use('#c8352a', matte).tube(path, [0.1, 0.105, 0.105, 0.1, 0.088, 0.07, 0.045, 0.02], 12);
-  b.use('#ffd98a', still).tube(path.map((p): Vec3 => [p[0], p[1] - 0.022, p[2] + 0.012]), [0.085, 0.09, 0.09, 0.085, 0.074, 0.058, 0.035, 0.012], 12);
-  b.use('#ffd84a', { ...still, glow: 1 });
-  path.slice(0, 7).forEach((p, k) => { const q = path[k + 1]; for (const f of [0.2, 0.7]) b.move(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f + 0.09 - k * 0.008, p[2] + (q[2] - p[2]) * f, () => b.pitch(-0.5, () => b.cylinder(0.028, 0, 0.09, 4))); });
-  fin(b, [[-0.4, 0.02], [-0.47, 0.17], [-0.5, 0.02], [-0.47, -0.13]], 0.02);
-  b.use('#d8402f', matte).move(0, 0.15, 0.36, () => { b.ball(0.13, 0.115, 0.13, { detail: 3 }); b.move(0, -0.025, 0.1, () => b.ball(0.095, 0.065, 0.075, { detail: 2 })); });
-  b.use('#ffe6b0', still);
-  pair((s) => {
-    b.tube([[s * 0.06, 0.24, 0.32], [s * 0.1, 0.33, 0.27], [s * 0.09, 0.4, 0.2]], [0.022, 0.015, 0.004], 6);
-    b.tube([[s * 0.075, 0.12, 0.48], [s * 0.19, 0.15, 0.47], [s * 0.24, 0.05, 0.4], [s * 0.3, 0.09, 0.32]], [0.011, 0.01, 0.008, 0.004], 5);
-    b.move(s * 0.075, 0.19, 0.44, () => b.size(s, 1, 1, () => b.turn(-0.9, () => eyeball(b, 0.04, '#8f1f1a'))));
-    b.use('#ffd84a', { ...still, glow: 1 }).move(s * 0.12, 0.13, 0.31, () => b.turn(s * 2.4, () => b.size(1, 1, 1, () => b.slab([[0, -0.06], [0.13, 0.07], [0.09, 0], [0.13, -0.06]], 0.014))));
-    b.use('#ffe6b0', still);
+  arms(b, k, 0.42, 1.8, { root: 0.035, to: [[0.13, 0.02], [0.17, -0.04], [0.14, -0.1], [0.07, -0.09]], sweep: 0.9, droop: 0.35, n: 6 }, { ...f, wave: 0.006 });
+  // The colours of the Republic, knotted by the mayor himself.
+  b.use('#ffffff', still);
+  belt(b, k, 0.5, 0.075, 0.015, (u) => (u < 0.5 ? '#2c50b0' : '#e2342e'), { around: 26, tilt: 0.1, stripe: ['#ffffff', 0.34] });
+  const knot = k.at(0.52, -2.2, 0.014);
+  b.move(...knot, () => { b.use('#f2c14e', wet).ball(0.022, 0.022, 0.018, { detail: 1 }); for (const x of [-0.016, 0.016]) for (let q = 0; q < 3; q++) b.use(['#f2c14e', '#ffe08a', '#e8a838'][q], still).move(x + (q - 1) * 0.009, -0.035, -x * 0.4, () => b.box(0.008, 0.042, 0.007, { bevel: 0, middle: true })); });
+  // Top hat, monocle, and an opinion.
+  onHead(b, k, 0.24, 0.26, () => {
+    b.use('#4a3272', wet).move(0, -0.012, 0, () => b.lathe([[0.05, -0.006], [0.1, -0.002], [0.107, 0.006], [0.102, 0.012], [0.066, 0.01], [0.062, 0.02], [0.06, 0.06], [0.067, 0.118], [0.072, 0.124], [0.068, 0.13], [0, 0.13]], 22));
+    b.use('#ff7a3a', still).move(0, -0.012, 0, () => b.lathe([[0.063, 0.012], [0.066, 0.016], [0.0645, 0.04], [0.0605, 0.044]], 22));
+    b.use('#ffc42e', wet).move(-0.066, 0.016, 0, () => seat(b, [0, 0, 0], [-1, 0, 0], [0, 1, 0], () => b.roll(-Math.PI / 2, () => b.lathe([[0.016, 0], [0.016, 0.004], [0.008, 0.008], [0, 0.008]], 10))));
   });
-  b.move(0, 0.095, 0.5, () => teeth(b, 5, 0.11, 0.03, false));
-  return b.build(0.15);
+  const [t, a, r] = [0.17, 1.12, 0.07];
+  eyes(b, k, t, a, r, { iris: '#9a5a2a', lid: '#f87a28', open: 0.56, mood: -0.2, under: 0.12, pupil: 0.42, look: [0.35, 0.06] }, { turn: 0.45, each: (s) => (s < 0 ? { open: 0.78 } : {}) });
+  const [p, n] = [k.at(t, -a, 0.035), k.out(t, -a)];
+  b.use('#f2c14e', wet);
+  seat(b, p, [n[0], n[1] * 0.55, n[2] * 0.5 + 0.45], [0, 1, 0], () => ring(b, 0.066, 0.008, 20));
+  limb(b, [[p[0] + 0.0, p[1] - 0.066, p[2] - 0.01], [p[0] - 0.012, p[1] - 0.13, p[2] - 0.05], k.at(0.42, -2.0, 0.008), k.at(0.49, -2.1, 0.02)], [0.0035, 0.0035], '#f2c14e', { around: 5, n: 12 });
+  lips(b, k, { y: -0.055, from: 0.32, wide: 0.55, smile: -0.02, r: 0.018, color: '#ffc08a' });
+  // His own bubbles.
+  b.use('#dff4ff', wet);
+  for (const [x, y, z, q] of [[0.03, 0.03, 0.47, 0.016], [0.05, 0.075, 0.48, 0.011]] as const) b.move(x, y, z, () => b.ball(q));
+  return curl(b.build(0.35), 0.2);
 };
 
-// ------------------------------------------------------------ in the fountain and in the cave
-
-const bulle = fishy(1027, { h: 0.22, w: 0.72, hump: 0.42, skin: [[0, '#ff8a2a']], belly: '#ffd27a', fin: '#ffb45a', tail: [0.32, 0.25, 0.55], back: [0.36, 0.22, 0.11], eye: 0.085, lips: '#ffcf9a' }, (b, s) => {
-  // The mayor's fish wears the mayor's hat.
-  b.use('#3a2a58', still).move(0, s.half(0.16) * 0.78, s.z(0.16), () => b.pitch(-0.3, () => { b.lathe([[0, 0], [0.11, 0], [0.11, 0.014], [0.07, 0.016], [0.075, 0.13], [0, 0.132]], 18); b.use('#e4572e', still).lathe([[0.0735, 0.02], [0.0745, 0.05]], 18); }));
-});
-const tortue = (): MeshData => {
-  const b = new Builder(1028);
-  const skin = '#7cb85a';
-  b.use('#5b7a34', matte).move(0, 0.0, -0.06, () => b.ball(0.3, 0.2, 0.32, { detail: 3 }));
-  b.use('#7a9a48', still);
-  for (const [x, y, z] of [[0, 0.19, -0.06], [0.16, 0.14, 0.05], [-0.16, 0.14, 0.05], [0.16, 0.14, -0.18], [-0.16, 0.14, -0.18], [0, 0.13, 0.16], [0, 0.13, -0.28]] as const) b.move(x, y, z, () => b.ball(0.085, 0.03, 0.085, { detail: 1 }));
-  b.use('#e8d08a', matte).move(0, -0.06, -0.05, () => b.ball(0.27, 0.15, 0.3, { detail: 3 }));
-  b.use(skin, matte).move(0, 0.07, 0.34, () => b.ball(0.14, 0.135, 0.15, { detail: 3 }));
-  // The band, its knot, and what it hides.
-  b.use('#f08a24', still).move(0, 0.1, 0.34, () => b.lathe([[0.137, -0.032], [0.148, -0.02], [0.148, 0.02], [0.137, 0.032]], 20)).tube([[0.02, 0.1, 0.2], [0.08, 0.13, 0.12], [0.06, 0.17, 0.06]], [0.02, 0.018, 0.005], 5).tube([[-0.02, 0.1, 0.2], [-0.03, 0.15, 0.11], [-0.08, 0.16, 0.05]], [0.02, 0.018, 0.005], 5);
-  pair((s) => {
-    b.use('#ffffff', still).move(s * 0.055, 0.1, 0.475, () => b.ball(0.034, 0.024, 0.016));
-    b.use('#1f1a18', still).move(s * 0.05, 0.1, 0.489, () => b.ball(0.012, 0.015, 0.008));
-    b.use(skin, matte).move(s * 0.28, -0.08, 0.12, () => b.turn(s * 0.8, () => b.ball(0.07, 0.05, 0.13, { detail: 2 })));
-    b.move(s * 0.24, -0.1, -0.28, () => b.turn(-s * 0.7, () => b.ball(0.07, 0.05, 0.11, { detail: 2 })));
+const aveugle = fish(1052, {
+  line: [[0.47, 0.03, -0.06, 0.06], [0.41, 0.095, -0.1, 0.1], [0.28, 0.135, -0.13, 0.122], [0.08, 0.115, -0.115, 0.098], [-0.12, 0.066, -0.07, 0.056], [-0.27, 0.032, -0.034, 0.028], [-0.35, 0.022, -0.022, 0.014]],
+  snub: 0.15, paint: coat('#e88ca0', '#f9bcc0', '#fff2ea', 0.5, -0.35, 0.34), bend: 0.3,
+}, (b, k, paint) => {
+  gills(b, k, 0.27, paint, { bulge: 0.055 });
+  // What he has instead: a line of pearls that hears everything.
+  b.use('#ffffff', wet);
+  for (const s of [1, -1]) for (let q = 0; q < 13; q++) { const t = 0.33 + q * 0.047; blot(b, k, t, s * (1.25 + 0.12 * Math.sin(q * 0.7)), 0.0085, 0.0085, '#fffaf4', { n: 7, wobble: 0, lift: 0.004 }); }
+  for (const s of [1, -1]) for (let q = 0; q < 7; q++) ribbon(b, k, [[0.42 + q * 0.07, s * 0.5], [0.44 + q * 0.07, s * 0.85], [0.42 + q * 0.07, s * 1.15]], 0.008, '#f0a2b0', { n: 6, lift: 0.002 });
+  const f = { color: '#f8b8c0', edge: '#fff4f0', ray: '#e8849c', root: '#f09aaa', thick: 0.012 };
+  fin(b, [[0.17, 0.125], [-0.05, 0.09]], [[0.08, 0.32], [0.01, 0.27], [-0.06, 0.2], [-0.12, 0.13]], 9, { ...f, notch: 0.22, wave: 0.01 });
+  fin(b, [[-0.06, -0.085], [-0.18, -0.052]], [[-0.13, -0.2], [-0.19, -0.16], [-0.23, -0.08]], 6, { ...f, notch: 0.2 });
+  tail(b, -0.35, 0.022, [[-0.5, 0.2], [-0.505, 0.1], [-0.44, 0], [-0.505, -0.1], [-0.5, -0.2]], 10, { ...f, notch: 0.16, wave: 0.01 });
+  // Long feelers, to read the walls.
+  pair(b, (s) => {
+    const p = k.at(0.36, 1.95);
+    for (let q = 0; q < 4; q++) limb(b, [p, [p[0] + 0.08 + q * 0.012, p[1] - 0.05 - q * 0.012, p[2] + 0.04 - q * 0.035], [p[0] + 0.15, p[1] - 0.12 - q * 0.012, p[2] - 0.03 - q * 0.06], [p[0] + 0.165 + q * 0.01, p[1] - 0.16 + q * 0.012 + s * 0.01, p[2] - 0.13 - q * 0.07]], [0.012, 0.007, 0.005, 0.0015], (g) => mix('#f09aaa', '#fff2ee', g), { around: 5, n: 9 });
+    limb(b, [[0.03, -0.075, 0.44], [0.075, -0.13, 0.47], [0.1, -0.2, 0.45], [0.14, -0.24, 0.47]], [0.008, 0.006, 0.0045, 0.0015], (g) => mix('#f09aaa', '#fff2ee', g), { around: 5, n: 9 });
+    limb(b, [[0.03, 0.05, 0.46], [0.07, 0.11, 0.49], [0.11, 0.17, 0.47], [0.13, 0.24, 0.49]], [0.007, 0.006, 0.0045, 0.0015], (g) => mix('#f09aaa', '#fff2ee', g), { around: 5, n: 9 });
   });
-  b.use('#3f6b26', still).tube([[-0.05, 0.03, 0.47], [0.0, 0.015, 0.487], [0.06, 0.04, 0.465]], 0.007, 5);
-  return b.build(0.25);
-};
-const aveugle = fishy(1029, { h: 0.16, hump: 0.34, skin: [[0, '#f2cfd0']], belly: '#fff0ee', fin: '#e0a8b0', tail: [0.22, 0.17, 0.4], back: [0.4, 0.2, 0.08], eyes: 0, lips: '#e4899a' }, (b, s) => {
-  // Dark glasses, for style.
-  b.use('#1f1a18', still);
-  pair((q) => b.move(q * 0.062, 0.055, s.z(0.1), () => b.turn(q * 0.55, () => b.pitch(Math.PI / 2, () => b.cylinder(0.05, 0.05, 0.02, 14)))));
-  b.tube([[-0.03, 0.065, s.z(0.075)], [0.03, 0.065, s.z(0.075)]], 0.009, 5);
-  pair((q) => b.tube([[q * 0.095, 0.06, s.z(0.12)], [q * s.half(0.34) * s.w * 1.03, 0.055, s.z(0.34)]], 0.008, 5));
-});
-const cristal = fishy(1030, { h: 0.2, w: 0.56, skin: [[0, '#9fe6f2']], belly: '#e6fcff', fin: '#6fd0e8', tail: [0.24, 0.23, 0.5], back: [0.32, 0.25, 0.13], glow: 2 }, (b, s) => {
-  b.use('#ffffff', { ...still, glow: 2 });
-  for (const [t, y] of [[0.4, 0.1], [0.55, 0.02], [0.66, 0.08], [0.48, -0.06]] as const) pair((q) => b.move(q * s.half(t) * s.w * 0.95, y, s.z(t), () => b.roll(-q * 1.2, () => b.cylinder(0.022, 0, 0.05, 4))));
-});
-const traducteur = fishy(1031, { h: 0.15, w: 0.8, hump: 0.45, skin: [[0, '#f7e23c']], belly: '#fff6a8', fin: '#e8b820', tail: [0.18, 0.12, 0.25], eye: 0.07, lips: '#f2a02e' }, (b, s) => {
-  // Speaks every language, preferably into a small horn.
-  b.use('#e0b24a', still);
-  pair((q) => b.move(q * s.half(0.3) * s.w * 0.9, 0.06, s.z(0.36), () => b.roll(-q * 1.1, () => b.lathe([[0.012, 0], [0.018, 0.05], [0.05, 0.1], [0.056, 0.1], [0.02, 0.05]], 12))));
-});
-const dore = fishy(1032, { h: 0.19, w: 0.58, skin: [[0, '#ffc928']], belly: '#fff0a0', fin: '#ffe27a', tail: [0.27, 0.23, 0.5], back: [0.32, 0.24, 0.12], glow: 1, lips: '#ffe9a8' }, (b, s) => {
-  b.use('#ffffff', { ...still, glow: 2 });
-  for (const [t, y] of [[0.4, 0.09], [0.6, 0.03], [0.74, 0.05]] as const) pair((q) => b.move(q * s.half(t) * s.w, y, s.z(t), () => b.ball(0.012, 0.018, 0.018, { detail: 1 })));
+  // Dark glasses. In a cave. That is confidence.
+  const [t, a] = [0.12, 1.02];
+  const [p, n] = [k.at(t, a, 0.012), k.out(t, a)];
+  const face: Vec3 = [n[0] * 0.9, n[1] * 0.35, n[2] * 0.5 + 0.55];
+  pair(b, () => {
+    seat(b, p, face, [0, 1, 0], () => {
+      b.use('#33203c', wet).roll(-Math.PI / 2, () => b.lathe([[0, -0.012], [0.058, -0.014], [0.062, -0.004], [0.06, 0.008], [0.054, 0.012]], 20));
+      b.use('#563468', wet).roll(-Math.PI / 2, () => b.lathe([[0.055, 0.011], [0.03, 0.017], [0, 0.019]], 20));
+    });
+    seat(b, p, face, [0, 1, 0], () => { for (const [z, w] of [[-0.012, 0.012], [0.01, 0.006]] as const) b.use('#c8a8e8', still).move(0.0195, 0.006, z, () => b.pitch(0.6, () => b.box(0.002, 0.05, w, { bevel: 0, middle: true }))); });
+    limb(b, [[p[0] + 0.03, p[1] + 0.02, p[2] - 0.05], k.at(0.24, 1.18, 0.012), k.at(0.33, 1.32, 0.004)], [0.007, 0.006], '#33203c', { around: 5, n: 7 });
+  });
+  b.use('#33203c', wet);
+  limb(b, [[-p[0] + 0.03, p[1] + 0.02, p[2] + 0.03], [0, p[1] + 0.034, p[2] + 0.05], [p[0] - 0.03, p[1] + 0.02, p[2] + 0.03]], [0.0075, 0.0075], '#33203c', { around: 6, n: 7 });
+  lips(b, k, { y: -0.035, from: 0.36, wide: 0.75, smile: 0.024, r: 0.012, color: '#f08098' });
 });
 
-// ------------------------------------------------------------ what other people lost
+/** A splinter of crystal from one point to another, its faces cut flat. */
+const shard = (b: Builder, p: Vec3, q: Vec3, r: number, colors: readonly string[], sides = 5): void => {
+  const long = Math.hypot(...sub(q, p));
+  seat(b, p, sub(q, p), Math.abs(q[1] - p[1]) > 0.9 * long ? [0, 0, 1] : [0, 1, 0], () => {
+    const at = (x: number, k: number, s: number): Vec3 => { const a = (s / sides) * Math.PI * 2; return [x * long, Math.cos(a) * r * k, Math.sin(a) * r * k]; };
+    for (let s = 0; s < sides; s++) {
+      b.use(colors[s % colors.length], wet).face([at(0, 0.7, s), at(0, 0.7, s + 1), at(0.68, 1, s + 1), at(0.68, 1, s)]);
+      b.use(colors[(s + 1) % colors.length], wet).face([at(0.68, 1, s), at(0.68, 1, s + 1), at(1, 0, s)]);
+    }
+  });
+};
+const cristal = (): MeshData => {
+  const b = new Builder(1053);
+  const k = trunk({ line: [[0.47, 0.0, -0.05, 0.035], [0.41, 0.07, -0.095, 0.075], [0.28, 0.155, -0.165, 0.112], [0.08, 0.2, -0.2, 0.125], [-0.12, 0.145, -0.145, 0.088], [-0.26, 0.07, -0.07, 0.045], [-0.33, 0.052, -0.052, 0.022]], snub: 0.1 });
+  const ice = ['#bff2fa', '#8fdff2', '#d8f8ff', '#74cbe8', '#a6e8f6'];
+  // Cut like a gem, one flat face at a time.
+  b.use('#ffffff', wet);
+  const marks = [0, 0.03, 0.1, 0.2, 0.31, 0.42, 0.53, 0.64, 0.76, 0.88, 1];
+  const around = 12;
+  const at = (r: number, s: number): Vec3 => k.at(marks[r], ((s + (r % 2) * 0.5) / around) * Math.PI * 2);
+  for (let r = 1; r < marks.length; r++) for (let s = 0; s < around; s++) {
+    const [p, q, u, v] = [at(r - 1, s), at(r - 1, s + 1), at(r, s), at(r, s + 1)];
+    const [low, tone] = [Math.cos(((s + 0.5) / around) * Math.PI * 2) < -0.4, (c: number): string => ice[Math.abs((r * 7 + s * 5 + c * 3) % 5)]];
+    const pick = (c: number): string => (low ? lift(tone(c), 0.45) : tone(c));
+    for (const [c, tri] of (r % 2 ? [[0, [p, q, u]], [1, [q, v, u]]] : [[0, [p, q, v]], [1, [p, v, u]]]) as Array<[number, Vec3[]]>) if (Math.hypot(...sub(tri[0], tri[1])) > 1e-5 && Math.hypot(...sub(tri[1], tri[2])) > 1e-5) b.use(pick(c), wet).face(tri);
+  }
+  b.use('#ffffff', wet);
+  b.skin([Array.from({ length: 13 }, (_, s) => k.at(1, (s / 12) * Math.PI * 2)), Array.from({ length: 13 }, () => [0, 0, k.z(1)] as Vec3)], () => ice[1]);
+  // Nothing to hide: a spine, ribs, a heart in the right place, and yesterday's reading.
+  b.use('#ffffff', still);
+  for (const s of [1, -1]) {
+    const [bone, gap] = ['#ffffff', '#3796c4'];
+    ribbon(b, k, [[0.24, s * 1.32], [0.5, s * 1.42], [0.75, s * 1.5], [0.98, s * 1.57]], 0.021, bone, { lift: 0.008, n: 18, edge: gap });
+    for (let q = 0; q < 9; q++) { const [t, h] = [0.32 + q * 0.068, 1 - Math.abs(q - 2.5) * 0.11]; ribbon(b, k, [[t, s * 1.36], [t + 0.022, s * (1.36 - 0.42 * h)], [t + 0.055, s * (1.36 - 0.78 * h)]], 0.014, bone, { lift: 0.007, n: 6, edge: gap }); ribbon(b, k, [[t, s * 1.46], [t + 0.022, s * (1.46 + 0.42 * h)], [t + 0.055, s * (1.46 + 0.8 * h)]], 0.014, bone, { lift: 0.007, n: 6, edge: gap }); }
+    for (const [dt, da] of [[-0.011, 0], [0.011, 0]] as const) blot(b, k, 0.3 + dt, s * (2.0 + da), 0.014, 0.016, '#ff5a7a', { n: 9, wobble: 0, lift: 0.009, rings: 1 });
+    blot(b, k, 0.3, s * 2.12, 0.013, 0.015, '#ff5a7a', { n: 4, wobble: 0, lift: 0.0085, rings: 1 });
+  }
+  // Fins like frost flowers, and crystals growing on the back.
+  const tones = ['#9be6f6', '#e2fbff', '#6cc6e6', '#c4f2fc', '#86d8f0'];
+  b.use('#ffffff', wet);
+  for (const [z, y, dz, dy, r] of [[0.16, 0.17, -0.01, 0.13, 0.026], [0.1, 0.18, -0.04, 0.19, 0.032], [0.04, 0.18, -0.06, 0.15, 0.028], [-0.03, 0.16, -0.07, 0.12, 0.024], [-0.1, 0.13, -0.07, 0.075, 0.02]] as const) shard(b, [0, y, z], [0.012 * Math.sin(z * 40), y + dy, z + dz], r, tones);
+  for (const [y, dz, dy, r] of [[0.035, -0.15, 0.2, 0.026], [0.024, -0.17, 0.12, 0.024], [0.012, -0.15, 0.05, 0.02], [-0.012, -0.15, -0.05, 0.02], [-0.024, -0.17, -0.12, 0.024], [-0.035, -0.15, -0.2, 0.026]] as const) shard(b, [0, y, -0.31], [0, y + dy, -0.31 + dz], r, tones);
+  for (const [z, dz, dy] of [[-0.1, -0.05, -0.11], [-0.15, -0.06, -0.08]] as const) shard(b, [0, -0.12 - (z + 0.1) * 0.7, z], [0, -0.13 + dy, z + dz], 0.02, tones);
+  pair(b, () => { const p = k.at(0.36, 1.95, -0.01); for (const [x, y, z, r] of [[0.11, -0.03, -0.03, 0.02], [0.1, -0.07, -0.07, 0.018], [0.05, -0.08, -0.09, 0.015]] as const) shard(b, p, [p[0] + x, p[1] + y, p[2] + z], r, tones); });
+  eyes(b, k, 0.15, 1.2, 0.05, { iris: '#2f8fc8', lid: '#8fdcf0', open: 0.72, mood: -0.2, pupil: 0.46 });
+  lips(b, k, { y: -0.035, from: 0.36, wide: 0.75, smile: 0.012, r: 0.011, color: '#d8f8ff' });
+  return curl(b.build(0.25), 0.2);
+};
 
-const cartouche = (): MeshData => {
-  const b = new Builder(1033);
-  b.use('#8d8f98', matte).box(0.84, 0.9, 0.16, { bevel: 0.03, middle: true });
-  b.use('#6d6f7a', still);
-  for (let k = 0; k < 5; k++) pair((s) => b.move(s * 0.36, 0.36 - k * 0.055, 0.082, () => b.box(0.1, 0.02, 0.012, { bevel: 0, middle: true })));
-  b.use('#3b82c4', still).move(0, 0.06, 0.083, () => b.box(0.56, 0.56, 0.012, { bevel: 0, middle: true }));
-  // On the label, a small hero no publisher would recognise.
-  b.use('#9ae06a', still).move(0, -0.13, 0.092, () => b.box(0.56, 0.14, 0.008, { bevel: 0, middle: true }));
-  const px = ['..rr..', '.rrrr.', '.ffff.', 'rrrrrr', '.r..r.'];
-  px.forEach((l, y) => [...l].forEach((c, x) => { if (c !== '.') b.use(c === 'r' ? '#e4572e' : '#ffd9b8', still).move((x - 2.5) * 0.05, 0.17 - y * 0.05, 0.094, () => b.box(0.05, 0.05, 0.008, { bevel: 0, middle: true })); }));
-  b.use('#2f2f38', still).move(0, -0.46, 0, () => b.box(0.62, 0.08, 0.1, { bevel: 0, middle: true }));
-  b.use('#e0b24a', still);
-  for (let k = 0; k < 9; k++) b.move((k - 4) * 0.06, -0.47, 0.052, () => b.box(0.035, 0.05, 0.01, { bevel: 0, middle: true }));
-  return b.build(0.2);
-};
-const cassette = (): MeshData => {
-  const b = new Builder(1034);
-  b.use('#23212a', matte).box(1, 0.58, 0.15, { bevel: 0.02, middle: true });
-  b.use('#fff3dd', still).move(0, 0.17, 0.078, () => b.box(0.84, 0.16, 0.01, { bevel: 0, middle: true }));
-  for (const [y, c] of [[0.205, '#e4572e'], [0.135, '#4f86c6']] as const) b.use(c, still).move(0, y, 0.085, () => b.box(0.72, 0.018, 0.008, { bevel: 0, middle: true }));
-  pair((s) => b.move(s * 0.22, -0.08, 0.07, () => b.pitch(Math.PI / 2, () => { b.use('#f1ead9', still).cylinder(0.1, 0.1, 0.02, 16); b.use('#23212a', still).move(0, 0.016, 0, () => { b.cylinder(0.045, 0.045, 0.01, 6); }); })));
-  b.use('#6b4a3a', still).move(0, -0.08, 0.076, () => b.box(0.2, 0.13, 0.01, { bevel: 0, middle: true }));
-  b.use('#5b3a2a', still).tube([[0.3, -0.27, 0], [0.42, -0.4, 0.06], [0.2, -0.42, 0.1], [0.36, -0.5, 0.02]], 0.014, 4);
-  return b.build(0.2);
-};
-const bouteille = (): MeshData => {
-  const b = new Builder(1035);
-  b.pitch(Math.PI / 2, () => {
-    b.use('#5fae8a', matte).lathe([[0, -0.5], [0.15, -0.5], [0.165, -0.46], [0.165, 0.08], [0.12, 0.2], [0.055, 0.28], [0.052, 0.4], [0.066, 0.41], [0.066, 0.44], [0.05, 0.44]], 20);
-    b.use('#c99a5c', matte).move(0, 0.42, 0, () => b.cylinder(0.05, 0.056, 0.08, 10));
-    // The letter shows through, rolled and tied.
-    b.use('#fff3dd', still).lathe([[0.169, -0.36], [0.169, -0.02]], 20);
-    b.use('#e4342e', still).lathe([[0.172, -0.21], [0.172, -0.17]], 20);
+const traducteur = (): MeshData => {
+  const b = new Builder(1054);
+  const paint = coat('#e8a014', '#ffd83a', '#fff6c0', 0.5, -0.4, 0.3);
+  const k = trunk({ line: [[0.4, 0.045, -0.115, 0.085], [0.36, 0.115, -0.16, 0.135], [0.24, 0.185, -0.205, 0.185], [0.06, 0.195, -0.2, 0.19], [-0.12, 0.125, -0.13, 0.115], [-0.25, 0.06, -0.06, 0.05], [-0.33, 0.045, -0.045, 0.024]], snub: 0 });
+  b.use('#ffffff', wet);
+  cover(b, k, paint, { rows: 17, around: 24, open: true });
+  b.use('#ffffff', still);
+  gullet(b, k, 0.16, '#e0607c', '#4a1430', 24);
+  b.use('#ffffff', wet);
+  // Talking, in at least two languages.
+  limb(b, Array.from({ length: 13 }, (_, j) => k.at(0, (j / 12) * Math.PI * 2)).map((p): Vec3 => [p[0], p[1], p[2] + 0.006 + Math.max(0, -p[1] - 0.05) * 0.25]), [0.018, 0.018], (_, a) => (Math.sin(a) > 0 ? '#ffb05a' : '#f08a3a'), { around: 7, n: 19, up: [0, 0, 1] });
+  b.move(0, -0.085, 0.36, () => b.pitch(-0.3, () => lump(b, [0.05, 0.02, 0.075], (v) => (Math.abs(v[0]) < 0.16 ? '#e05a80' : '#ff8aa4'), { rows: 7, around: 11 })));
+  for (const s of [1, -1]) for (let q = 0; q < 3; q++) ribbon(b, k, [[0.62 + q * 0.11, s * 0.35], [0.65 + q * 0.11, s * 1.0], [0.62 + q * 0.11, s * 1.8]], 0.024 - q * 0.004, '#f08a2a', { n: 11, lift: 0.004 });
+  gills(b, k, 0.4, paint, { bulge: 0.04, from: 1.5, to: 2.4 });
+  const f = { color: '#ffb82e', edge: '#fff2a8', ray: '#e8861e' };
+  fin(b, [[0.05, 0.19], [-0.12, 0.12]], [[0.0, 0.3], [-0.07, 0.31], [-0.15, 0.24], [-0.17, 0.15]], 7, f);
+  fin(b, [[-0.08, -0.14], [-0.19, -0.08]], [[-0.13, -0.23], [-0.2, -0.2], [-0.23, -0.11]], 5, f);
+  tail(b, -0.33, 0.04, [[-0.44, 0.13], [-0.5, 0.09], [-0.49, 0], [-0.5, -0.09], [-0.44, -0.13]], 9, f);
+  // Fins that talk with him.
+  arms(b, k, 0.48, 1.8, { root: 0.035, to: [[0.1, 0.09], [0.17, 0.05], [0.18, -0.02], [0.11, -0.07]], sweep: 0.6, droop: -0.35, n: 6 }, f);
+  // Headphones on, and never without a towel.
+  b.use('#ffffff', still);
+  belt(b, k, 0.33, 0.045, 0.02, '#3a4468', { from: -1.35, to: 1.35, around: 14 });
+  belt(b, k, 0.33, 0.02, 0.026, '#ff6a4a', { from: -0.6, to: 0.6, around: 8, round: true });
+  pair(b, () => {
+    const [p, n] = [k.at(0.33, 1.42, 0.004), k.out(0.33, 1.42)];
+    seat(b, p, n, [0, 1, 0], () => b.roll(-Math.PI / 2, () => {
+      b.use('#2a3050', still).lathe([[0.05, -0.012], [0.062, -0.006], [0.066, 0.006], [0.06, 0.018]], 18);
+      b.use('#3a4468', wet).lathe([[0.056, 0.014], [0.058, 0.026], [0.05, 0.036], [0.034, 0.04]], 18);
+      b.use('#ff6a4a', wet).lathe([[0.036, 0.039], [0.034, 0.045], [0, 0.047]], 18);
+    }));
   });
-  b.use('#7a5a3c', still);
-  for (let k = 0; k < 3; k++) b.move(0.173, 0.05 - k * 0.045, -0.28, () => b.box(0.006, 0.014, 0.09 - k * 0.02, { bevel: 0, middle: true }));
-  return b.build(0.15);
+  const ear = k.at(0.33, -1.42, 0.03);
+  b.use('#3a4468', still);
+  limb(b, [[ear[0], ear[1] - 0.03, ear[2] + 0.02], [ear[0] + 0.0, ear[1] - 0.13, ear[2] + 0.1], [-0.13, -0.12, 0.41], [-0.055, -0.13, 0.455]], [0.007, 0.006], '#3a4468', { around: 6, n: 12 });
+  b.move(-0.045, -0.13, 0.458, () => lump(b, [0.026, 0.02, 0.02], (v) => (Math.round((v[1] + v[0] * 0.6) * 5) % 2 ? '#2a3050' : '#4c5880'), { rows: 8, around: 12 }));
+  b.use('#ffffff', matte);
+  plate(b, k, [0.55, 0.78], [-1.35, 1.2], 0.014, '#fffaf0', { n: 4, around: 14 });
+  for (const a of [-1.24, -1.02, -0.4, 0.3, 0.86, 1.08]) plate(b, k, [0.553, 0.777], [a - 0.05, a + 0.05], 0.0165, '#3f9ad0', { n: 4, around: 1 });
+  for (const [a, s] of [[-1.35, -1], [1.2, 1]] as const) for (let q = 0; q < 8; q++) { const t = 0.56 + q * 0.03; const [p, o] = [k.at(t, a, 0.008), k.at(t, a + s * 0.13, 0.012)]; limb(b, [p, o], [0.005, 0.002], '#3f9ad0', { around: 4, n: 2 }); }
+  eyes(b, k, 0.13, 0.86, 0.066, { iris: '#3a8ad0', lid: '#f2ae1e', open: 1, mood: -0.12, pupil: 0.44, look: [0.35, 0.18] }, { turn: 0.5, sink: 0.15 });
+  return curl(b.build(0.35), 0.2);
 };
-const canardBain = (): MeshData => {
-  const b = new Builder(1036);
-  const y = '#ffd92e';
-  b.use(y, matte).move(0, -0.14, -0.04, () => b.ball(0.29, 0.22, 0.38, { detail: 3, shape: (v) => 1 + (v[2] < -0.5 && v[1] > 0 ? 0.24 * v[1] : 0) }));
-  b.move(0, 0.2, 0.18, () => b.ball(0.21, 0.205, 0.21, { detail: 3 }));
-  pair((s) => { b.move(s * 0.26, -0.1, -0.06, () => b.ball(0.05, 0.12, 0.2, { detail: 2 })); b.use('#1f1a18', still).move(s * 0.1, 0.25, 0.355, () => b.ball(0.026, 0.036, 0.018)); b.use(y, matte); });
-  b.use('#f2762e', still).move(0, 0.16, 0.38, () => { b.ball(0.08, 0.026, 0.09, { detail: 2 }); b.move(0, -0.03, -0.01, () => b.ball(0.065, 0.02, 0.07, { detail: 2 })); });
-  return b.build(0.2);
-};
-const piece = (): MeshData => {
-  const b = new Builder(1037);
-  b.pitch(Math.PI / 2, () => b.move(0, -0.05, 0, () => {
-    b.use('#e8b83a', { ...still, glow: 1 }).lathe([[0, 0], [0.47, 0], [0.5, 0.03], [0.5, 0.07], [0.47, 0.1], [0.4, 0.1], [0.4, 0.085], [0, 0.085]], 30);
-  }));
-  b.use('#fff0a0', { ...still, glow: 1 }).move(0, 0, 0.05, () => {
-    // Five kites make a star: a slab only fills convex outlines.
-    for (let k = 0; k < 5; k++) b.roll((k * Math.PI * 2) / 5, () => b.slab([[0, 0], [0.071, 0.097], [0, 0.29], [-0.071, 0.097]], 0.05));
+
+const dore = fish(1055, {
+  line: [[0.46, 0.005, -0.055, 0.045], [0.4, 0.075, -0.11, 0.085], [0.28, 0.145, -0.165, 0.122], [0.1, 0.18, -0.185, 0.135], [-0.06, 0.135, -0.14, 0.098], [-0.19, 0.07, -0.074, 0.052], [-0.26, 0.052, -0.052, 0.026]],
+  snub: 0.12, paint: coat('#e8901a', '#ffc62a', '#fff2a8', 0.5, -0.4, 0.3), bend: 0.24,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.36, to: 0.94, size: 0.07, low: 2.0, rim: 0.26 });
+  gills(b, k, 0.285, paint, { bulge: 0.05 });
+  const f = { color: '#ffd552', edge: '#fffbe0', ray: '#f0a020', root: '#f4a41e', thick: 0.02 };
+  // Fins for grand occasions.
+  fin(b, [[0.18, 0.165], [-0.1, 0.11]], [[0.14, 0.33], [0.04, 0.42], [-0.08, 0.4], [-0.19, 0.29], [-0.2, 0.17]], 12, { ...f, notch: 0.06, wave: 0.014, bow: [0, 0, -0.012] });
+  fin(b, [[-0.02, -0.155], [-0.14, -0.095]], [[-0.08, -0.33], [-0.17, -0.32], [-0.23, -0.24], [-0.2, -0.13]], 7, { ...f, wave: 0.01, bow: [0, 0, -0.012] });
+  fin(b, [[-0.23, 0.052], [-0.265, 0.02], [-0.265, 0]], [[-0.34, 0.27], [-0.46, 0.3], [-0.52, 0.2], [-0.42, 0.02]], 9, { ...f, wave: 0.02, bow: [0, 0.02, 0] });
+  fin(b, [[-0.265, 0], [-0.265, -0.02], [-0.23, -0.052]], [[-0.42, -0.02], [-0.52, -0.2], [-0.46, -0.3], [-0.34, -0.27]], 9, { ...f, wave: 0.02, bow: [0, -0.02, 0] });
+  arms(b, k, 0.4, 1.95, { root: 0.032, to: [[0.15, 0], [0.22, -0.06], [0.2, -0.13], [0.09, -0.11]], sweep: 0.9, droop: 0.4, n: 7 }, { ...f, thick: 0.014, bow: [0, 0.01, 0] });
+  arms(b, k, 0.5, 2.7, { root: 0.02, to: [[0.13, -0.01], [0.15, -0.06], [0.06, -0.07]], droop: 0.2, n: 4 }, f);
+  // The jewel wishes used to come from, and the two buttons that are left.
+  const top = k.at(0.17, 0, 0.004);
+  b.use('#f2a01e', wet);
+  seat(b, top, k.out(0.17, 0), [0, 0, 1], () => {
+    b.roll(-Math.PI / 2, () => { b.use('#ffe27a', wet).lathe([[0.034, -0.006], [0.036, 0.006], [0.028, 0.012]], 14); b.use('#ff5a8a', wet).lathe([[0.029, 0.01], [0.022, 0.024], [0.011, 0.028], [0, 0.029]], 7); });
   });
-  return b.build(0.1);
-};
+  for (const s of [1, -1]) for (const t of [0.47, 0.62]) {
+    seat(b, k.at(t, s * 1.45, 0.006), k.out(t, s * 1.45), [0, 1, 0], () => b.roll(-Math.PI / 2, () => {
+      b.use('#fff0a8', wet).lathe([[0.034, 0], [0.034, 0.008], [0.029, 0.012], [0.025, 0.008], [0, 0.008]], 16);
+      b.use('#a8621a', still);
+      for (const [x, z] of [[0.009, 0.009], [-0.009, 0.009], [0.009, -0.009], [-0.009, -0.009]] as const) b.move(x, 0.0082, z, () => b.lathe([[0.0048, 0], [0, 0.0012]], 7));
+    }));
+  }
+  // It twinkles, whatever the weather.
+  b.use('#ffffff', still);
+  const twinkle = (p: Vec3, r: number): void => { b.use('#fffce8', still); for (const turn of [0, Math.PI / 2]) b.move(...p, () => b.turn(turn, () => b.slab(Array.from({ length: 8 }, (_, q): Point => { const [g, w] = [(q / 8) * Math.PI * 2, q % 2 ? 0.24 : 1]; return [Math.cos(g) * r * w * (q % 4 === 0 ? 0.7 : 1), Math.sin(g) * r * w]; }), r * 0.16))); };
+  twinkle([0.075, 0.17, 0.33], 0.034);
+  twinkle([-0.13, 0.13, 0.2], 0.042);
+  twinkle([-0.12, -0.14, 0.33], 0.026);
+  twinkle([0.12, 0.09, -0.1], 0.03);
+  eyes(b, k, 0.16, 1.2, 0.056, { iris: '#3aa0a8', lid: '#f0a41e', open: 0.76, lash: 3, mood: -0.15, pupil: 0.46, look: [0.3, 0.1] });
+  lips(b, k, { y: -0.04, from: 0.34, wide: 0.7, smile: 0.014, r: 0.014, color: '#ff9a7a' });
+});
+
+/** The one that lies on a stall and flies across the square: plump, eighty centimetres, still wondering. */
+export const freshFish = fish(862, {
+  line: [[0.34, 0.012, -0.036, 0.036], [0.27, 0.086, -0.094, 0.072], [0.13, 0.15, -0.158, 0.1], [-0.03, 0.152, -0.162, 0.1], [-0.18, 0.09, -0.096, 0.06], [-0.29, 0.04, -0.044, 0.028]],
+  snub: 0.12, paint: coat('#2a78ad', '#7cc6e4', '#fff4dc', 0.42, -0.25, 0.22), rows: 16, around: 20,
+}, (b, k, paint) => {
+  scales(b, k, paint, { from: 0.38, to: 0.92, size: 0.062, low: 2.0 });
+  gills(b, k, 0.3, paint, { bulge: 0.05 });
+  const f = { color: '#3f93c4', edge: '#cdeaf4' };
+  fin(b, [[0.09, 0.142], [-0.13, 0.108]], [[0.04, 0.235], [-0.05, 0.24], [-0.17, 0.16]], 6, f);
+  fin(b, [[-0.08, -0.14], [-0.2, -0.082]], [[-0.13, -0.21], [-0.2, -0.17], [-0.24, -0.11]], 4, f);
+  tail(b, -0.29, 0.042, [[-0.46, 0.17], [-0.42, 0.08], [-0.39, 0], [-0.42, -0.08], [-0.46, -0.17]], 8, f);
+  arms(b, k, 0.42, 2.0, { root: 0.026, to: [[0.1, 0.01], [0.12, -0.04], [0.08, -0.08]], sweep: 1.1, droop: 0.45, n: 4 }, f);
+  eyes(b, k, 0.16, 1.16, 0.052, { iris: '#e8a93a', open: 1, pupil: 0.5 }, { sink: 0.25, turn: 0.2 });
+  lips(b, k, { y: -0.03, from: 0.22, wide: 0.9, smile: -0.02, r: 0.011, color: '#f0a090' });
+});
 
 // ------------------------------------------------------------ what it takes to catch them
 
@@ -588,7 +1046,7 @@ const slate = (): MeshData => {
   const b = new Builder(1042);
   b.pitch(-0.12, () => {
     b.use('#a9744a', matte);
-    pair((s) => b.move(s * 0.72, 0, 0, () => b.box(0.12, 2.15, 0.1, { bevel: 0.02 })));
+    for (const s of [1, -1]) b.move(s * 0.72, 0, 0, () => b.box(0.12, 2.15, 0.1, { bevel: 0.02 }));
     b.move(0, 0.62, 0, () => b.box(1.56, 0.11, 0.12, { bevel: 0.02 })).move(0, 2.0, 0, () => b.box(1.56, 0.12, 0.12, { bevel: 0.02 }));
     b.use('#2f4a44', still).move(0, 1.36, 0, () => b.box(1.36, 1.3, 0.06, { bevel: 0, middle: true }));
     b.use('#f4f1e4', still);
@@ -600,7 +1058,7 @@ const slate = (): MeshData => {
     b.use('#ffffff', still).move(0.3, 0.77, 0.12, () => b.roll(Math.PI / 2, () => b.cylinder(0.02, 0.02, 0.12, 7)));
   });
   b.use(WOODEN, matte);
-  pair((s) => b.move(s * 0.6, 0, -0.75, () => b.pitch(0.36, () => b.box(0.09, 1.85, 0.08, { bevel: 0.015 }))));
+  for (const s of [1, -1]) b.move(s * 0.6, 0, -0.75, () => b.pitch(0.36, () => b.box(0.09, 1.85, 0.08, { bevel: 0.015 })));
   // A bucket of rods, for whoever feels like it.
   b.move(1.25, 0, 0.1, () => {
     b.use('#5d8fb0', matte).lathe([[0.2, 0], [0.27, 0.5], [0.25, 0.5], [0.19, 0.06], [0, 0.06]], 18);
