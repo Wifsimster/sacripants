@@ -14,7 +14,7 @@ use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
-use bevy::render::{Render, RenderApp};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL};
@@ -170,7 +170,8 @@ impl Plugin for ScriptPlugin {
         let lit = Lit::default();
         app.insert_resource(lit.clone());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.insert_resource(lit).add_systems(Render, watch);
+            // En fin d'image : plus tôt, les shaders tout juste demandés ne sont pas encore comptés.
+            render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
         app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
             .add_systems(PreUpdate, play.after(InputSystems));
