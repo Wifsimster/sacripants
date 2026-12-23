@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
-use game::{Act, BodyId, Event, FOLK, Motion, PlayerId, PlayerInfo, Pose, STEP, ServerMsg, Snap, Stage, Stance, State};
+use game::{Act, BodyId, Event, FOLK, Mood, Motion, PlayerId, PlayerInfo, Pose, STEP, ServerMsg, Snap, Stage, Stance, State};
 use net::{Code, Down, Link, Profile, Reach, Status};
 
 use crate::look::{Hour, Land};
@@ -22,12 +22,14 @@ pub struct Placed {
     pub at: Vec3,
     pub turn: Quat,
     pub stance: Stance,
+    /// Ce que fait un chat.
+    pub mood: Mood,
     pub pace: f32,
 }
 
 impl From<&Pose> for Placed {
     fn from(p: &Pose) -> Self {
-        Self { at: p.at(), turn: p.turn(), stance: p.stance(), pace: p.pace() }
+        Self { at: p.at(), turn: p.turn(), stance: p.stance(), mood: p.mood(), pace: p.pace() }
     }
 }
 
@@ -68,7 +70,7 @@ impl Track {
         if a.at.distance(b.at) > 5.0 {
             return Some(if f < 0.5 { a } else { b });
         }
-        Some(Placed { at: a.at.lerp(b.at, f), turn: a.turn.slerp(b.turn, f), stance: b.stance, pace: a.pace + (b.pace - a.pace) * f })
+        Some(Placed { at: a.at.lerp(b.at, f), turn: a.turn.slerp(b.turn, f), pace: a.pace + (b.pace - a.pace) * f, ..b })
     }
 }
 

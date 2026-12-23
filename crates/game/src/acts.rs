@@ -338,6 +338,10 @@ impl Game {
             if item == Item::Hen {
                 self.anger_hens(id);
             }
+            if item.cat() {
+                self.spook(vec3(at.x - out.x, at.y, at.z - out.y), 3.0);
+                self.tell(To::All, Event::Honk { at: at.to_array(), item });
+            }
         }
     }
 
@@ -539,8 +543,7 @@ impl Game {
     }
 
     fn pet(&mut self, id: PlayerId, body: BodyId) {
-        let now = self.now;
-        let Some(p) = self.prop(body).filter(|p| matches!(p.item, Item::Cat | Item::Cow | Item::Duck)) else { return };
+        let Some(p) = self.prop(body).filter(|p| p.item.cat() || matches!(p.item, Item::Cow | Item::Duck)) else { return };
         let (at, item) = (p.at, p.item);
         if !self.close(id, at, ARM + 1.0) {
             return;
@@ -549,11 +552,8 @@ impl Game {
         if let Some(q) = self.player_mut(id) {
             q.tally.petted += 1;
         }
-        if item == Item::Cat
-            && let Some(p) = self.prop_mut(body)
-        {
-            // Le chat vous adopte un moment.
-            p.brain.after = Some((id, now + 25.0));
+        if item.cat() {
+            self.stroke(id, body);
         }
         if item == Item::Cow {
             self.read(id, secret::COW);
@@ -703,7 +703,7 @@ impl Game {
                 _ => {}
             },
             Place::Well => {
-                let Some((prop, item)) = held else { return };
+                let Some((prop, item)) = held.filter(|h| !h.1.cat()) else { return };
                 self.vanish(prop, 30.0);
                 self.tell(To::All, Event::Splash { at: spot.to_array(), force: 0.4 });
                 // Le puits rend toujours autre chose.

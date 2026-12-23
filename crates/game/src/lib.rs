@@ -8,6 +8,7 @@ mod acts;
 mod angling;
 mod bag;
 pub mod casino;
+mod cat;
 mod ceremony;
 pub mod circuit;
 pub mod fish;
@@ -35,6 +36,7 @@ use world::glam::{Quat, Vec3, vec3};
 pub use angling::LURED;
 pub use bag::BAG;
 pub use casino::{Bet, MACHINES, Machine, On, Phase, Stake, Symbol, Wager, Wheel};
+pub use cat::Mood;
 pub use circuit::{LAPS, LIGHTS, Lap};
 pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
 pub use flash::{Flash, FlashInfo, FlashKind, Herald, REHEARSAL};
@@ -52,7 +54,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 11;
+pub const VERSION: u16 = 12;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -314,6 +316,10 @@ impl Pose {
     }
     pub fn stance(&self) -> Stance {
         Stance::from_u8(self.stance).unwrap_or_default()
+    }
+    /// Pour un chat, l'attitude est une humeur.
+    pub fn mood(&self) -> Mood {
+        Mood::from_u8(self.stance).unwrap_or_default()
     }
     pub fn pace(&self) -> f32 {
         self.pace as f32 / 100.0

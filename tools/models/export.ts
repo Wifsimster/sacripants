@@ -34,7 +34,7 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever)/;
+const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|cat:|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever)/;
 let models = 0;
 for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;

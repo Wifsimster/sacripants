@@ -164,14 +164,20 @@ impl Game {
                 self.fling(o, push, 0.5, Some((id, false)));
                 self.tell(To::All, Event::Thud { at: there.to_array(), force: 0.8 });
             }
-            let beasts: Vec<_> = self
-                .props
-                .iter()
-                .filter(|p| p.there() && p.holder.is_none() && p.item.alive() && p.item != Item::Cow && hit(p.at, p.reach() * 0.6))
-                .map(|p| p.body)
-                .collect();
-            for body in beasts {
-                self.scene.world.bodies[body].set_linvel(push * 0.8, true);
+            for k in 0..self.props.len() {
+                let p = &self.props[k];
+                if !p.there() || p.holder.is_some() || !p.item.alive() || p.item == Item::Cow {
+                    continue;
+                }
+                if p.item.cat() {
+                    // De plus loin : lui, il a vu venir.
+                    if hit(p.at, 0.9) {
+                        self.dodge(k, flat(nose), dir);
+                    }
+                } else if hit(p.at, p.reach() * 0.6) {
+                    let body = p.body;
+                    self.scene.world.bodies[body].set_linvel(push * 0.8, true);
+                }
             }
         }
     }

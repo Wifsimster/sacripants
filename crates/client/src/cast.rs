@@ -10,6 +10,7 @@ use world::Island;
 use world::phys::RUN;
 use world::rapier::prelude::{ColliderHandle, Pose as Place};
 
+use crate::cat;
 use crate::effects::Dazed;
 use crate::eye::Eye;
 use crate::labels::Bubbles;
@@ -20,6 +21,7 @@ use crate::look::{Land, Paints};
 use crate::party::{Party, folk};
 use crate::rig::{Figure, Stance, Wears, hat_fit};
 use crate::stroll::{Hero, Solid, Toys, lounging, swing_angle};
+use crate::sway;
 use crate::wheels;
 
 /// Un corps de l'instantané, et son double dans la scène.
@@ -69,10 +71,18 @@ pub struct CastPlugin;
 
 impl Plugin for CastPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Crowd>().init_resource::<Shown>().init_resource::<wheels::Motors>().add_systems(
-            PostUpdate,
-            (muster, show, wheels::roll, lift::glide, walls).chain().in_set(Placed).before(TransformSystems::Propagate),
-        );
+        app.init_resource::<Crowd>()
+            .init_resource::<Shown>()
+            .init_resource::<wheels::Motors>()
+            .init_resource::<cat::Purring>()
+            .add_systems(
+                PostUpdate,
+                (
+                    (muster, show, wheels::roll, lift::glide, walls).chain().in_set(Placed).before(TransformSystems::Propagate),
+                    // Les bras de qui porte un chat sont déjà en place.
+                    cat::prowl.after(sway::swing).before(TransformSystems::Propagate),
+                ),
+            );
     }
 }
 
@@ -120,6 +130,10 @@ fn muster(
         crowd.all.entry(id).or_insert_with(|| {
             let mut e = commands.spawn((Body { id, form }, hidden));
             match form {
+                Some((item, ..)) if item.cat() => {
+                    e.insert(hidden.0.with_scale(Vec3::splat(item.look().1)));
+                    cat::assemble(&mut e, &library, &paints, item);
+                }
                 Some((item, hat, fish)) => {
                     let (model, scale, _) = Make { item, fish }.look();
                     let color = tint(item, id);
@@ -147,7 +161,8 @@ fn muster(
     for f in &state.folk {
         enter(f.who.body(), None, &mut commands);
     }
-    for p in state.props.iter().filter(|p| !held.contains(&p.id)) {
+    // Un chat reste un chat, même dans les bras.
+    for p in state.props.iter().filter(|p| p.item.cat() || !held.contains(&p.id)) {
         enter(p.id, Some(form(p)), &mut commands);
     }
     crowd.all.retain(|id, e| {
@@ -311,7 +326,7 @@ fn show(
             if let Some((q, yaw)) = rider(b.id).and_then(place) {
                 (to, turn) = (q + Vec3::Y * item.foot(), Quat::from_rotation_y(yaw));
             }
-            if item.alive() {
+            if item.alive() && !item.cat() {
                 // De petits bonds, d'autant plus vifs que la bête se presse.
                 let k = t * (7.0 + 5.0 * p.pace) + b.id as f32;
                 to.y += k.sin().abs() * (0.09 * p.pace).min(0.14);

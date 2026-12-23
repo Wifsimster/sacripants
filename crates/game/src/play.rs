@@ -218,6 +218,8 @@ pub struct Game {
     pub(crate) scene: Scene,
     pub(crate) roads: Roads,
     pub(crate) dice: Dice,
+    /// Les caprices des chats : à part, pour que rien d'autre n'en dépende.
+    pub(crate) whim: Dice,
     pub tick: u32,
     pub(crate) now: f32,
     pub phase: f32,
@@ -251,6 +253,8 @@ pub struct Game {
     pub(crate) lap_best: Option<(PlayerId, f32)>,
     /// Les villageois au volant, le temps d'un Grand Prix.
     pub(crate) pilots: Vec<Pilot>,
+    /// Des bolides tournent : les bêtes avisées évitent la piste.
+    pub(crate) hot: bool,
     pub(crate) best_fish: Option<(PlayerId, Fish)>,
     /// Avec à qui ils sont : un nom, cela se change.
     pub(crate) records: Vec<([u8; 16], Record)>,
@@ -344,6 +348,7 @@ impl Game {
             scene,
             roads,
             dice: Dice::new(seed),
+            whim: Dice::new(seed ^ 0xca7),
             tick: 0,
             now: 0.0,
             phase: 0.25,
@@ -370,6 +375,7 @@ impl Game {
             race_best: None,
             lap_best: None,
             pilots: vec![],
+            hot: false,
             best_fish: None,
             records: vec![],
             shoal_spots,
@@ -1071,7 +1077,11 @@ impl Game {
         let count = self.props.len().max(1);
         for (k, p) in self.props.iter().enumerate().filter(|(_, p)| p.there() && p.holder.is_none()) {
             if p.awake || (k + count - turn % count) % count < 6 {
-                poses.push(Pose::new(p.id, p.at, p.turn, Stance::Stand, p.pace));
+                let mut pose = Pose::new(p.id, p.at, p.turn, Stance::Stand, p.pace);
+                if p.item.cat() {
+                    pose.stance = p.brain.cat.mood as u8;
+                }
+                poses.push(pose);
             }
         }
         poses.chunks(56).map(|c| Snap { tick: self.tick, phase: self.phase, poses: c.to_vec() }).collect()

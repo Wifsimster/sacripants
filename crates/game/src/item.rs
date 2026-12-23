@@ -59,6 +59,9 @@ numbered! {
         Disco,
         Wand,
         BigButton,
+        /// Celui du port, et celui de la ferme. `Cat` est le roux de la place.
+        BlackCat,
+        GreyCat,
     }
 }
 
@@ -96,7 +99,9 @@ impl Item {
             Item::Hen => "la poule",
             Item::GoldHen => "la poule dorée",
             Item::Goose => "l'oie",
-            Item::Cat => "le chat",
+            Item::Cat => "Caramel",
+            Item::BlackCat => "Réglisse",
+            Item::GreyCat => "Biscotte",
             Item::Cow => "la vache",
             Item::Duck => "le canard",
             Item::Treasure => "le trésor",
@@ -148,7 +153,7 @@ impl Item {
             Item::Hen => ("chicken0", 2.7),
             Item::GoldHen => ("chicken1", 3.0),
             Item::Goose => ("goose", 1.0),
-            Item::Cat => ("cat", 0.8),
+            Item::Cat | Item::BlackCat | Item::GreyCat => ("cat", 0.8),
             Item::Cow => ("cow", 1.0),
             Item::Duck => ("duck", 1.0),
             Item::Treasure => ("chestBase", 0.8),
@@ -201,7 +206,7 @@ impl Item {
             Item::Hen => Form::Ball(0.24),
             Item::GoldHen => Form::Ball(0.28),
             Item::Goose => Form::Ball(0.36),
-            Item::Cat => Form::Ball(0.24),
+            Item::Cat | Item::BlackCat | Item::GreyCat => Form::Ball(0.24),
             Item::Cow => Form::Ball(0.85),
             Item::Duck => Form::Ball(0.2),
             Item::Treasure => Form::Box(0.48, 0.3, 0.34),
@@ -269,12 +274,15 @@ impl Item {
     pub fn bike(self) -> bool {
         self == Item::Bike || Self::GANG.contains(&self)
     }
+    pub fn cat(self) -> bool {
+        matches!(self, Item::Cat | Item::BlackCat | Item::GreyCat)
+    }
     /// Une bête : elle se promène toute seule.
     pub fn alive(self) -> bool {
-        matches!(self, Item::Sheep | Item::Hen | Item::GoldHen | Item::Goose | Item::Cat | Item::Cow | Item::Duck)
+        self.cat() || matches!(self, Item::Sheep | Item::Hen | Item::GoldHen | Item::Goose | Item::Cow | Item::Duck)
     }
     pub fn portable(self) -> bool {
-        self.wheels().is_none() && !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
+        self.wheels().is_none() && !matches!(self, Item::Ball | Item::Goose | Item::Cow | Item::Duck | Item::Boulder)
     }
     /// On marche moins vite avec.
     pub fn heavy(self) -> bool {

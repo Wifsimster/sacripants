@@ -7,6 +7,8 @@ mod felt;
 mod hall;
 mod slots;
 
+pub use hall::Shining;
+
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use game::casino::SPIN;

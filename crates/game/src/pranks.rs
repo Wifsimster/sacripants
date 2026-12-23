@@ -67,6 +67,7 @@ pub enum Prank {
     Jackpot,
     Tilt,
     StolenBet,
+    CatDidIt,
 }
 
 pub struct Entry {
@@ -86,7 +87,7 @@ const fn hidden(prank: Prank, points: u32, title: &'static str, hint: &'static s
 }
 
 /// Dans l'ordre de `Prank`.
-pub const PRANKS: [Entry; 61] = [
+pub const PRANKS: [Entry; 62] = [
     e(Prank::StealPie, 200, "Goûter avant l'heure", "La tarte de Mamie Groseille refroidit devant chez elle."),
     e(Prank::EatPie, 100, "Pas une miette", "Une tarte, ça se mange."),
     e(Prank::MayorHat, 200, "Chapeau bas", "Le maire tient beaucoup à son haut-de-forme."),
@@ -158,6 +159,12 @@ pub const PRANKS: [Entry; 61] = [
     hidden(Prank::Jackpot, 200, "Pluie de boutons", "Trois boutons d'or alignés sur une machine à sous."),
     e(Prank::Tilt, 150, "TILT !", "Les machines du casino sont fragiles. Trois coups de poing devraient suffire."),
     e(Prank::StolenBet, 200, "Mise douteuse", "Fortunée accepte tous les couvre-chefs, même ceux des notables."),
+    e(
+        Prank::CatDidIt,
+        150,
+        "C'est pas moi, c'est le chat",
+        "Un chat que l'on a nourri a de l'affection à revendre, et un faible pour ce qui dépasse des étals.",
+    ),
 ];
 
 impl Prank {

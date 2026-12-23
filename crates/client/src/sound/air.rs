@@ -14,6 +14,7 @@ use super::bips::screened;
 use super::radio::Boombox;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
+use crate::cat::Purring;
 use crate::eye::Eye;
 use crate::gala::Gala;
 use crate::hud::Hud;
@@ -84,7 +85,7 @@ fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party
 fn around(
     mut commands: Commands,
     time: Res<Time>,
-    (land, eye, hour): (Res<Land>, Res<Eye>, Res<Hour>),
+    (land, eye, hour, purring): (Res<Land>, Res<Eye>, Res<Hour>, Res<Purring>),
     (party, hero, motors, menu, set): (Res<Party>, Res<Hero>, Res<Motors>, Res<Menu>, Res<Settings>),
     bank: Res<Bank>,
     mut all: Query<(&mut Loop, &mut AudioSink)>,
@@ -106,7 +107,11 @@ fn around(
         // En pause, plus rien ne met à jour la vitesse de la luge ni l'énergie qui monte.
         let mine = matches!(l.noise, Noise::Sled | Noise::Glow | Noise::Skid);
         let still = mine && menu.page != Page::Play;
-        let want = if still { 0.0 } else { level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)) };
+        let want = match l.noise {
+            _ if still => 0.0,
+            Noise::Purr => purring.0,
+            _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)),
+        };
         l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
         let loud = l.now * master;
         // Une boucle muette ne coûte rien.

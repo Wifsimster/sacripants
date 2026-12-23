@@ -3,6 +3,7 @@
 mod caps;
 mod casino;
 mod cast;
+mod cat;
 mod circuit;
 mod controls;
 mod decor;

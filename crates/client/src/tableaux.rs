@@ -352,7 +352,7 @@ pub fn title(island: &Island, you: Looks) -> Tableau {
         prop("boombox", on(-1.35, 12.2), turn(0.35), 0.6),
         prop("chicken0", on(0.55, 15.1) + Vec3::Y * 0.02, turn(0.9), 2.7),
         prop("chicken2", on(-0.15, 14.4) + Vec3::Y * 0.02, turn(-0.6), 2.5),
-        prop("cat", on(4.5, 12.4), turn(-0.8), 0.9),
+        prop("cat", on(1.8, 14.9), turn(-0.2), 0.9),
         prop("minitel", on(-2.6, 11.2) + Vec3::Y * 0.92, turn(0.15), 0.85),
         prop("crate", on(-2.6, 11.2) + Vec3::Y * 0.45, turn(0.1), 0.95),
     ];

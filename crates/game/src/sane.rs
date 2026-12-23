@@ -51,6 +51,8 @@ impl State {
             && self.players.iter().all(|p| p.bag.len() <= BAG && p.trunk <= prizes::ALL)
             && self.folk.len() <= Who::ALL.len()
             && self.props.len() < 500
+            // Un chat, c'est trente-sept pièces à dessiner : pas une armée.
+            && self.props.iter().filter(|p| p.item.cat()).count() <= cat::MOST
             && self.props.iter().filter_map(|p| p.fish).chain(self.best_fish.map(|b| b.1)).all(Fish::sane)
             && self.players.iter().flat_map(|p| &p.bag).filter_map(|m| m.fish).all(Fish::sane)
             && self.fixtures.wheel.sane()
@@ -137,6 +139,10 @@ mod tests {
         assert!(state.sane());
         let mut rigged = state.clone();
         rigged.best_fish = Some((0, Fish { k: 3, cm: 65535 }));
+        assert!(!rigged.sane());
+        let mut rigged = state.clone();
+        let cat = rigged.props.iter().find(|p| p.item.cat()).unwrap().clone();
+        rigged.props.extend(std::iter::repeat_n(cat, 40));
         assert!(!rigged.sane());
         let mut rigged = state.clone();
         rigged.records.push(Record { game: 0, points: 10, tag: "PAS TROIS".into(), name: "Moi".into() });
