@@ -209,6 +209,8 @@ pub enum Unread {
     Huge,
     /// Pas de la musique, ou pas d'une sorte que l'on sait lire.
     Garbled,
+    /// Toujours rien, et l'on ne va pas attendre toute la journée.
+    Slow,
 }
 
 /// Un morceau posé sur la platine, dont on a déjà entendu le début : c'est bien de la musique.

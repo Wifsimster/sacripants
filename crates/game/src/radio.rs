@@ -46,7 +46,7 @@ pub const OWN: u8 = LAST + 1;
 /// Au-delà, on n'entend plus l'autoradio, en mètres.
 pub const FAR: f32 = 62.0;
 /// L'hôte envoie la musique d'un peu plus loin : les positions ont toujours un petit retard.
-const SENT: f32 = FAR + 3.0;
+pub const SENT: f32 = FAR + 3.0;
 /// Secondes sans rien recevoir de la platine : son morceau est fini, ou son jeu s'est arrêté.
 const MUTE: f32 = 5.0;
 /// Secondes entre deux titres.
@@ -90,9 +90,9 @@ impl Game {
         self.fix.deck.as_ref().is_some_and(|d| d.who == id)
     }
 
-    /// Choisit un programme, ou éteint. Qui passe sa musique peut l'arrêter de n'importe où.
+    /// Choisit un programme, ou éteint. Qui passe sa musique et veut l'arrêter n'en arrive pas là : `act` l'a déjà écouté.
     pub(crate) fn tune(&mut self, id: PlayerId, body: BodyId, k: u8) {
-        if k <= LAST && k != self.fix.radio && self.turn(id, body, k == 0 && self.spins(id)) {
+        if k <= LAST && k != self.fix.radio && self.turn(id, body) {
             let on = self.fix.radio == 0;
             self.play(k);
             self.enjoy(id, on);
@@ -101,7 +101,7 @@ impl Game {
 
     /// Prend la platine, avec ce morceau.
     pub(crate) fn spin(&mut self, id: PlayerId, body: BodyId, title: &str) {
-        if self.turn(id, body, false) {
+        if self.turn(id, body) {
             let on = self.fix.radio == 0;
             (self.fix.radio, self.fix.deck) = (OWN, Some(Deck { who: id, title: talk::tidy_title(title) }));
             (self.aired, self.titled) = (self.now, self.now);
@@ -118,12 +118,12 @@ impl Game {
         }
     }
 
-    /// Met la main sur le bouton, si on l'a sous la main ou si l'on y a droit de loin.
-    fn turn(&mut self, id: PlayerId, body: BodyId, allowed: bool) -> bool {
+    /// Met la main sur le bouton, si on l'a sous la main.
+    fn turn(&mut self, id: PlayerId, body: BodyId) -> bool {
         let Some(p) = self.prop(body).filter(|p| p.item == Item::Boombox) else { return false };
         let mine = p.holder == Some(id) || p.holder.is_none() && self.close(id, p.at, ARM);
         // Chaque programme fait décrocher le téléphone à toute la bande : pas plus vite qu'un doigt ne tourne le bouton.
-        if !(mine || allowed) || self.now < self.tuned + 0.4 {
+        if !mine || self.now < self.tuned + 0.4 {
             return false;
         }
         self.tuned = self.now;
@@ -133,7 +133,7 @@ impl Game {
         true
     }
 
-    /// Sa musique s'arrête avec lui.
+    /// Sa musique s'arrête : il l'a voulu, ou il s'en va.
     pub(crate) fn lift_needle(&mut self, id: PlayerId) {
         if self.spins(id) {
             self.play(0);

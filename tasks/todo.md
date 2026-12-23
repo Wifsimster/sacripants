@@ -239,6 +239,19 @@ Trouvé en jouant : les flèches passaient d'une colonne à l'autre en descendan
 et sur une machine à la peine dix trames ont manqué d'un coup, chez les deux joueurs à la fois : l'envoi avait calé. Il a maintenant deux
 secondes préparées devant lui, et cela n'est plus arrivé. Trouvé en relisant : supprimer le dossier des réglages efface aussi la musique, le LISEZ-MOI le dit.
 
+*Après une relecture de sécurité.* Un fichier audio piégé pouvait fermer le jeu de qui l'ouvrait, et de lui seul : il ne part jamais chez les autres.
+Quatre fichiers fabriqués par les essais l'ont montré, chacun dans un processus à part. Une étiquette ID3 qui s'emboîte dans elle-même
+faisait déborder la pile ; un M4A d'un demi-kilooctet demandait 32 Go d'un coup ; un OGG de 6 Ko en prenait 68 en une minute. Les trois sont
+maintenant refusés ou lus en un dixième de seconde. Le jeu lit lui-même l'étiquette ID3, sans récursion et avec des bornes, n'accepte que
+les formats annoncés, et compte les tables de codes d'un OGG avant de l'ouvrir : le pire qu'il accepte prend 200 Mo un instant.
+
+Changé en même temps : « Éteindre » lève l'aiguille dès le clic, sans attendre l'hôte, qui n'a plus aucune raison de refuser ; le menu Pause
+propose « Arrêter ma musique » tant qu'elle passe ; un témoin en bas à gauche dit qui peut l'entendre, sur toutes les pages et jusque sur
+la borne ; un fichier lâché sur la fenêtre passe seul ; rien ne part quand personne n'est à portée ; un fichier qui ne s'ouvre pas en quinze secondes
+est abandonné ; une vraie radio ne peut plus envoyer que du MP3. Vérifié à deux : l'invité garde la platine 28 secondes sans personne autour,
+et le son revient quand l'hôte revient. Pendant un des essais, le processeur était pris par autre chose et des trames ont manqué
+vingt secondes durant, chez les deux joueurs : les deux secondes d'avance ne suffisent pas à une machine saturée.
+
 Reste à essayer par un joueur : glisser un vrai fichier à la souris et ouvrir le dossier depuis la page (l'essai simule l'un et s'arrête avant
 l'autre), la qualité à l'oreille, à travers Internet et en Wi-Fi, et plus de deux personnes autour de l'autoradio.
 

@@ -19,8 +19,9 @@ const FIRST: usize = 100;
 const LONG: usize = 38;
 
 const EMPTY: &str = "Rien pour l'instant. Ouvrez le dossier et mettez-y vos morceaux (MP3, WAV, FLAC, OGG ou M4A) : ils apparaissent ici.";
-const DROP: &str = "Un fichier lâché sur la fenêtre du jeu passe tout de suite.";
-const RIGHTS: &str = "Tous ceux qui sont près l'entendent. Ne passez que de la musique que vous avez le droit de partager.";
+const DROP: &str = "Un fichier lâché sur la fenêtre du jeu passe tout de suite, et seul.";
+const RIGHTS: &str = "On l'entend à soixante mètres, et toute la bande voit son titre, ou le nom du fichier s'il n'en a pas. Ne passez que de la \
+    musique que vous avez le droit de partager.";
 
 /// La liste de ses morceaux, refaite quand le dossier change.
 #[derive(Component)]

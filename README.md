@@ -63,9 +63,12 @@ choisit le micro et la force des voix, permet de s'essayer sans que personne n'e
 reçoit plus ni sa voix, ni ses messages, ni sa musique, même s'il revient sous un autre nom.
 
 **Passer sa musique.** L'autoradio du port joue aussi vos morceaux (MP3, WAV, FLAC, OGG ou M4A) : rangez-les dans le dossier que
-sa page ouvre pour vous, ou lâchez un fichier sur la fenêtre du jeu quand vous êtes devant. Tous ceux qui sont près l'entendent
-en même temps. Votre ordinateur envoie le son en direct, par celui de la personne qui a créé la partie : le fichier ne part jamais,
-et personne n'en garde rien. Ne passez que de la musique que vous avez le droit de partager.
+sa page ouvre pour vous, ou lâchez un fichier sur la fenêtre du jeu quand vous êtes devant : celui-là passe seul. Tous ceux qui
+sont à moins de soixante mètres l'entendent en même temps, et toute la bande voit son titre, ou le nom du fichier s'il n'en a pas.
+Votre ordinateur envoie le son en direct, par celui de la personne qui a créé la partie : le fichier ne part jamais, personne n'en
+garde rien, et rien ne part quand il n'y a personne pour l'entendre. Tant que votre musique passe, un témoin le dit en bas de
+l'écran, et « Arrêter ma musique », dans le menu Pause, la coupe d'où que vous soyez. Ne passez que de la musique que vous avez le
+droit de partager.
 
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
 

@@ -95,8 +95,9 @@ enum Act {
     Lobby,
     Start,
     Longer,
-    /// Un programme de l'autoradio.
+    /// Un programme de l'autoradio, et la musique que l'on passe aux autres, à arrêter d'où que l'on soit.
     Tune(u8),
+    Silence,
     /// Un de ses propres morceaux, le feuillet d'après, et le dossier où ils se rangent.
     Own(usize),
     Leaf(i8),
@@ -255,7 +256,15 @@ fn press(
             menu.page = Page::Play;
         }
         Act::Longer => set.longer(),
+        Act::Silence => {
+            deck.stop();
+            party.act(game::Act::Tune(menu.radio, 0));
+        }
         Act::Tune(k) => {
+            // Éteindre n'attend pas la réponse de l'hôte. Un autre programme, si : tant qu'il n'a pas dit oui, le morceau continue.
+            if k == 0 {
+                deck.stop();
+            }
             party.act(game::Act::Tune(menu.radio, k));
             menu.page = Page::Play;
         }
@@ -454,18 +463,20 @@ fn turn_page(
     menu: Res<Menu>,
     (land, library, paints, fonts, set): (Res<Land>, Res<Library>, Res<Paints>, Res<Fonts>, Res<Settings>),
     (mut eye, mut hero, mut pick, mut hour): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>),
-    (party, mut controls, mut talk): (Res<Party>, ResMut<Controls>, ResMut<Talk>),
+    (party, deck, mut controls, mut talk): (Res<Party>, Res<Deck>, ResMut<Controls>, ResMut<Talk>),
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
-    mut last: Local<Option<(Page, Friends)>>,
+    mut last: Local<Option<(Page, Friends, bool)>>,
 ) {
     // Quelqu'un arrive ou s'en va pendant que l'on règle les voix : la liste le suit.
     let list: Friends = friends(&party).filter(|_| menu.page == Page::Voices).map(|p| (p.tag, p.name.clone())).collect();
-    if menu.photo || last.as_ref().is_some_and(|l| l.0 == menu.page && l.1 == list) {
+    // Et la pause n'offre d'arrêter sa musique que si elle passe.
+    let song = menu.page == Page::Pause && deck.on();
+    if menu.photo || last.as_ref().is_some_and(|l| l.0 == menu.page && l.1 == list && l.2 == song) {
         return;
     }
-    let was = last.replace((menu.page, list.clone())).map(|l| l.0);
+    let was = last.replace((menu.page, list.clone(), song)).map(|l| l.0);
     controls.hush();
     controls.forget();
     let outside = |p: Page| match p {
@@ -513,7 +524,7 @@ fn turn_page(
         eye.target = hero.walker.at + Vec3::Y * 1.35;
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
-    draw(&mut commands, &fonts, menu.page, party.stage().filter(|_| party.host), &list);
+    draw(&mut commands, &fonts, menu.page, party.stage().filter(|_| party.host), song, &list);
 }
 
 /// Les autres joueurs : de quoi les reconnaître, et leur nom.
@@ -884,8 +895,9 @@ fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
     });
 }
 
-/// `led` : où en est la partie que l'on mène, si c'est la nôtre. `list` : les autres joueurs, pour régler leurs voix.
-fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, list: &Friends) {
+/// `led` : où en est la partie que l'on mène, si c'est la nôtre. `song` : notre musique passe à l'autoradio. `list` : les autres
+/// joueurs, pour régler leurs voix.
+fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, song: bool, list: &Friends) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
         flex_direction: FlexDirection::Column,
@@ -1005,6 +1017,9 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, lis
                     UiTransform::IDENTITY,
                 ));
                 m.line(p, "Reprendre", Act::Go(Page::Play));
+                if song {
+                    m.line(p, "Arrêter ma musique", Act::Silence);
+                }
                 if led == Some(&Stage::Lobby) {
                     m.line(p, "C'est parti !", Act::Start);
                     m.line(p, "", Act::Longer);
@@ -1293,9 +1308,13 @@ mod tests {
         let pages = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Keys, Page::Play, Page::Pause, Page::Radio];
         let list = vec![(1, "Milo".to_string()), (4, "Zoé".into())];
         for page in pages.into_iter().chain([Page::Voices]) {
-            for led in [None, Some(&Stage::Lobby)] {
-                draw(&mut app.world_mut().commands(), &fonts, page, led, &list);
+            for (led, song) in [(None, false), (Some(&Stage::Lobby), true)] {
+                draw(&mut app.world_mut().commands(), &fonts, page, led, song, &list);
                 app.world_mut().flush();
+                let stops = app.world_mut().query::<&Act>().iter(app.world()).filter(|a| **a == Act::Silence).count();
+                assert_eq!(stops == 1, song && page == Page::Pause, "{stops}");
+                let roots: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<PageRoot>>().iter(app.world()).collect();
+                roots.into_iter().for_each(|e| app.world_mut().entity_mut(e).despawn());
             }
         }
     }

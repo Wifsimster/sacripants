@@ -1773,6 +1773,48 @@ fn a_song_stops_with_the_button_with_a_knock_and_with_its_owner() {
     assert_eq!((t.g.fix.radio, own(&t)), (0, (false, false)));
 }
 
+/// Arrêter sa propre musique ne se refuse jamais : ni parce que l'on vient de toucher au bouton, ni parce que l'on est dans les
+/// bras de quelqu'un, ni pendant la remise des prix. Éteindre celle des autres, si.
+#[test]
+fn ones_own_song_can_always_be_stopped() {
+    let mut t = Table::new(2);
+    let radio = t.grab(0, Item::Boombox);
+    let start = |t: &mut Table| {
+        t.wait(0.5);
+        t.g.act(0, Act::Spin(radio, "Ma chanson".into()));
+        assert_eq!(t.g.fix.radio, radio::OWN);
+    };
+    let refused = |t: &mut Table| {
+        t.g.act(1, Act::Tune(radio, 0));
+        assert_eq!(t.g.fix.radio, radio::OWN, "ce n'est pas la sienne");
+    };
+    let stopped = |t: &mut Table| {
+        t.g.act(0, Act::Tune(radio, 0));
+        assert_eq!((t.g.fix.radio, t.g.fix.deck.is_none()), (0, true));
+    };
+    // Dans la foulée.
+    start(&mut t);
+    refused(&mut t);
+    stopped(&mut t);
+    // Porté.
+    start(&mut t);
+    t.go(1, t.at[0] + vec3(0.8, 0.0, 0.0));
+    t.g.act(1, Act::Grab(0));
+    assert_eq!(t.info(0).by, Some(1));
+    stopped(&mut t);
+    t.g.act(1, Act::Drop);
+    t.wait(2.0);
+    // Sur le podium.
+    if t.info(0).hold.is_none() {
+        t.grab(0, Item::Boombox);
+    }
+    start(&mut t);
+    t.g.act(0, Act::Skip(1));
+    assert!(matches!(t.g.stage, Stage::Ceremony(_)));
+    refused(&mut t);
+    stopped(&mut t);
+}
+
 /// Roule tout droit, comme un vrai vélo le raconterait à l'hôte ; `behind` est assis derrière.
 fn ride(t: &mut Table, id: u8, behind: Option<u8>, vel: Vec3, stance: Stance, seconds: f32) {
     let yaw = vel.x.atan2(vel.z);
