@@ -4,6 +4,7 @@ import * as monuments from './monuments.ts';
 import * as nature from './nature.ts';
 import * as people from './people.ts';
 import * as props from './props.ts';
+import { stall } from './stall.ts';
 
 /** Every model of the world under a short name. A model is only built when something first wears it. */
 
@@ -66,7 +67,7 @@ export const MODELS: Record<string, () => MeshData> = {
   wallGate: props.wallGate,
   wallTower: props.wallTower,
   pennant: props.pennant,
-  ...many('stall', 3, props.stall),
+  ...many('stall', 3, stall),
   lamp: props.lamp,
   bench: props.bench,
   sign: props.sign,

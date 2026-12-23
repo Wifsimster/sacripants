@@ -84,28 +84,6 @@ export const pennant = (): MeshData => {
 
 // ------------------------------------------------------------- street
 
-/** A stall under its cloth (tint 1). */
-export const stall = (v: number): MeshData => {
-  const b = new Builder(611 + v);
-  for (const x of [-0.27, 0.27]) for (const z of [-0.17, 0.17]) b.use(WOOD).move(x, -0.05, z, () => b.box(0.035, z > 0 ? 0.5 : 0.62, 0.035, { bevel: 0.006 }));
-  b.move(0, 0.53, 0.02, () =>
-    b.pitch(0.28, () => {
-      for (let s = 0; s < 7; s++) {
-        b.use('#fff6e3', { tint: s % 2 ? 0 : 1, vary: 0.02, sway: 0.004 }).move(-0.3 + s * 0.1, 0, 0, () => b.box(0.1, 0.016, 0.52, { bevel: 0, middle: true }));
-        b.use('#fff6e3', { tint: s % 2 ? 0 : 1, vary: 0.02, sway: 0.012 }).move(-0.3 + s * 0.1, -0.035, 0.258, () => b.slab([[-0.05, 0.035], [-0.05, -0.02], [0, -0.05], [0.05, -0.02], [0.05, 0.035]], 0.01));
-      }
-    }),
-  );
-  b.use(WOOD_PALE, { vary: 0.08 }).box(0.56, 0.19, 0.3, { bevel: 0.012 });
-  const goods = [['#e2483d', '#8fbf45', '#f0a53a'], ['#d9a5e0', '#ffd95a', '#ff8fb0'], ['#c98f5a', '#8a6f4d', '#e8c78a']][v];
-  for (let k = 0; k < 3; k++) {
-    b.move(-0.18 + k * 0.18, 0.19, 0.03, () => {
-      b.use('#a87a4c').lathe([[0.06, 0], [0.078, 0.05], [0.068, 0.05], [0, 0.03]], 9);
-      for (let g = 0; g < 7; g++) b.use(goods[k], { vary: 0.1 }).move(Math.cos(g * 1.05) * (g ? 0.036 : 0), 0.05 + (g ? 0 : 0.02), Math.sin(g * 1.05) * (g ? 0.036 : 0), () => b.ball(0.023, 0.021, 0.023, { detail: 0 }));
-    });
-  }
-  return b.build(0.6);
-};
 export const lamp = (): MeshData => {
   const b = new Builder(615);
   b.use(STONE).move(0, -0.08, 0, () => b.lathe([[0.065, 0], [0.055, 0.12], [0, 0.125]], 8, { smooth: false }));

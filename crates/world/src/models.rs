@@ -28,6 +28,10 @@ impl Models {
     pub fn far(&self, name: &str) -> Option<&Model> {
         self.0.get(&format!("{name}~"))
     }
+    /// Ce qui arrête les pieds et les ballons : un corps tout simple s'il en a un, sinon la version allégée.
+    pub fn body(&self, name: &str) -> &Model {
+        self.0.get(&format!("{name}^")).or(self.far(name)).unwrap_or_else(|| self.get(name))
+    }
     pub fn has(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
@@ -94,6 +98,24 @@ mod tests {
             assert!(m.pos.iter().flatten().all(|v| v.is_finite()), "{name}");
             assert!(m.idx.iter().all(|i| (*i as usize) < m.pos.len()), "{name}");
             assert_eq!(m.idx.len() % 3, 0, "{name}");
+            // Une normale nulle ferait une tache noire, ou rien du tout, selon la carte graphique.
+            assert!(m.idx.iter().all(|i| m.nrm[*i as usize][..3] != [0; 3]), "{name}");
+        }
+    }
+
+    /// On saute dans les étals toute la journée : s'y cogner doit coûter peu, et la marchandise tenir sur le comptoir.
+    #[test]
+    fn stalls_have_a_plain_body() {
+        for k in 0..3 {
+            let body = models().body(&format!("stall{k}"));
+            assert!(body.idx.len() / 3 < 250, "{}", body.idx.len() / 3);
+            let (lo, hi) = (models().get(&format!("stall{k}")).lo, models().get(&format!("stall{k}")).hi);
+            assert!(
+                (body.lo - lo).abs().max_element() < 0.06 && (body.hi - hi).abs().max_element() < 0.06,
+                "{lo} {hi} {} {}",
+                body.lo,
+                body.hi
+            );
         }
     }
 }

@@ -380,7 +380,7 @@ fn plan() -> Plan {
     p.small("bicycle", 12.2, -16.2, 0.9, 1.0).solid = Solid::Hull;
     p.spot("banc", (0.78_f32).sin() * 11.0, (0.78_f32).cos() * 11.0, 0.78 + PI, 0.0);
     for (k, (x, z)) in [(-15.0, -9.5), (-17.0, 3.8), (13.5, 11.5)].iter().enumerate() {
-        p.small(&format!("stall{k}"), *x, *z, facing(vec2(*x, *z), o), 4.6);
+        p.small(&format!("stall{k}"), *x, *z, facing(vec2(*x, *z), o), 4.6).a = [0xd8432e, 0x7a4fa0, 0x3f8f5a][k];
         p.spot(&format!("etal{k}"), *x, *z, facing(vec2(*x, *z), o), 0.0);
     }
 

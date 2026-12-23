@@ -48,11 +48,14 @@ function portrait(m: MeshData, yaw: number): Uint8Array {
         const long = Math.hypot(...nrm) || 1;
         const side = nrm[2] < 0 ? -1 : 1;
         const facing = (side * (nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2])) / long;
-        const glow = Math.min(1, m.mat[a * 4 + 2] / 102);
+        // 1: a window, 2 and 3: a lamp, 5: something wet, that shines where it faces the light.
+        const kind = Math.round(m.mat[a * 4 + 2] / 51);
+        const glow = kind === 1 ? 0.3 : kind === 2 || kind === 3 ? 1 : 0;
+        const shine = kind === 5 ? 46 * Math.max(0, facing) ** 14 : 0;
         // Two tones with a soft step, like the game.
         const lit = 0.74 + 0.3 * Math.max(0, Math.min(1, (facing + 0.12) / 0.3)) + 0.12 * Math.max(0, facing - 0.55);
         const open = 0.72 + 0.28 * (mix(m.col, 3) / 255);
-        for (let i = 0; i < 3; i++) out[k * 4 + i] = Math.min(255, mix(m.col, i) * (lit * open * (1 - glow) + 1.06 * glow));
+        for (let i = 0; i < 3; i++) out[k * 4 + i] = Math.min(255, mix(m.col, i) * (lit * open * (1 - glow) + 1.06 * glow) + shine);
         out[k * 4 + 3] = 1;
       }
     }

@@ -48,7 +48,8 @@ impl FromWorld for Library {
             Shape { mesh: meshes.add(mesh_of(all.get(n), snow)), bounds: Aabb::from_min_max(all.get(n).lo, all.get(n).hi) }
         };
         let mut shape = shape;
-        Self(all.names().map(|n| (n.to_string(), shape(n))).collect())
+        // Les corps ne se voient pas : ils servent à se cogner.
+        Self(all.names().filter(|n| !n.ends_with('^')).map(|n| (n.to_string(), shape(n))).collect())
     }
 }
 

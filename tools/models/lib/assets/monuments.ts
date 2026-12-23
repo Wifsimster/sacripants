@@ -1,5 +1,8 @@
 import type { Vec3 } from '../engine/math.ts';
-import { Builder, type MeshData } from '../engine/mesh.ts';
+import { Builder, mix, type MeshData } from '../engine/mesh.ts';
+import { limb, lump } from './anatomy.ts';
+import * as greens from './greens.ts';
+import { awning, crate, HEAP, heap, wheel } from './stall.ts';
 import { barrel, door, gable, STONE, STRAW, window, WOOD, WOOD_DARK, WOOD_PALE } from './homes.ts';
 
 /** What they raise together: the sanctuary in its three ages, and the nine shapes of a building of their own. */
@@ -156,6 +159,13 @@ export const tower = (): MeshData => {
   return b.build();
 };
 
+/** A small fish on its bed of ice: a body, an eye, a tail. */
+const herring = (b: Builder, long: number, back: string): void => {
+  b.use('#ffffff', { vary: 0, snow: 0, glow: 5 });
+  limb(b, [[0, 0, long * 0.5], [0, 0, long * 0.2], [0, 0, -long * 0.3]], [long * 0.05, long * 0.15, long * 0.04], (_, a) => mix('#f4f8f4', back, Math.max(0, Math.sin(a)) ** 0.6), { around: 8, n: 7 });
+  b.move(0, 0, -long * 0.32, () => b.turn(Math.PI / 2, () => b.use(back, { vary: 0, snow: 0 }).slab([[0, -long * 0.03], [long * 0.17, -long * 0.13], [long * 0.12, 0], [long * 0.17, long * 0.13], [0, long * 0.03]], long * 0.03)));
+  for (const s of [1, -1]) b.use('#2a1c30', { vary: 0, snow: 0 }).move(s * long * 0.095, long * 0.03, long * 0.34, () => b.ball(long * 0.018, long * 0.03, long * 0.03, { detail: 0 }));
+};
 export const market = (): MeshData => {
   const b = new Builder(512);
   b.use('#c9bda6', { vary: 0.03 }).move(0, -0.2, 0, () => b.box(1.42, 0.24, 1.2, { bevel: 0.02 }));
@@ -170,24 +180,35 @@ export const market = (): MeshData => {
   }
   for (const z of [-0.45, 0.45]) b.use(WOOD).move(0, 0.68, z, () => b.box(1.3, 0.07, 0.08, { bevel: 0.012 }));
   b.move(0, 0.74, 0, () => gable(b, 1.3, 1.06, 0.42, 0.13, { cover: '#cf6a42', rows: 6, loft: WOOD_PALE }));
-  // Awnings on the street side, striped, one per trade.
-  const cloth = [['#e4572e', '#fff3dd'], ['#3f8fb5', '#fff3dd'], ['#e8a93a', '#fff3dd']] as const;
+  // Awnings on the street side, striped, one per trade: the garden, the sea, the dairy.
+  const cloth = ['#e4572e', '#3f8fb5', '#e8a93a'] as const;
+  const trades: ReadonlyArray<() => void> = [
+    () => {
+      b.move(-0.112, 0, 0, () => { crate(b, 0.104, 0.18, 0.034); b.move(0, 0.018, 0, () => heap(b, 0.096, 0.168, 0.0235, () => greens.tomato(b, 0.0235, HEAP), { layers: 1 })); });
+      b.move(0, 0, 0, () => { crate(b, 0.104, 0.18, 0.034, '#d9b27a'); b.move(0, 0.018, 0, () => heap(b, 0.096, 0.168, 0.0235, () => greens.orange(b, 0.0235, HEAP), { layers: 1 })); });
+      b.move(0.112, 0, 0, () => { crate(b, 0.104, 0.18, 0.034); for (const z of [-0.045, 0.045]) b.move(0, 0.046, z, () => b.turn(z * 30, () => greens.cabbage(b, 0.042, HEAP))); });
+    },
+    () => {
+      b.use('#a9b8c4', { vary: 0, snow: 0, glow: 5 }).box(0.34, 0.03, 0.186, { bevel: 0.005 });
+      b.use('#e4f4fa', { vary: 0, snow: 0, glow: 5 }).box(0.326, 0.036, 0.172, { bevel: 0.004 });
+      for (let k = 0; k < 26; k++) b.use(k % 3 ? '#f4fcff' : '#bfe2f2', { vary: 0, snow: 0 }).move(-0.155 + b.random() * 0.31, 0.037, -0.08 + b.random() * 0.16, () => b.turn(b.random() * 3, () => b.roll(0.5, () => b.box(0.011, 0.009, 0.01, { bevel: 0, middle: true }))));
+      // The middle one would lie on the post.
+      for (const k of [0, 1, 2, 4, 5, 6]) b.move(-0.138 + k * 0.046, 0.05, (k % 2) * 0.012 - 0.006, () => b.turn((b.random() - 0.5) * 0.3, () => b.roll(1.35, () => herring(b, 0.15, k % 3 === 1 ? '#e87a5a' : k % 3 ? '#4f9ac0' : '#7f98b8'))));
+    },
+    () => {
+      b.use('#a87a4c').box(0.35, 0.03, 0.2, { bevel: 0.006 });
+      b.move(-0.118, 0.03, 0.03, () => greens.cheese(b, 0.05, 0.6));
+      b.move(-0.12, 0.03, -0.058, () => { wheel(b, 0.044, 0.026, '#d8742e'); b.move(0.003, 0.026, 0, () => wheel(b, 0.036, 0.022, '#f4e6c4')); });
+      for (let k = 0; k < 4; k++) b.move(0.004 + (k % 2) * 0.005, 0.044 + (k === 3 ? 0.024 : 0), -0.056 + (k % 3) * 0.052 + (k === 3 ? 0.026 : 0), () => b.turn(Math.PI / 2 + 0.1 * k, () => lump(b, [0.021, 0.018, 0.05], (v) => (Math.sin(v[2] * 13) > 0.55 && v[1] > 0.3 ? '#f8dfa8' : mix('#d08a3e', '#a85f26', Math.max(0, -v[1]))), { rows: 7, around: 12 })));
+      b.move(0.118, 0.066, 0.036, () => greens.pumpkin(b, 0.044, 0.5));
+      b.move(0.122, 0.064, -0.052, () => greens.pumpkin(b, 0.041, 0.5, ['#5f8f5a', '#33603f'], 8));
+    },
+  ];
   [-0.4, 0.0, 0.4].forEach((x, k) => {
-    b.move(x, 0.62, 0.6, () =>
-      b.pitch(0.42, () => {
-        for (let s = 0; s < 5; s++) b.use(cloth[k][s % 2], { vary: 0.02, sway: 0.004 }).move(-0.146 + s * 0.073, 0, 0, () => b.box(0.073, 0.014, 0.34, { bevel: 0, middle: true }));
-        for (let s = 0; s < 5; s++) b.use(cloth[k][s % 2], { vary: 0.02, sway: 0.01 }).move(-0.146 + s * 0.073, -0.028, 0.168, () => b.box(0.073, 0.05, 0.01, { bevel: 0, middle: true }));
-      }),
-    );
+    b.move(x, 0.63, 0.6, () => b.pitch(0.14, () => awning(b, 0.365, 0.34, 5, (s) => [s % 2 ? '#fff3dd' : cloth[k], 0], { sag: 0.012, drop: 0.05 })));
     b.move(x, 0.05, 0.42, () => {
       b.use(WOOD_PALE, { vary: 0.08 }).box(0.36, 0.2, 0.2, { bevel: 0.012 });
-      b.move(0, 0.2, 0.02, () =>
-        b.pitch(0.22, () => {
-          b.use('#a87a4c').box(0.35, 0.035, 0.2, { bevel: 0.006 });
-          const goods = [['#e2483d', '#f0a53a', '#8fbf45'], ['#9fc9d8', '#7fb0c4', '#c2dbe2'], ['#f2d16b', '#d58b3e', '#b3543a']][k];
-          for (let g = 0; g < 18; g++) b.use(goods[Math.floor(g / 6)], { vary: 0.08 }).move(-0.14 + (g % 6) * 0.055, 0.05, -0.06 + Math.floor(g / 6) * 0.06, () => b.ball(0.026, k === 1 ? 0.014 : 0.024, k === 1 ? 0.034 : 0.026, { detail: 0 }));
-        }),
-      );
+      b.move(0, 0.205, 0.012, () => b.pitch(0.22, trades[k]));
     });
   });
   for (const [x, z] of [[-0.66, 0.42], [0.68, 0.36]] as const) b.move(x, 0.03, z, () => barrel(b, 1));

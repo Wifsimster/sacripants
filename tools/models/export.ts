@@ -6,11 +6,13 @@ import { FISH } from './fish.ts';
 import { HOLIDAYS } from './holidays.ts';
 import { SECRETS } from './secrets.ts';
 import { MODELS } from './lib/assets/index.ts';
+import { stallBody } from './lib/assets/stall.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 
 /**
  * Bakes every model into one file the game embeds: `node tools/models/export.ts`.
- * Each model comes twice: as it is, and lighter for a distant view (`name~`).
+ * Each model comes twice: as it is, and lighter for a distant view (`name~`), which is also what one bumps into. A
+ * few come with a plain body for that (`name^`), because even the sketch would be too much.
  */
 
 const parts: Buffer[] = [];
@@ -35,6 +37,7 @@ for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA),
   if (SKIP.test(name)) continue;
   put(`${name}~`, sketch(make));
 }
+for (const k of [0, 1, 2]) put(`stall${k}^`, stallBody());
 const raw = Buffer.concat(parts);
 const packed = deflateSync(raw, { level: 9 });
 const out = new URL('../../crates/world/assets/models.bin', import.meta.url);

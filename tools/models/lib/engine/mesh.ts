@@ -78,6 +78,7 @@ interface TurnOptions {
 
 /** True while a model is being built for a distant view. */
 let plain = false;
+export const sketching = (): boolean => plain;
 /**
  * The same model with what cannot be seen from afar left out: straight edges
  * instead of bevelled ones, fewer sides, half the leaves, each a little
@@ -101,6 +102,8 @@ export class Builder {
   private readonly m: number[] = [];
   private readonly i: number[] = [];
   private at: Affine = identity();
+  /** Seen in a mirror (a negative `size`): faces and normals must be turned back outside. */
+  private mirrored = false;
   /** Every other leaf is left out of a sketch. */
   private spared = false;
   private stuff: Required<Stuff> = { color: '#ffffff', tint: 0, glow: 0, sway: 0, snow: 1, vary: 0.05 };
@@ -118,10 +121,14 @@ export class Builder {
   /** Whatever `draw` adds is moved by `m` first. */
   within(m: Affine, draw: () => void): this {
     const before = this.at;
-    this.at = compose(before, m);
+    this.place(compose(before, m));
     draw();
-    this.at = before;
+    this.place(before);
     return this;
+  }
+  private place(a: Affine): void {
+    this.at = a;
+    this.mirrored = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8]) + a[2] * (a[4] * a[9] - a[5] * a[8]) < 0;
   }
   move(x: number, y: number, z: number, draw: () => void): this {
     return this.within(translation(x, y, z), draw);
@@ -153,25 +160,32 @@ export class Builder {
     const wx = (a[5] * a[10] - a[6] * a[9]) * nx + (a[6] * a[8] - a[4] * a[10]) * ny + (a[4] * a[9] - a[5] * a[8]) * nz;
     const wy = (a[2] * a[9] - a[1] * a[10]) * nx + (a[0] * a[10] - a[2] * a[8]) * ny + (a[1] * a[8] - a[0] * a[9]) * nz;
     const wz = (a[1] * a[6] - a[2] * a[5]) * nx + (a[2] * a[4] - a[0] * a[6]) * ny + (a[0] * a[5] - a[1] * a[4]) * nz;
-    const l = Math.hypot(wx, wy, wz) || 1;
+    const l = (Math.hypot(wx, wy, wz) || 1) * (this.mirrored ? -1 : 1);
     this.n.push(wx / l, wy / l, wz / l);
     this.c.push(c[0], c[1], c[2]);
     this.m.push(sway, this.stuff.snow, this.stuff.glow, this.stuff.tint);
     return this.p.length / 3 - 1;
   }
 
+  /** Triangles, three corners each. */
+  private tri(...ids: number[]): void {
+    for (let k = 0; k < ids.length; k += 3) this.i.push(ids[k], ids[k + (this.mirrored ? 2 : 1)], ids[k + (this.mirrored ? 1 : 2)]);
+  }
+
   /** A flat face through these corners, counted anticlockwise as seen from outside. */
   face(corners: readonly Vec3[], light = 1, color = this.shade(light)): this {
     const nrm = unit(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
     const ids = corners.map((v) => this.vertex(v[0], v[1], v[2], nrm[0], nrm[1], nrm[2], color));
-    for (let k = 2; k < ids.length; k++) this.i.push(ids[0], ids[k - 1], ids[k]);
+    for (let k = 2; k < ids.length; k++) this.tri(ids[0], ids[k - 1], ids[k]);
     return this;
   }
 
   /** A box with soft edges, on its foot, centred on x and z. The edges catch the light a little more, as if painted by hand. */
   box(w: number, h: number, d: number, options: BoxOptions = {}): this {
     const { taper = 1, taperZ = taper, middle = false } = options;
-    const bevel = plain ? 0 : Math.min(options.bevel ?? 0.02, w * 0.45, h * 0.45, d * 0.45);
+    // An edge too thin to be seen is left sharp: a gap would show in its place.
+    const soft = Math.min(options.bevel ?? 0.02, w * 0.45, h * 0.45, d * 0.45);
+    const bevel = plain || soft < 0.004 ? 0 : soft;
     const y0 = middle ? -h / 2 : 0;
     const base = this.shade();
     const edge: readonly [number, number, number] = [Math.min(255, base[0] * 1.09), Math.min(255, base[1] * 1.09), Math.min(255, base[2] * 1.09)];
@@ -196,7 +210,7 @@ export class Builder {
       flat([corner(-1, s, -1, 1), corner(1, s, -1, 1), corner(1, s, 1, 1), corner(-1, s, 1, 1)], base);
       flat([corner(-1, -1, s, 2), corner(1, -1, s, 2), corner(1, 1, s, 2), corner(-1, 1, s, 2)], base);
     }
-    if (bevel < 0.004) return this;
+    if (!bevel) return this;
     for (const a of [-1, 1]) {
       for (const b of [-1, 1]) {
         flat([corner(a, b, -1, 0), corner(a, b, 1, 0), corner(a, b, 1, 1), corner(a, b, -1, 1)], edge);
@@ -260,7 +274,7 @@ export class Builder {
         }),
       );
       for (let s = 0; s < sides; s++) {
-        this.i.push(rows[0][s], rows[0][s + 1], rows[1][s + 1], rows[0][s], rows[1][s + 1], rows[1][s]);
+        this.tri(rows[0][s], rows[0][s + 1], rows[1][s + 1], rows[0][s], rows[1][s + 1], rows[1][s]);
       }
     }
     return this;
@@ -302,7 +316,7 @@ export class Builder {
       const dab = paint ? paint(v) : 1;
       return this.vertex(at[k][0], at[k][1], at[k][2], nrm[0], nrm[1], nrm[2], [own[0] * dab, own[1] * dab, own[2] * dab]);
     });
-    for (const [a, b, d] of faces) this.i.push(ids[a], ids[b], ids[d]);
+    for (const [a, b, d] of faces) this.tri(ids[a], ids[b], ids[d]);
     return this;
   }
 
@@ -330,8 +344,51 @@ export class Builder {
       );
     });
     for (let k = 1; k < rows.length; k++) {
-      for (let s = 0; s < sides; s++) this.i.push(rows[k - 1][s], rows[k - 1][s + 1], rows[k][s + 1], rows[k - 1][s], rows[k][s + 1], rows[k][s]);
+      for (let s = 0; s < sides; s++) this.tri(rows[k - 1][s], rows[k - 1][s + 1], rows[k][s + 1], rows[k - 1][s], rows[k][s + 1], rows[k][s]);
     }
+    return this;
+  }
+
+  /**
+   * A skin stretched over rows of points, all as long as one another, every point in its own colour. Points that fall
+   * at the same place share their light: poles, seams and doubled rows stay smooth. Seen from outside, points run
+   * anticlockwise from one row to the next: along the first, then up to the second.
+   */
+  skin(rows: ReadonlyArray<readonly Vec3[]>, paint: (row: number, k: number) => string, sway: (row: number, k: number) => number = () => this.stuff.sway): this {
+    // From afar, one row and one point out of two are enough; a square limb keeps its four sides, or it goes flat.
+    const half = (n: number): number[] => Array.from({ length: n }, (_, k) => k).filter((k) => !plain || n < 6 || k % 2 === 0 || k === n - 1);
+    const [down, along] = [half(rows.length), half(rows[0].length)];
+    const lit = new Map<string, [number, number, number]>();
+    const key = (v: Vec3): string => `${Math.round(v[0] * 1e5)},${Math.round(v[1] * 1e5)},${Math.round(v[2] * 1e5)}`;
+    const cells: Array<readonly [number, number, number]> = [];
+    const wide = along.length;
+    const add = (...q: Array<readonly [number, number]>): void => {
+      const p = q.map(([r, k]) => rows[down[r]][along[k]]);
+      const names = p.map(key);
+      if (names[0] === names[1] || names[1] === names[2] || names[2] === names[0]) return;
+      const out = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+      for (const name of names) {
+        const sum = lit.get(name) ?? [0, 0, 0];
+        lit.set(name, [sum[0] + out[0], sum[1] + out[1], sum[2] + out[2]]);
+      }
+      cells.push(q.map(([r, k]) => r * wide + k) as unknown as [number, number, number]);
+    };
+    for (let r = 1; r < down.length; r++) for (let k = 1; k < wide; k++) {
+      add([r - 1, k - 1], [r - 1, k], [r, k]);
+      add([r - 1, k - 1], [r, k], [r, k - 1]);
+    }
+    const ids = new Map<number, number>();
+    const id = (n: number): number => {
+      let own = ids.get(n);
+      if (own === undefined) {
+        const [r, k] = [down[Math.floor(n / wide)], along[n % wide]];
+        const v = rows[r][k];
+        const nrm = unit(lit.get(key(v)) ?? [0, 1, 0]);
+        ids.set(n, (own = this.vertex(v[0], v[1], v[2], nrm[0], nrm[1], nrm[2], rgb(paint(r, k)), sway(r, k))));
+      }
+      return own;
+    };
+    for (const [a, b, c] of cells) this.tri(id(a), id(b), id(c));
     return this;
   }
 
@@ -371,7 +428,7 @@ export class Builder {
     const w = size * width;
     const v = [at, [mid[0] + side[0] * w, mid[1] + side[1] * w, mid[2] + side[2] * w] as Vec3, tip, [mid[0] - side[0] * w, mid[1] - side[1] * w, mid[2] - side[2] * w] as Vec3];
     const ids = v.map((q) => this.vertex(q[0], q[1], q[2], out[0], out[1], out[2], c, sway));
-    this.i.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3], ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]);
+    this.tri(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3], ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]);
     return this;
   }
 
@@ -391,7 +448,7 @@ export class Builder {
       this.vertex(tip[0], tip[1], tip[2], n[0], n[1], n[2], tone, sway),
       this.vertex(mid[0] - side[0] * w, mid[1] - side[1] * w - width * 0.15, mid[2] - side[2] * w, n[0], n[1], n[2], c, sway),
     ];
-    this.i.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3], ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]);
+    this.tri(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3], ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]);
     return this;
   }
 
