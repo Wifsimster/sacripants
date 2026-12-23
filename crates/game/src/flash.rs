@@ -32,6 +32,8 @@ numbered! {
         Fishing,
         /// Une pelle chacun, et un seul coffre.
         Treasure,
+        /// Quatre tours de circuit, contre les villageois.
+        GrandPrix,
     }
 }
 
@@ -49,6 +51,7 @@ impl FlashKind {
             FlashKind::Snow => "Bataille de neige",
             FlashKind::Fishing => "Concours de pêche",
             FlashKind::Treasure => "Chasse au trésor",
+            FlashKind::GrandPrix => "Grand Prix de la ferme",
         }
     }
     /// De quoi se préparer pendant le compte à rebours.
@@ -65,6 +68,7 @@ impl FlashKind {
             FlashKind::Snow => "Tout le monde sera emmené au col. Couvrez-vous.",
             FlashKind::Fishing => "Tout le monde sera emmené au ponton, canne en main.",
             FlashKind::Treasure => "Tout le monde sera emmené sur place, pelle en main.",
+            FlashKind::GrandPrix => "Tout le monde sera emmené sur la grille de départ. Échauffez le pouce.",
         }
     }
     fn seconds(self) -> f32 {
@@ -74,6 +78,7 @@ impl FlashKind {
             FlashKind::High | FlashKind::Stage => 40.0,
             FlashKind::Fishing => 80.0,
             FlashKind::Treasure => 60.0,
+            FlashKind::GrandPrix => 130.0,
             _ => 45.0,
         }
     }
@@ -111,6 +116,9 @@ pub struct Flash {
     done: Vec<PlayerId>,
     /// Ce que l'on a prêté pour l'occasion, et qu'il faudra rendre.
     lent: Vec<BodyId>,
+    /// Le Grand Prix : le classement du moment, villageois compris, et ceux qui sont arrivés.
+    pub(crate) order: Vec<BodyId>,
+    pub(crate) finish: Vec<BodyId>,
 }
 
 /// Ce que tout le monde voit du défi en cours.
@@ -126,6 +134,8 @@ pub struct FlashInfo {
     /// Soleil : plus personne ne bouge.
     pub red: bool,
     pub scores: Vec<(PlayerId, u32)>,
+    /// Le Grand Prix, du premier au dernier : les villageois courent aussi.
+    pub order: Vec<BodyId>,
 }
 
 /// Le couloir de « un, deux, trois, soleil » : du port vers la place.
@@ -158,6 +168,7 @@ impl Game {
             target: f.target.map(|t| t.to_array()),
             red: f.red,
             scores,
+            order: f.order.clone(),
         }
     }
 
@@ -189,6 +200,8 @@ impl Game {
             turned: now,
             done: vec![],
             lent: vec![],
+            order: vec![],
+            finish: vec![],
         };
         let ids = self.online();
         f.text = match kind {
@@ -315,6 +328,10 @@ impl Game {
                 }
                 "Creusez ! Froid, tiède, chaud, brûlant : fiez-vous à la pelle.".into()
             }
+            FlashKind::GrandPrix => {
+                f.lent = self.line_up(&ids);
+                "Quatre tours. Au vert, on écrase tout : la pédale, et les politesses.".into()
+            }
         };
         self.say(Who::Basile.body(), format!("C'est parti ! {}", kind.title()));
         self.last_flash = Some(kind);
@@ -363,8 +380,8 @@ impl Game {
         }
         f.done.push(id);
         let place = f.done.len() as u32;
-        // Le premier arrivé presse les autres.
-        f.until = f.until.min(now + 12.0);
+        // Le premier arrivé presse les autres. Un tour de circuit de retard, cela se rattrape encore.
+        f.until = f.until.min(now + if f.kind == FlashKind::GrandPrix { 22.0 } else { 12.0 });
         if let Some(p) = self.player_mut(id) {
             p.flash = 101 - place;
         }
@@ -504,6 +521,7 @@ impl Game {
             self.vanish(id, 0.0);
         }
         self.chests.retain(|c| !c.prize);
+        self.park();
         Some(f)
     }
 
@@ -525,6 +543,8 @@ impl Game {
         ranking.sort_by_key(|r| std::cmp::Reverse(r.1));
         let several = self.online().len() > 1;
         for (k, (id, _)) in ranking.iter().enumerate() {
+            // Un villageois arrivé devant prend la place, et les points avec.
+            let k = k + Game::outdone(&f, *id);
             let points = match k {
                 0 => 150,
                 1 => 100,
@@ -539,12 +559,14 @@ impl Game {
             }
             self.reward(*id, points, f.kind.title());
         }
-        let text = match ranking.first().and_then(|r| self.player(r.0)) {
-            None => "Personne ! Le crieur est très déçu.".to_string(),
-            Some(p) => format!("{} l'emporte !", p.info.name),
+        let winner = f.order.first().filter(|b| **b >= FOLK).and_then(|b| Who::from_u8((b - FOLK) as u8));
+        let text = match (winner, ranking.first().and_then(|r| self.player(r.0))) {
+            (Some(who), _) => format!("{} l'emporte ! Les enfants, c'est la honte.", who.name()),
+            (_, None) => "Personne ! Le crieur est très déçu.".to_string(),
+            (_, Some(p)) => format!("{} l'emporte !", p.info.name),
         };
         self.say(Who::Basile.body(), text.clone());
         let ranking = ranking.into_iter().map(|(id, raw)| (id, self.shown(f.kind, raw))).collect();
-        self.tell(To::All, Event::FlashOver { ranking, text });
+        self.tell(To::All, Event::FlashOver { kind: f.kind, ranking, order: f.order, text });
     }
 }

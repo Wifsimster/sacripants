@@ -17,6 +17,7 @@ use world::secrets::Kind;
 use world::signs::{HOME, signs};
 
 use crate::caps::cap;
+use crate::circuit::lap_time;
 use crate::controls::{Cap, Deed};
 use crate::hud::{Hud, Regions, Slot, dot, paint, panel, shown};
 use crate::look::Land;
@@ -418,6 +419,14 @@ fn chart(island: &Island) -> Vec<u8> {
             _ => {}
         }
     }
+    // Le circuit : du goudron, et sa ligne d'arrivée.
+    for p in &island.track.line {
+        stamp(*p, 2.3, 0x6b6474);
+    }
+    for p in &island.track.line {
+        stamp(*p, 1.5, 0x8a8296);
+    }
+    stamp(island.track.line[0], 2.2, 0xffffff);
     // Le téléphérique : un trait, et une pastille par gare.
     for w in STATIONS.windows(2) {
         for k in 0..=100 {
@@ -514,6 +523,10 @@ fn map(p: &mut ChildSpawnerCommands, f: &Fonts, land: &Land, chart: &Chart, stat
                 let name = state.player(who).map_or("…", |p| p.name.as_str());
                 p.spawn(f.text(&format!("Tour de l'île : {name}, {} s", format!("{time:.1}").replace('.', ",")), 25.0, PLUM));
             }
+            if let Some((who, time)) = state.lap {
+                let name = state.player(who).map_or("…", |p| p.name.as_str());
+                p.spawn(f.text(&format!("Tour de circuit : {name}, {}", lap_time(time)), 25.0, PLUM));
+            }
             p.spawn(Node { height: px(12), ..default() });
             p.spawn(row(12.0)).with_children(|p| {
                 cap(p, Cap::Of(Deed::Map));
@@ -558,7 +571,7 @@ fn sheets(
         Sheet::Dial(d) => format!("cadran{:?}{:?}", d.signs, state.map(|s| s.fixtures.signs)),
         Sheet::Map => {
             let who: Vec<_> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).map(|p| (p.id, &p.name)).collect();
-            let more = state.map(|s| (s.fixtures.stars, s.fixtures.signs, s.race, s.flash.as_ref().and_then(|f| f.target)));
+            let more = state.map(|s| (s.fixtures.stars, s.fixtures.signs, s.race, s.lap, s.flash.as_ref().and_then(|f| f.target)));
             format!("carte{who:?}{more:?}")
         }
         Sheet::Screen(_) => String::new(),

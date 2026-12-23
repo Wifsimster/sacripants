@@ -8,6 +8,7 @@ pub mod noise;
 pub mod phys;
 pub mod secrets;
 pub mod signs;
+pub mod track;
 
 pub use glam;
 pub use island::{Growth, Island, Repose, Rest, Soil, Solid, Spot, Thing, Wild, facing};

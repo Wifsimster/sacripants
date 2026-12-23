@@ -38,6 +38,8 @@ pub struct Eye {
     pub fixed: Option<(Vec3, Vec3)>,
     /// Ouverture verticale, en degrés.
     pub fov: f32,
+    /// Ce que la vitesse y ajoute, quand l'œil suit quelqu'un.
+    pub rush: f32,
     /// Glisse vers son nouveau point de vue : secondes écoulées, durée.
     gliding: Option<(f32, f32)>,
     /// D'où elle est partie.
@@ -59,6 +61,7 @@ impl Default for Eye {
             wide: 1.0,
             fixed: None,
             fov: 52.0,
+            rush: 0.0,
             gliding: None,
             left: (Transform::IDENTITY, 52.0),
         }
@@ -235,7 +238,8 @@ fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<(&mut Transform, 
         let at = Transform::from_translation(from + jolt).looking_at(eye.target + jolt * 0.4, Vec3::Y);
         at.with_rotation(at.rotation * Quat::from_rotation_z(eye.roll))
     };
-    let mut wide = eye.fov;
+    let goal_fov = eye.fov + if eye.fixed.is_none() { eye.rush } else { 0.0 };
+    let mut wide = goal_fov;
     if let Some((spent, whole)) = eye.gliding {
         let f = smooth(0.0, 1.0, spent / whole);
         let (from, was) = eye.left;
@@ -244,7 +248,7 @@ fn place(time: Res<Time>, mut eye: ResMut<Eye>, mut cam: Query<(&mut Transform, 
             rotation: from.rotation.slerp(goal.rotation, f),
             scale: Vec3::ONE,
         };
-        wide = was + (eye.fov - was) * f;
+        wide = was + (goal_fov - was) * f;
         eye.gliding = (spent < whole).then_some((spent + dt, whole));
     } else {
         *at = goal;

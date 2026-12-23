@@ -11,6 +11,7 @@ use crate::cast::Shown;
 use crate::decor::Clunk;
 use crate::eye::Eye;
 use crate::hud::Hud;
+use crate::karts::FLAIRS;
 use crate::look::Land;
 use crate::menu::{Menu, Page, playing};
 use crate::party::{Heard, Party, folk};
@@ -33,6 +34,7 @@ fn cry(item: Item) -> Option<Noise> {
         Item::Duck => Noise::Quack,
         Item::Cowbell => Noise::Cowbell,
         Item::Horn => Noise::Horn,
+
         i if i.bike() => Noise::Dring,
         _ => return None,
     })
@@ -117,6 +119,7 @@ fn listen(
                 Some(cry) => Play::at(cry, Vec3::from(*at)),
                 None => continue,
             },
+            Event::Toot { at, kart } => Play::at(FLAIRS[usize::from(*kart) % FLAIRS.len()].horn, Vec3::from(*at)),
             Event::Snore { at } => Play::at(Noise::Snore, Vec3::from(*at)),
             Event::Vworp { at } => Play::at(Noise::Vworp, Vec3::from(*at)),
             Event::Goal { at } => {
@@ -213,6 +216,7 @@ fn listen(
                 }
                 Play::at(Noise::Pat, at)
             }
+            Event::Lap { player, best, .. } => own(*player, if *best { Noise::Star } else { Noise::Gate }),
             Event::Joined(_) => Play::new(Noise::Joined),
             Event::Left(_) => Play::new(Noise::Joined).speed(0.7),
             _ => continue,

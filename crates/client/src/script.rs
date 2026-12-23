@@ -4,6 +4,7 @@
 //! Les touches passent par les mêmes ressources que le clavier : tout le reste du jeu ignore qu'il s'agit d'un test.
 
 use std::collections::VecDeque;
+use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -86,6 +87,8 @@ enum Step {
     Wheel(f32),
     /// La borne joue toute seule, ou le cube se range.
     Pilot,
+    /// Suit la piste du circuit, aux touches, pendant tant de secondes.
+    Race(f32),
     /// La taille de la fenêtre, en pixels.
     Size(Vec2),
 }
@@ -210,6 +213,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             },
             "molette" => Step::Wheel(rest.parse().ok()?),
             "pilote" => Step::Pilot,
+            "course" => Step::Race(rest.parse().ok()?),
             "fenetre" => match numbers(rest)[..] {
                 [w, h] => Step::Size(vec2(w, h)),
                 _ => return None,
@@ -314,6 +318,22 @@ fn play(
             let over = script.spent >= s;
             if over {
                 keys.release(k);
+            }
+            over
+        }
+        Step::Race(s) => {
+            let (track, w) = (&land.0.track, &hero.walker);
+            let ahead = track.beside(track.find(w.at.xz()).0 + 3.0 + w.vel.xz().length() * 0.42, 0.6).at - w.at;
+            let gap = (ahead.x.atan2(ahead.z) - w.yaw + PI).rem_euclid(TAU) - PI;
+            let over = script.spent >= s;
+            // On lève le pied quand le virage serre.
+            let gas = gap.abs() < 0.3 || w.vel.length() < 9.0;
+            for (k, on) in [(KeyCode::KeyW, gas), (KeyCode::KeyA, gap > 0.05), (KeyCode::KeyD, gap < -0.05)] {
+                if on && !over {
+                    keys.press(k);
+                } else {
+                    keys.release(k);
+                }
             }
             over
         }

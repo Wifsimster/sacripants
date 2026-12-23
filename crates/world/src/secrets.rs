@@ -111,11 +111,12 @@ pub mod id {
     pub const HOME: usize = 52;
     pub const GANG: usize = 53;
     pub const CHORUS: usize = 54;
+    pub const SLIDE: usize = 55;
 }
 
 use Kind::{Film, Game, Manga, Retro, SciFi};
 
-pub const SECRETS: [Secret; 55] = [
+pub const SECRETS: [Secret; 56] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
@@ -588,6 +589,17 @@ pub const SECRETS: [Secret; 55] = [
         "Coincés entre deux pylônes",
         "",
         &["En cas de panne : gardez votre calme, partagez le fromage, et chantez quelque chose de triste."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
+    s(
+        Manga,
+        "Le dérapage rouge",
+        "",
+        &["La gomme fume, les phares s'étirent en longs rubans rouges. Très loin, quelqu'un hurle le prénom de son ami."],
         "",
         0.0,
         0.0,

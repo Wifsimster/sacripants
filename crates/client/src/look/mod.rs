@@ -6,6 +6,7 @@ pub mod sky;
 pub mod specks;
 mod textures;
 
+use bevy::asset::AssetEventSystems;
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
@@ -192,7 +193,9 @@ impl Plugin for LookPlugin {
             .init_resource::<grass::Lawn>()
             .add_systems(PreStartup, mix_paints)
             .add_systems(Startup, (library::raise_island, specks::setup))
-            .add_systems(Update, (paint_sky, grass::grow, specks::draw));
+            .add_systems(Update, (paint_sky, grass::grow))
+            // Une fois tout le monde en place : sinon les flammes d'un turbo traînent une image derrière le pot.
+            .add_systems(PostUpdate, specks::draw.after(crate::cast::Placed).before(AssetEventSystems));
     }
 }
 

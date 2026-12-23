@@ -2,6 +2,7 @@
 
 mod caps;
 mod cast;
+mod circuit;
 mod controls;
 mod decor;
 mod effects;
@@ -10,6 +11,7 @@ mod face;
 mod gala;
 mod holidays;
 mod hud;
+mod karts;
 mod labels;
 mod lift;
 mod limbs;
@@ -82,6 +84,7 @@ fn main() {
         menu::MenuPlugin,
     ));
     app.add_plugins((
+        circuit::CircuitPlugin,
         hud::HudPlugin,
         pages::PagesPlugin,
         gala::GalaPlugin,

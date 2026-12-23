@@ -40,10 +40,10 @@ impl State {
             }
             _ => true,
         };
-        let flash = self
-            .flash
-            .as_ref()
-            .is_none_or(|f| short(&f.title) && short(&f.text) && f.scores.len() <= MAX_PLAYERS && f.target.as_ref().is_none_or(point));
+        let flash = self.flash.as_ref().is_none_or(|f| {
+            let lists = f.scores.len() <= MAX_PLAYERS && f.order.len() <= 2 * MAX_PLAYERS;
+            short(&f.title) && short(&f.text) && lists && f.target.as_ref().is_none_or(point)
+        });
         stage
             && flash
             && self.players.len() <= MAX_PLAYERS
@@ -56,7 +56,7 @@ impl State {
             && self.fixtures.eaten.len() < 1000
             && self.fixtures.castles.len() <= holidays::MOST_CASTLES
             && self.fixtures.castles.iter().all(|c| point(&c.at) && c.yaw.is_finite() && (1..=Castle::DONE).contains(&c.stage))
-            && self.race.is_none_or(|r| r.1.is_finite())
+            && self.race.into_iter().chain(self.lap).all(|r| r.1.is_finite())
             && self.records.len() <= records::TOP * arcade::Feat::ALL.len()
             && self.records.iter().all(Record::sane)
     }
@@ -67,6 +67,7 @@ impl Event {
         match self {
             Event::Splat { at, .. }
             | Event::Honk { at, .. }
+            | Event::Toot { at, .. }
             | Event::Snore { at }
             | Event::Vworp { at }
             | Event::Goal { at }
@@ -86,6 +87,7 @@ impl Event {
             Event::Shot { from, vel, .. } => point(from) && point(vel),
             Event::Launch { vel, loose, .. } => point(vel) && within(*loose, 60.0),
             Event::Stun { seconds, .. } => within(*seconds, 60.0),
+            Event::Lap { time, .. } => within(*time, 600.0),
             Event::Teleport { at, yaw, .. } => point(at) && yaw.is_finite() && yaw.abs() < 100.0,
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
             Event::Record { game, points, .. } => arcade::Feat::from_u8(*game).is_some_and(|f| f.sane(*points)),
@@ -94,7 +96,7 @@ impl Event {
             Event::Told { answer, why, .. } => short(answer) && short(why),
             Event::Catch { fish, .. } | Event::Hooked { fish, .. } => fish.sane(),
             Event::Secret { k, .. } => (*k as usize) < secrets::SECRETS.len(),
-            Event::FlashOver { ranking, text } => ranking.len() <= MAX_PLAYERS && short(text),
+            Event::FlashOver { ranking, order, text, .. } => ranking.len() <= MAX_PLAYERS && order.len() <= 2 * MAX_PLAYERS && short(text),
             Event::Ask(a) => {
                 let big = a.big.as_deref().is_none_or(short);
                 let options = a.options.len() <= 12 && a.options.iter().all(|o| short(o));

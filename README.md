@@ -45,6 +45,7 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | Tab, C | Vue, LB | carnet, carte |
 | E devant la borne, le Minitel ou le cube | X | y jouer en plein écran ; Échap (ou Vue) pour revenir au village |
 | E près d'un vélo | X | l'enfourcher : ZQSD, ou le stick avec RT et LT ; Espace pour sauter, F pour sonner, E pour descendre |
+| E près d'un bolide | X | prendre le volant : ZQSD, ou le stick avec RT et LT ; Espace tenu dans un virage pour déraper, F pour klaxonner |
 | Échap | Menu | pause |
 | F11, F12 | | plein écran, photo |
 
@@ -60,6 +61,9 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
 - **Rouler** : douze vélos traînent sur l'île, avec un porte-bagages pour un copain. Ils filent dans les descentes, sautent,
   et renversent tout ce qui passe devant. Quatre d'entre eux attendent une bande de copains devant la borne d'arcade.
+- **Courir** : huit bolides attendent au paddock de la ferme, du Requin à la Baignoire, chacun avec son moteur et son klaxon. Un
+  circuit, une bosse, des plaques de turbo, des dérapages qui se paient en étincelles, le chrono de chaque tour, et un Grand
+  Prix en quatre tours où les villageois ne font pas de cadeau.
 - **Prendre de la hauteur** : derrière la mairie, un téléphérique monte aux ruines du sommet, puis redescend au col enneigé.
   Quatre places par cabine. Elle passe au ralenti le long du quai, et rien n'oblige à attendre la gare pour en sortir.
 - **Des défis éclairs** qui s'enchaînent, pour tout le monde à la fois, annoncés dix secondes avant par un compte à rebours.

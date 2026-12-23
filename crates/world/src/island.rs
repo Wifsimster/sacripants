@@ -9,6 +9,7 @@ use glam::{Vec2, Vec3, vec2, vec3};
 use crate::lift::{self, Lift};
 use crate::noise::{Dice, mix, smooth, waves};
 use crate::secrets::{BLOCKS, PHONE_SPOTS, SECRETS, STARS, STONES, id};
+use crate::track::{self, Track};
 
 /// Demi-largeur de la carte.
 pub const HALF: f32 = 200.0;
@@ -123,8 +124,16 @@ impl Spot {
 pub struct Path {
     pub points: Vec<Vec2>,
     pub width: f32,
-    /// Une piste de neige tassée plutôt qu'un chemin.
-    pub snow: bool,
+    pub kind: Way,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    Road,
+    /// De la neige tassée.
+    Sled,
+    /// Le circuit : il se referme sur lui-même.
+    Race,
 }
 
 pub struct Zone {
@@ -156,6 +165,7 @@ pub struct Island {
     /// La gouttière du toboggan.
     pub chute: Vec<Vec3>,
     pub lift: Lift,
+    pub track: Track,
 }
 
 const BLOBS: [(f32, f32, f32); 16] = [
@@ -329,7 +339,7 @@ impl Plan {
             }
         }
         out.push(pts[pts.len() - 1]);
-        self.paths.push(Path { points: out, width, snow: false });
+        self.paths.push(Path { points: out, width, kind: Way::Road });
     }
     fn fence(&mut self, from: (f32, f32), to: (f32, f32)) {
         let (a, b) = (vec2(from.0, from.1), vec2(to.0, to.1));
@@ -526,7 +536,7 @@ fn plan() -> Plan {
     p.flats.push(Flat { at: vec2(70.0, 6.0), r: 26.0, blend: 16.0, y: Some(4.2) });
     p.clear.push((vec2(68.0, -8.0), 15.0));
     p.clear.push((vec2(80.0, 25.0), 13.0));
-    p.put("granary", 50.0, -5.0, 0.6, B);
+    p.put("granary", 84.5, -2.5, 0.35, B);
     p.house("cottage2", 60.0, 22.0, 2.8, 3);
     for (k, kind) in ["wheat", "cabbages", "wheat", "pumpkins", "wheat", "cabbages", "pumpkins", "wheat"].iter().enumerate() {
         let (x, z) = (57.0 + (k % 4) as f32 * 7.4, -14.5 + (k / 4) as f32 * 8.2);
@@ -538,7 +548,7 @@ fn plan() -> Plan {
     p.spot("potager", 64.4, -6.3, 0.0, 0.0);
     p.small("scarecrow", 68.2, -10.4, 0.2, 3.4).solid = Solid::Post(0.15, 2.0);
     p.spot("epouvantail", 68.2, -10.4, 0.2, 1.7);
-    for (x, z) in [(51.0, 25.0), (53.5, 28.5), (66.0, 32.0), (46.0, -12.0)] {
+    for (x, z) in [(57.6, 30.0), (61.0, 31.6), (66.0, 32.0), (92.5, 14.0)] {
         p.small("haystack", x, z, x, 3.8).solid = Solid::Hull;
     }
     p.small("hives", 86.0, -14.0, -0.6, 3.6);
@@ -550,9 +560,18 @@ fn plan() -> Plan {
     p.fence((89.0, 17.0), (72.0, 17.0));
     p.spot("portail", 72.0, 22.9, -PI / 2.0, 0.0);
     p.spot("enclos", 80.5, 25.0, 0.0, 0.0);
-    p.spot("pre", 98.0, -4.0, 0.0, 0.0);
-    p.small("cart", 48.0, 9.0, 0.9, 3.6).solid = Solid::Hull;
-    p.small("barrow", 82.6, -3.6, -0.7, 1.0).solid = Solid::Hull;
+    p.spot("pre", 92.0, -8.0, 0.0, 0.0);
+    p.small("cart", 57.6, 9.6, 0.9, 3.6).solid = Solid::Hull;
+    p.small("barrow", 78.0, 1.0, -0.7, 1.0).solid = Solid::Hull;
+
+    // ------------------------------------------------- le circuit de la ferme
+    let mut points = track::outline();
+    points.push(points[0]);
+    p.paths.push(Path { points, width: track::WIDTH, kind: Way::Race });
+    for k in 0..track::GRID {
+        let (at, yaw) = track::stall(k);
+        p.spot(&format!("kart{k}"), at.x, at.y, yaw, 0.0);
+    }
 
     // ------------------------------------------------------- le moulin
     p.flats.push(Flat { at: vec2(64.0, -48.0), r: 7.5, blend: 22.0, y: Some(15.0) });
@@ -661,7 +680,7 @@ fn plan() -> Plan {
     p.clear.push((PASS, 19.0));
     p.path(3.0, &[(-85.0, -75.0), (-93.0, -81.0), (-99.0, -89.0), (-105.0, -96.0)]);
     p.path(4.4, &[(-120.0, -90.0), (-125.0, -82.0), (-121.0, -73.0), (-128.0, -65.0), (-124.0, -57.0), (-118.0, -51.0), (-116.5, -45.5)]);
-    p.paths.last_mut().unwrap().snow = true;
+    p.paths.last_mut().unwrap().kind = Way::Sled;
     p.spot("col", PASS.x, PASS.y, 0.0, 0.0);
     p.spot("etang", POND.x, POND.y, 0.0, 0.0);
     p.put("icePond", POND.x, POND.y, 0.0, 1.0).solid = Solid::None;
@@ -864,12 +883,21 @@ impl Island {
         // Les chemins suivent une pente douce, et le terrain suit les chemins.
         for path in &plan.paths {
             let mut line: Vec<f32> = path.points.iter().map(|p| sample(&height, p.x, p.y)).collect();
-            // La piste de luge descend d'une pente égale.
-            for _ in 0..if path.snow { 220 } else { 14 } {
+            let last = line.len() - 1;
+            // La piste de luge descend d'une pente égale, et le circuit n'a de bosse que la sienne.
+            for _ in 0..if path.kind == Way::Road { 14 } else { 220 } {
                 let was = line.clone();
-                for k in 1..line.len() - 1 {
+                for k in 1..last {
                     line[k] = (was[k - 1] + was[k] * 2.0 + was[k + 1]) / 4.0;
                 }
+                if path.kind == Way::Race {
+                    line[0] = (was[last - 1] + was[0] * 2.0 + was[1]) / 4.0;
+                    line[last] = line[0];
+                }
+            }
+            if path.kind == Way::Race {
+                let step = path.points[0].distance(path.points[1]);
+                line.iter_mut().enumerate().for_each(|(k, y)| *y += track::hump(k as f32 * step));
             }
             let half = path.width / 2.0;
             let mut best: HashMap<usize, (f32, f32)> = HashMap::new();
@@ -926,6 +954,7 @@ impl Island {
             rests: vec![],
             wild: vec![],
             lift: Lift::default(),
+            track: Track::default(),
         };
         for (name, at, yaw, up) in &plan.spots {
             // Ce qui est sous terre donne sa vraie hauteur.
@@ -937,7 +966,8 @@ impl Island {
             island.things.push(t);
         }
         island.paths = std::mem::take(&mut plan.paths);
-        if let Some(run) = island.paths.iter().find(|p| p.snow) {
+        island.track = Track::new(|x, z| island.ground(x, z));
+        if let Some(run) = island.paths.iter().find(|p| p.kind == Way::Sled) {
             island.run = run.points.iter().map(|p| vec3(p.x, island.ground(p.x, p.y), p.y)).collect();
         }
         let slide = island.spot("toboggan");
@@ -945,6 +975,7 @@ impl Island {
         // Juste au-dessus du nez de chaque marche.
         island.stairs = [slide.local(0.0, 0.0, -4.47), slide.local(0.0, 3.72, -0.86)];
         island.hoist();
+        island.race();
         island.seat();
         island.freeze();
         let wood = island.plant(&plan);
@@ -969,6 +1000,30 @@ impl Island {
         for p in &self.lift.pylons {
             put("liftMast", p.at, p.yaw, p.tall / lift::MAST, Solid::Mesh);
             put("liftHead", p.at + Vec3::Y * p.tall, p.yaw, 1.0, Solid::None);
+        }
+    }
+
+    /// Ce qui borde le circuit : le portique, le paddock, la tribune, les pneus et les plaques de turbo.
+    fn race(&mut self) {
+        let track = &self.track;
+        let mut put = |model: &str, spot: Spot, up: f32, solid: Solid| {
+            let at = vec3(spot.at.x, sample(&self.height, spot.at.x, spot.at.z) + up, spot.at.z);
+            self.things.push(Thing { model: model.into(), at, yaw: spot.yaw, scale: 1.0, a: 0xffffff, b: 0xffffff, solid, far: 260.0 });
+        };
+        put("gantry", track.at_line(), 0.0, Solid::Mesh);
+        put("paddock", track::paddock(), 0.0, Solid::Mesh);
+        put("bleachers", Spot { at: vec3(55.9, 0.0, -0.1), yaw: -PI / 2.0 }, 0.0, Solid::Mesh);
+        for (s, side) in track::PADS {
+            put("turboPad", track.beside(s, side), 0.03, Solid::None);
+        }
+        // À l'extérieur des quatre grands virages, pour ceux qui freinent trop tard.
+        let edge = track::WIDTH / 2.0;
+        for bend in track::CORNERS {
+            for k in [-1.0, 0.0, 1.0] {
+                put("tyreWall", track.beside(bend + k * 3.6, -edge - 1.1), 0.0, Solid::Hull);
+            }
+            let sign = track.beside(bend, -edge - 2.6);
+            put("chevrons", Spot { yaw: sign.yaw - PI / 2.0, ..sign }, 0.0, Solid::Hull);
         }
     }
 
@@ -1082,7 +1137,7 @@ impl Island {
                 pass.max(smooth(26.0, 33.0, y + edge * 0.6))
             })
             .collect();
-        for path in self.paths.iter().filter(|p| p.snow) {
+        for path in self.paths.iter().filter(|p| p.kind == Way::Sled) {
             for s in &path.points {
                 splat(&mut self.snow, *s, 6.0, 0.9);
             }
@@ -1223,8 +1278,8 @@ impl Island {
                 } else {
                     match (kind * 100.0) as u32 {
                         _ if roll > 0.17 => continue,
-                        0..64 => put(format!("flowers{}", (size * 6.0) as usize), 3.0 + size, Solid::None, 70.0, 0.0),
-                        64..86 => put(format!("bush{}", (size * 2.0) as usize), 2.8 + size, Solid::None, 160.0, 0.1),
+                        0..58 => put(format!("flowers{}", (size * 6.0) as usize), 3.0 + size, Solid::None, 70.0, 0.0),
+                        58..86 => put(format!("bush{}", (size * 2.0) as usize), 2.8 + size, Solid::None, 160.0, 0.1),
                         _ => put(format!("rock{}", (size * 3.0) as usize), 1.6 + size * 2.0, Solid::Hull, 160.0, 0.2),
                     }
                 };
@@ -1238,7 +1293,7 @@ impl Island {
                 if near_path(self, p) < room || !free(p, 0.4) {
                     continue;
                 }
-                if thing.model.starts_with("bush") && size > 0.08 {
+                if thing.model.starts_with("bush") {
                     self.wild.push(Wild { at: thing.at, kind: Growth::Berries, thing: self.things.len() });
                     self.things.push(Thing { model: format!("berries{}", (size * 4.0) as usize), a: 0xffffff, ..thing.clone() });
                 } else if let Some(k) = thing.model.strip_prefix("shroom").and_then(|k| k.parse().ok()) {
@@ -1322,7 +1377,7 @@ impl Island {
                 }
             }
         };
-        for path in self.paths.iter().filter(|p| !p.snow) {
+        for path in self.paths.iter().filter(|p| p.kind != Way::Sled) {
             let half = path.width / 2.0;
             for s in path.points.windows(2) {
                 brush((s[0] + s[1]) / 2.0, half + 4.0, &mut |w, p| {
@@ -1340,6 +1395,8 @@ impl Island {
         for (name, spot) in &self.spots {
             let (r, k) = match name.as_str() {
                 n if n.starts_with("porte") => (2.6, 0.8),
+                // Au paddock, l'herbe a renoncé.
+                n if n.starts_with("kart") => (3.4, 1.0),
                 "bac" | "toboggan" | "balancoire" | "tourniquet" => (4.6, 0.9),
                 "goûter" => (3.0, 0.9),
                 "tarte" | "campement" | "epee" | "canon" | "clairiere" | "mairie" | "marche" | "forge" | "bibliotheque" | "estrade" => {

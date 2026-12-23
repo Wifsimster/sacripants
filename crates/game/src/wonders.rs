@@ -815,7 +815,7 @@ impl Prank {
             Prank::RingBell => Who::Anselme,
             Prank::UntieBoat | Prank::WakeFirmin => Who::Firmin,
             Prank::StallThief | Prank::HatOnScarecrow | Prank::FlyingPumpkin | Prank::RollCheese => Who::Rosalie,
-            Prank::StealKepi | Prank::KnockKnock => Who::Gaston,
+            Prank::StealKepi | Prank::KnockKnock | Prank::JoyRide => Who::Gaston,
             _ => return None,
         })
     }

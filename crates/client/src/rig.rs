@@ -369,7 +369,7 @@ fn animate(
 
         // Les genoux amortissent déjà : on s'aplatit moins qu'on ne s'étire. En selle, ce sont les bras et les jambes.
         let flat = match f.stance {
-            Stance::Pedal | Stance::Pillion => 0.0,
+            Stance::Pedal | Stance::Pillion | Stance::Drive => 0.0,
             _ if f.squash > 0.0 => 0.55 * f.squash,
             _ => f.squash,
         };

@@ -170,6 +170,16 @@ fn ridden(speed: f32, haste: f32, climb: f32, clear: f32, legs: bool) -> Option<
     })
 }
 
+/// Au volant, on serre les dents. Sauf quand le turbo part tout seul.
+fn raced(speed: f32, clear: f32) -> Option<Mood> {
+    match () {
+        _ if speed > 6.0 && clear < 0.3 => Some(Mood::Fear),
+        _ if speed > 17.5 => Some(Mood::Joy),
+        _ if speed > 7.0 => Some(Mood::Effort),
+        _ => None,
+    }
+}
+
 /// Ce qui change d'un coup se referme d'abord, puis se rouvre autrement.
 #[derive(Clone, Copy, Debug)]
 struct Pop<T> {
@@ -669,7 +679,7 @@ pub fn look(
             there.map(|s| s.at).min_by(|a, b| a.distance_squared(eyes).total_cmp(&b.distance_squared(eyes)))
         };
         face.road = None;
-        if matches!(f.stance, Stance::Pedal | Stance::Pillion) {
+        if matches!(f.stance, Stance::Pedal | Stance::Pillion | Stance::Drive) {
             let (m, nose) = (&f.memory, at.rotation * Vec3::Z);
             let (speed, reach) = (m.speed(), (m.speed() * 0.6).max(0.1));
             // Un mur, ou quelqu'un, droit devant. Celui avec qui l'on partage le vélo ne compte pas.
@@ -677,7 +687,10 @@ pub fn look(
             let someone = closest(reach + 0.5, &|s| way(s.at).x.abs() < 0.3 && s.at.distance(eyes) > 1.1);
             let gap = someone.map_or(wall, |p| wall.min(p.distance(eyes)));
             let clear = if gap < reach { gap / speed.max(0.1) } else { f32::MAX };
-            face.road = ridden(speed, m.haste(), nose.y, clear, f.stance == Stance::Pedal);
+            face.road = match f.stance {
+                Stance::Drive => raced(speed, clear),
+                s => ridden(speed, m.haste(), nose.y, clear, s == Stance::Pedal),
+            };
             if face.road == Some(Mood::Fear) {
                 face.feels(Mood::Fear, 0.5);
             }

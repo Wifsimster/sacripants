@@ -327,9 +327,9 @@ impl Memory {
         self.vel.z - self.late
     }
 
-    /// De combien on se penche vers l'intérieur d'un virage. En selle, le vélo s'en charge.
+    /// De combien on se penche vers l'intérieur d'un virage. En selle, l'engin s'en charge.
     pub fn bank(&self) -> f32 {
-        if matches!(self.key, Some((Stance::Pedal | Stance::Pillion, ..))) {
+        if matches!(self.key, Some((Stance::Pedal | Stance::Pillion | Stance::Drive, ..))) {
             return 0.0;
         }
         -(self.spin * self.vel.z.max(0.0) * 0.012).clamp(-0.26, 0.26)
@@ -703,6 +703,27 @@ fn aim(f: &Figure, m: &Memory, both: bool, t: f32) -> Joints {
             // La tête reste d'aplomb, et regarde déjà la sortie du virage.
             j.look = -(j.pelvis.y + j.chest.y) - 0.45 * on.steer;
             j.tilt = -(j.pelvis.z + j.chest.z) - 0.6 * m.roll;
+            j
+        }
+        Stance::Drive => {
+            // Calé au fond du baquet, les jambes sous le capot, le nez au-dessus du volant. Le corps résiste au virage, la tête y va.
+            let on = f.mount;
+            let bump = f.squash.max(0.0);
+            let shake = 0.0015 * smooth(4.0, 14.0, m.speed()) * wave(41.0);
+            let mut j = Joints {
+                hip: vec3(0.0, 0.022 - 0.02 * bump + shake, 0.0),
+                pelvis: vec3(-0.06, 0.0, 0.0),
+                chest: vec3(0.3 + 0.2 * bump - 0.012 * m.haste().clamp(-6.0, 6.0), -0.16 * on.steer, 0.14 * on.steer),
+                nod: -0.1,
+                knees: [0.3; 2],
+                ..default()
+            };
+            for k in 0..2 {
+                j.foot(k, vec3(0.085, 0.05, 0.185), -0.95);
+                j.clasp(k, on.hands[k], vec3(1.0, -0.8, -0.2), 1.75);
+            }
+            j.look = -j.chest.y - 0.5 * on.steer;
+            j.tilt = -j.chest.z * 0.6;
             j
         }
         Stance::Pillion => {

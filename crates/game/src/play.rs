@@ -7,11 +7,12 @@ use std::sync::Arc;
 use world::glam::{Quat, Vec2, Vec3, vec2, vec3};
 use world::island::DEEP;
 use world::noise::Dice;
-use world::phys::TALL;
+use world::phys::{self, TALL};
 use world::rapier::prelude::*;
 use world::{Island, Scene, Walker};
 
 use crate::angling::{Cast, shoal_spots};
+use crate::circuit::{Course, Pilot};
 use crate::flash::Flash;
 use crate::folk::Folk;
 use crate::holidays::Chest;
@@ -63,6 +64,8 @@ pub struct Tally {
     pub rested: f32,
     /// A réussi son bronzage.
     pub golden: bool,
+    /// Tours de circuit.
+    pub laps: u32,
 }
 
 pub struct Player {
@@ -111,6 +114,13 @@ pub struct Player {
     pub(crate) carps: u32,
     /// Départ, et prochaine porte.
     pub(crate) race: Option<(f32, u8)>,
+    /// Où il en est sur le circuit, et son meilleur tour du jour.
+    pub(crate) course: Course,
+    pub(crate) lap_best: Option<f32>,
+    /// Le dernier bolide qu'il a choisi : c'est avec celui-là qu'il court.
+    pub(crate) kart: Option<usize>,
+    /// Pas renversé de nouveau par un villageois avant cet instant.
+    pub(crate) struck: f32,
     pub(crate) on_pad: Option<u8>,
     pub(crate) sphinx: u8,
     pub(crate) question: Option<Question>,
@@ -205,6 +215,9 @@ pub struct Game {
     pub(crate) chests: Vec<Chest>,
     pub(crate) holes: Vec<(Vec3, f32)>,
     pub(crate) race_best: Option<(PlayerId, f32)>,
+    pub(crate) lap_best: Option<(PlayerId, f32)>,
+    /// Les villageois au volant, le temps d'un Grand Prix.
+    pub(crate) pilots: Vec<Pilot>,
     pub(crate) best_fish: Option<(PlayerId, Fish)>,
     /// Avec à qui ils sont : un nom, cela se change.
     pub(crate) records: Vec<([u8; 16], Record)>,
@@ -321,6 +334,8 @@ impl Game {
             holes: vec![],
             tuned: -9.0,
             race_best: None,
+            lap_best: None,
+            pilots: vec![],
             best_fish: None,
             records: vec![],
             shoal_spots,
@@ -425,6 +440,7 @@ impl Game {
                 worms: 0,
                 tan: 0,
                 crowns: 0,
+                lap: None,
             },
             token,
             at,
@@ -459,6 +475,10 @@ impl Game {
             cast: None,
             carps: 0,
             race: None,
+            course: Course::default(),
+            lap_best: None,
+            kart: None,
+            struck: 0.0,
             on_pad: None,
             sphinx: 0,
             question: None,
@@ -540,8 +560,8 @@ impl Game {
         match p.stance {
             Stance::Swim => p.tally.swum += step,
             Stance::Air | Stance::Fall | Stance::Glide => p.tally.flown += step,
-            // Le mouton et le vélo font tout le travail.
-            Stance::Ride | Stance::Pedal | Stance::Pillion => {}
+            // Le mouton, le vélo et le moteur font tout le travail.
+            Stance::Ride | Stance::Pedal | Stance::Pillion | Stance::Drive => {}
             _ => p.tally.walked += step,
         }
     }
@@ -679,7 +699,9 @@ impl Game {
         self.phase = MORNING;
         self.next_flash = self.now + FIRST_FLASH;
         (self.flash, self.herald) = (None, None);
-        (self.firsts, self.first_secrets, self.ufo_done, self.race_best, self.best_fish) = (0, 0, false, None, None);
+        self.pilots.clear();
+        (self.firsts, self.first_secrets, self.ufo_done) = (0, 0, false);
+        (self.race_best, self.lap_best, self.best_fish) = (None, None, None);
         self.later.clear();
         self.fix = Fixtures::default();
         self.shots.clear();
@@ -723,10 +745,12 @@ impl Game {
                 fish: 0,
                 worms: 0,
                 tan: 0,
+                lap: None,
                 ..p.info.clone()
             };
             (p.over, p.riddled, p.sun, p.resting) = (None, [0.0; 2], 0.0, 0.0);
             (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
+            (p.course, p.lap_best) = (Course::default(), None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
             (p.grace, p.hoard, p.gang, p.carps, p.toys) = (0.0, false, 0, 0, 0);
             p.knocks.clear();
@@ -801,6 +825,7 @@ impl Game {
         }
         self.live();
         self.mow();
+        self.mind_track();
         self.mind_folk();
         self.mind_props();
         self.mind_radio();
@@ -921,7 +946,7 @@ impl Game {
                 self.teleport(id, up, 0.0);
             }
             if let Some(b) = self.scene.world.bodies.get_mut(body) {
-                b.set_next_kinematic_translation(at + Vec3::Y * TALL / 2.0);
+                phys::carry(b, at + Vec3::Y * TALL / 2.0);
             }
             self.laze(id);
         }
@@ -957,6 +982,7 @@ impl Game {
             herald: self.herald.map(|(kind, at)| Herald { kind, at: (at / STEP).round() as u32 }),
             flash: self.flash.as_ref().map(|f| self.flash_info(f)),
             race: self.race_best,
+            lap: self.lap_best,
             best_fish: self.best_fish,
             records: self.records.iter().map(|r| r.1.clone()).collect(),
         }
