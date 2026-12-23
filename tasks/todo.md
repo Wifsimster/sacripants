@@ -138,6 +138,16 @@ au quai. La relecture et les essais ont trouvé quatorze points : la gare du som
 villageois ne pouvait y monter ; la cabine bleue se garait dans celle du village ; un passager qui ouvrait le menu restait, pour les
 autres, assis dans le vide au milieu de la place. L'hôte place maintenant lui-même les passagers. Les cabines se balancent quand on y danse.
 
+**Lot « animations »**
+- [x] Des coudes et des genoux : la main et le pied vont où on leur dit, un pied posé ne glisse plus
+- [x] Des visages qui vivent : regard, paupières, sourcils, bouche qui articule, et des humeurs
+- [x] Capes, écharpes, nattes, chapeaux et sacs qui suivent le vent, la course et les chutes
+- [x] À vélo, les pieds sur les pédales et les mains sur les poignées
+
+*Bilan des animations.* Jugé dans le vrai jeu sur des photos en rafale : la course, le saut, le crawl, le vélo seul et à deux, la
+cabine. Un essai mesure l'écart entre le pied et la pédale, et entre la main et la poignée, sur les cinq modèles de vélo. Reste à voir
+en mouvement continu, et les pieds posés sur une vraie pente.
+
 **Lot « casino »**
 - [ ] Une besace : garder plusieurs objets sur soi, et pouvoir les miser
 - [ ] Un casino à visiter : roulette à plusieurs, machines à sous en plein écran

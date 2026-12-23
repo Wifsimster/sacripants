@@ -19,6 +19,8 @@ pub const RADIUS: f32 = 0.3;
 pub const TALL: f32 = 1.2;
 pub const GRAVITY: f32 = 23.0;
 pub const WALK: f32 = 3.4;
+/// Des pieds du nageur jusqu'à la surface.
+pub const AFLOAT: f32 = 0.86;
 pub const RUN: f32 = 7.6;
 const JUMP: f32 = 8.7;
 
@@ -286,7 +288,7 @@ impl Walker {
         }
 
         if let Some(w) = water {
-            let rise = (w - 0.86 - self.at.y).clamp(-1.0, 1.0);
+            let rise = (w - AFLOAT - self.at.y).clamp(-1.0, 1.0);
             self.vel.y += (rise * 5.0 - self.vel.y) * (1.0 - (-6.0 * dt).exp());
             if self.buffer > 0.0 {
                 self.vel.y = JUMP * 0.72;

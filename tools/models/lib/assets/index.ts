@@ -2,6 +2,7 @@ import type { MeshData } from '../engine/mesh.ts';
 import * as homes from './homes.ts';
 import * as monuments from './monuments.ts';
 import * as nature from './nature.ts';
+import * as faces from './faces.ts';
 import * as people from './people.ts';
 import * as props from './props.ts';
 import { stall } from './stall.ts';
@@ -100,15 +101,23 @@ export const MODELS: Record<string, () => MeshData> = {
 
   ...many('torso', 3, people.torso),
   arm: people.arm,
-  leg: people.leg,
+  forearm: people.forearm,
+  thigh: people.thigh,
+  shin: people.shin,
+  foot: people.foot,
   head: people.head,
-  eyes: () => people.eyes(true),
-  eyesShut: () => people.eyes(false),
-  ...each('mouth', ['smile', 'sad', 'talk'] as const, people.mouth),
+  ...many('eye', faces.LIDS, faces.eye),
+  ...each('eye', ['joy', 'tight', 'dizzy'] as const, faces.odd),
+  pupil: faces.pupil,
+  brow: faces.brow,
+  cheeks: faces.cheeks,
+  ...each('mouth', faces.MOUTHS, faces.mouth),
+  ...each('face', faces.FARS, faces.far),
   redNose: people.redNose,
-  ...many('hair', 8, people.hair),
+  ...many('hair', 8, (v) => people.hair(v)),
+  ...many('tail', 8, (v) => people.hair(v, true)),
   beard: people.beard,
-  ...each('hat', ['straw', 'cap', 'scarf', 'bucket', 'helmet', 'wreath', 'hood', 'felt'] as const, people.hat),
+  ...each('hat', ['straw', 'cap', 'scarf', 'tail', 'bucket', 'helmet', 'wreath', 'hood', 'felt'] as const, people.hat),
   ...each('tool', ['hammer', 'axe', 'pick', 'hoe', 'rod', 'cane', 'basket'] as const, people.tool),
   ...each('carried', ['food', 'wood', 'stone'] as const, people.carried),
   bundle: people.bundle,

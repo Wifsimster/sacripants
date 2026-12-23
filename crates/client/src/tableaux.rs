@@ -8,11 +8,12 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use world::{Island, Spot};
 
 use crate::eye::Eye;
+use crate::face::{Face, Mood};
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Land, Paints};
 use crate::menu::Page;
-use crate::rig::{self, Figure, Looks, Stance, Wears};
+use crate::rig::{Figure, Looks, Stance, Wears};
 use crate::stroll::Hero;
 
 /// Un personnage figé en pleine action.
@@ -33,6 +34,8 @@ struct Actor {
     cape: bool,
     you: bool,
     round: Option<(f32, f32)>,
+    /// Son air, quand la pose ne le dit pas.
+    mood: Option<Mood>,
 }
 
 struct Prop {
@@ -94,6 +97,7 @@ impl Actor {
             cape: false,
             you: false,
             round: None,
+            mood: None,
         }
     }
     fn run(mut self, stride: f32) -> Self {
@@ -121,7 +125,11 @@ impl Actor {
         self
     }
     fn shouts(mut self) -> Self {
-        self.talking = true;
+        (self.talking, self.mood) = (true, Some(Mood::Angry));
+        self
+    }
+    fn feels(mut self, mood: Mood) -> Self {
+        self.mood = Some(mood);
         self
     }
     fn scarf(mut self) -> Self {
@@ -157,10 +165,10 @@ fn heist(island: &Island) -> Tableau {
     let on = |x: f32, z: f32| vec3(x, island.ground(x, z), z);
     let g = on(0.0, 13.0).y;
     let actors = vec![
-        Actor::new(kid(0), on(0.45, 13.5), 0.05).run(1.25).hold("pie").looks_at(0.12, 0.0),
-        Actor::new(kid(1), on(-2.0, 12.9) + Vec3::Y * 0.12, 0.25).does(Stance::Air),
-        Actor::new(kid(2), on(2.7, 12.5), -0.2).run(2.0).hat("underpants").hold("trophy"),
-        Actor::new(adult(0, 2, 6, 6, 1, false), on(1.85, 10.2), -0.05).does(Stance::Throw).hold("hammer"),
+        Actor::new(kid(0), on(0.45, 13.5), 0.05).run(1.25).feels(Mood::Joy).hold("pie").looks_at(0.12, 0.0),
+        Actor::new(kid(1), on(-2.0, 12.9) + Vec3::Y * 0.12, 0.25).does(Stance::Air).feels(Mood::Laugh),
+        Actor::new(kid(2), on(2.7, 12.5), -0.2).run(2.0).feels(Mood::Sly).hat("underpants").hold("trophy"),
+        Actor::new(adult(0, 2, 6, 6, 1, false), on(1.85, 10.2), -0.05).does(Stance::Throw).feels(Mood::Angry).hold("hammer"),
         Actor::new(adult(1, 0, 0, 8, 0, true), on(-0.75, 10.9), 0.05).run(1.0).hat("kepi").shouts(),
         Actor::new(adult(0, 4, 5, 9, 1, true), on(-4.4, 9.6), 0.45).hat("topHat").does(Stance::Cheer),
         Actor::new(adult(3, 1, 1, 5, 2, false), on(4.5, 8.0), -0.3).does(Stance::Laugh),
@@ -196,8 +204,8 @@ fn snow_fight(island: &Island) -> Tableau {
     let on = |x: f32, z: f32| vec3(x, island.ground(x, z), z);
     let g = on(-114.0, -98.0).y;
     let actors = vec![
-        Actor::new(kid(0), on(-116.0, -95.2), 1.0).does(Stance::Throw).hold("snowball").scarf().looks_at(0.1, 0.0),
-        Actor::new(kid(4), on(-117.9, -96.9), 1.2).does(Stance::Throw).hold("snowball").hat("bucket"),
+        Actor::new(kid(0), on(-116.0, -95.2), 1.0).does(Stance::Throw).hold("snowball").scarf().looks_at(-0.5, 0.0),
+        Actor::new(kid(4), on(-117.9, -96.9), 1.2).does(Stance::Throw).hold("snowball").hat("bucket").looks_at(-0.4, 0.0),
         Actor::new(kid(1), on(-111.9, -95.4), -0.75).does(Stance::Fall).scarf().tilt(Quat::from_rotation_x(-0.5)),
         Actor::new(kid(3), on(-110.2, -97.2), -0.95).does(Stance::Punch).scarf(),
         Actor::new(kid(2), on(-113.9, -98.3), 0.1).does(Stance::Cheer).hat("hat:hood"),
@@ -379,11 +387,11 @@ fn poster(island: &Island) -> Tableau {
     let glider = up(1.9, 2.62, 11.6);
     let saucer = up(-3.3, 9.0, 2.0);
     let actors = vec![
-        who(kid(0), up(0.05, 0.12, 14.3), 0.05).run(1.25).hold("pie").looks_at(0.05, 0.0),
-        who(kid(1), up(-1.24, 0.14, 13.0), 0.3).does(Stance::Air),
-        who(kid(2), on(1.28, 13.0), -0.25).run(2.0).hold("trophy").hat("crown"),
+        who(kid(0), up(0.05, 0.12, 14.3), 0.05).run(1.25).feels(Mood::Joy).hold("pie").looks_at(0.05, 0.0),
+        who(kid(1), up(-1.24, 0.14, 13.0), 0.3).does(Stance::Air).feels(Mood::Laugh),
+        who(kid(2), on(1.28, 13.0), -0.25).run(2.0).feels(Mood::Sly).hold("trophy").hat("crown"),
         who(kid(3), glider, -0.3).does(Stance::Glide).cape().tilt(Quat::from_rotation_x(0.25) * Quat::from_rotation_z(0.12)),
-        who(adult(0, 2, 6, 6, 1, false), on(1.1, 11.2), -0.05).does(Stance::Throw).hold("hammer"),
+        who(adult(0, 2, 6, 6, 1, false), on(1.1, 11.2), -0.05).does(Stance::Throw).feels(Mood::Angry).hold("hammer"),
         who(adult(1, 0, 0, 8, 0, true), on(-0.6, 11.7), 0.05).run(1.0).hat("kepi").shouts(),
         who(adult(0, 4, 5, 9, 1, true), on(-2.25, 10.0), 0.3).hat("topHat").does(Stance::Cheer),
         who(adult(3, 1, 1, 5, 2, false), on(2.7, 9.8), -0.3).does(Stance::Cheer),
@@ -469,6 +477,9 @@ pub fn stage(commands: &mut Commands, library: &Library, paints: &Paints, t: &Ta
         f.pack = a.looks.child;
         let at = Transform::from_translation(a.at).with_rotation(yaw(a.yaw) * a.tilt);
         let mut e = commands.spawn((Staged, Wears(a.looks), f, at, Visibility::default()));
+        if let Some(mood) = a.mood {
+            e.insert(Face::plays(mood));
+        }
         if a.you {
             e.insert(You);
         }
@@ -617,12 +628,12 @@ impl Plugin for TeaserPlugin {
 
 fn shoot(
     mut commands: Commands,
-    (time, clock): (Res<Time<Real>>, Res<Time>),
+    time: Res<Time<Real>>,
     mut reel: ResMut<Reel>,
     (land, library, paints): (Res<Land>, Res<Library>, Res<Paints>),
     (mut eye, mut hour, mut specks): (ResMut<Eye>, ResMut<Hour>, ResMut<Specks>),
     mut hero: ResMut<Hero>,
-    staged: Query<Entity, With<Staged>>,
+    staged: Query<(Entity, Option<&Face>), With<Staged>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if reel.list.is_empty() {
@@ -641,7 +652,7 @@ fn shoot(
         return;
     };
     if !reel.up {
-        for e in &staged {
+        for (e, _) in &staged {
             commands.entity(e).despawn();
         }
         stage(&mut commands, &library, &paints, t);
@@ -654,7 +665,7 @@ fn shoot(
     }
     blow(&mut specks, t, time.delta_secs().min(0.05));
     // Les premières images compilent les matières ; et personne ne cligne des yeux sur la photo.
-    let blink = (0..t.actors.len()).any(|k| rig::blinks(clock.elapsed_secs(), seed(k)));
+    let blink = staged.iter().any(|(_, face)| face.is_some_and(Face::blinks));
     if !blink && reel.wait > if reel.k == 0 { 7.0 } else { 3.5 } {
         std::fs::create_dir_all("captures").ok();
         info!("photo {}", t.name);
