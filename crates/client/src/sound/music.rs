@@ -48,10 +48,10 @@ impl Tune {
 // ------------------------------------------------------------ la partition
 
 /// Une note de la mélodie : quand, combien de temps (en croches), quelle hauteur.
-type Note = (f32, f32, f32);
+pub(super) type Note = (f32, f32, f32);
 
 /// « D5:2 r:1 G#4:3 » : des notes et leur durée en croches ; `r` est un silence. Les barres ne servent qu'à se relire.
-fn read(text: &str) -> Vec<Note> {
+pub(super) fn read(text: &str) -> Vec<Note> {
     let mut at = 0.0;
     let mut out = vec![];
     for word in text.split_whitespace().filter(|w| *w != "|") {
@@ -82,7 +82,7 @@ fn class(name: &str) -> f32 {
 }
 
 /// Un accord : sa basse, et ses notes au-dessus d'elle.
-fn chord(name: &str) -> (f32, &'static [f32]) {
+pub(super) fn chord(name: &str) -> (f32, &'static [f32]) {
     let cut = 1 + name[1..].chars().take_while(|c| "#b".contains(*c)).count();
     let kind: &[f32] = match &name[cut..] {
         "" => &[0.0, 4.0, 7.0],
@@ -97,7 +97,7 @@ fn chord(name: &str) -> (f32, &'static [f32]) {
 }
 
 /// Une mesure par mot ; une virgule la coupe en deux.
-fn chords(text: &str) -> Vec<[&str; 2]> {
+pub(super) fn chords(text: &str) -> Vec<[&str; 2]> {
     text.split_whitespace()
         .filter(|w| *w != "|")
         .map(|w| {
@@ -108,7 +108,7 @@ fn chords(text: &str) -> Vec<[&str; 2]> {
 }
 
 /// Ramène une hauteur dans l'octave qui commence ici.
-fn near(class: f32, low: f32) -> f32 {
+pub(super) fn near(class: f32, low: f32) -> f32 {
     low + (class - low).rem_euclid(12.0)
 }
 

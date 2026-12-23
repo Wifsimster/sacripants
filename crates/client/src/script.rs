@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
@@ -26,6 +27,7 @@ use crate::look::Land;
 use crate::pages::Press;
 use crate::party::Party;
 use crate::rod::Rod;
+use crate::screens::Screens;
 use crate::stroll::Hero;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +64,17 @@ enum Step {
     /// Écrit le code de la partie dans ce fichier, ou l'y lit et le tape sur le Minitel.
     Tell(String),
     Type(String),
+    /// Écrit ce texte, lettre par lettre.
+    Write(String),
+    /// Pose la souris là, en centièmes de la fenêtre.
+    Mouse(Vec2),
+    /// Appuie ici, tire jusque-là en tant de secondes, et lâche.
+    Drag(Vec2, Vec2, f32),
+    Wheel(f32),
+    /// La borne joue toute seule, ou le cube se range.
+    Pilot,
+    /// La taille de la fenêtre, en pixels.
+    Size(Vec2),
 }
 
 fn code(name: &str) -> Option<KeyCode> {
@@ -93,6 +106,11 @@ fn code(name: &str) -> Option<KeyCode> {
         "Bas" => ArrowDown,
         "Gauche" => ArrowLeft,
         "Droite" => ArrowRight,
+        "Retour" => Backspace,
+        "Debut" => Home,
+        "Fin" => End,
+        "PageBas" => PageDown,
+        "PageHaut" => PageUp,
         _ => return None,
     })
 }
@@ -133,6 +151,21 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "pret" => Step::Ready,
             "dit-le-code" => Step::Tell(rest.into()),
             "tape-le-code" => Step::Type(rest.into()),
+            "ecris" => Step::Write(rest.into()),
+            "souris" => match numbers(rest)[..] {
+                [x, y] => Step::Mouse(vec2(x, y)),
+                _ => return None,
+            },
+            "glisse" => match numbers(rest)[..] {
+                [x, y, to_x, to_y, long] => Step::Drag(vec2(x, y), vec2(to_x, to_y), long),
+                _ => return None,
+            },
+            "molette" => Step::Wheel(rest.parse().ok()?),
+            "pilote" => Step::Pilot,
+            "fenetre" => match numbers(rest)[..] {
+                [w, h] => Step::Size(vec2(w, h)),
+                _ => return None,
+            },
             _ => return None,
         })
     };
@@ -189,11 +222,13 @@ fn play(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut script: ResMut<Script>,
-    (mut keys, mut mouse, mut typed, mut pointer): (
+    (mut keys, mut mouse, mut typed, mut pointer, mut moves, mut wheel): (
         ResMut<ButtonInput<KeyCode>>,
         ResMut<ButtonInput<MouseButton>>,
         MessageWriter<KeyboardInput>,
         MessageWriter<WindowEvent>,
+        MessageWriter<CursorMoved>,
+        MessageWriter<MouseWheel>,
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
     (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
@@ -359,24 +394,66 @@ fn play(
         Step::Type(file) => {
             let code = std::fs::read_to_string(&file).unwrap_or_default();
             if code.len() >= 6 {
-                let window = screen;
-                for c in code.trim().chars() {
-                    typed.write(KeyboardInput {
-                        key_code: KeyCode::F24,
-                        logical_key: Key::Character(c.to_string().into()),
-                        state: ButtonState::Pressed,
-                        text: Some(c.to_string().into()),
-                        repeat: false,
-                        window,
-                    });
-                }
+                code.trim().chars().for_each(|c| {
+                    typed.write(letter(c, screen));
+                });
             }
             code.len() >= 6 || script.spent > 40.0
+        }
+        Step::Write(text) => {
+            // Une lettre toutes les quatre centièmes de seconde : une bonne dactylo.
+            let n = (script.spent / 0.04) as usize;
+            for c in text.chars().take(n).skip(((script.spent - dt).max(0.0) / 0.04) as usize) {
+                typed.write(letter(c, screen));
+            }
+            n > text.chars().count()
+        }
+        Step::Mouse(at) => {
+            moves.write(CursorMoved { window: screen, position: at / 100.0 * window.size(), delta: None });
+            true
+        }
+        Step::Drag(from, to, long) => {
+            let f = (script.spent / long).min(1.0);
+            let at = if begun { from.lerp(to, f) } else { from };
+            moves.write(CursorMoved { window: screen, position: at / 100.0 * window.size(), delta: None });
+            // On se pose d'abord, on appuie ensuite.
+            if begun {
+                mouse.press(MouseButton::Left);
+            }
+            if f >= 1.0 {
+                mouse.release(MouseButton::Left);
+            }
+            f >= 1.0
+        }
+        Step::Wheel(y) => {
+            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved });
+            true
+        }
+        Step::Size(size) => {
+            window.resolution.set_scale_factor_override(Some(1.0));
+            window.resolution.set(size.x, size.y);
+            script.spent > 0.5
+        }
+        Step::Pilot => {
+            commands.queue(|w: &mut World| w.resource_mut::<Screens>().pilot());
+            true
         }
     };
     if over {
         script.left.pop_front();
         (script.spent, script.begun) = (0.0, false);
+    }
+}
+
+/// Une lettre qui arrive, comme si on l'avait tapée.
+fn letter(c: char, window: Entity) -> KeyboardInput {
+    KeyboardInput {
+        key_code: KeyCode::F24,
+        logical_key: Key::Character(c.to_string().into()),
+        state: ButtonState::Pressed,
+        text: Some(c.to_string().into()),
+        repeat: false,
+        window,
     }
 }
 
@@ -391,6 +468,7 @@ mod tests {
         assert_eq!(s[2], Step::Hold(KeyCode::KeyW, 1.5));
         assert_eq!(s[4], Step::Click(MouseButton::Left, 0.4));
         assert_eq!(s[5], Step::Go(vec2(5.5, -63.0), None));
+        assert_eq!(parse("ecris 3615 ILE").unwrap()[0], Step::Write("3615 ILE".into()));
         assert!(parse("danse").unwrap_err().contains("danse"));
     }
 }

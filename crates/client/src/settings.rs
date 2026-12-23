@@ -30,6 +30,12 @@ pub struct Settings {
     pub found: BTreeSet<u8>,
     /// La plus belle prise de chaque espèce, en centimètres, toutes parties confondues.
     pub catches: BTreeMap<u8, u16>,
+    /// Nos meilleurs scores à la borne et au cube, par jeu, et les initiales qui les signent.
+    pub scores: BTreeMap<u8, u32>,
+    pub tag: String,
+    /// Combien de fois on a allumé le Minitel, et ce que l'on a laissé dans les livres d'or.
+    pub visits: u32,
+    pub guests: Vec<String>,
     /// Ce qui permet de retrouver sa place après une coupure.
     pub token: [u8; 16],
     /// Un relais à soi, si celui par défaut ne convient pas.
@@ -51,6 +57,10 @@ impl Default for Settings {
             sounds: 8,
             found: BTreeSet::new(),
             catches: BTreeMap::new(),
+            scores: BTreeMap::new(),
+            tag: String::new(),
+            visits: 0,
+            guests: vec![],
             token: [0; 16],
             relay: String::new(),
             updates: true,

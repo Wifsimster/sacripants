@@ -10,6 +10,7 @@ bevy = { version = "0.20.1", features = ["wav"] }
 bevy_embedded_assets = "0.17.0"
 world.workspace = true
 game.workspace = true
+arcade.workspace = true
 net.workspace = true
 serde.workspace = true
 serde_json.workspace = true

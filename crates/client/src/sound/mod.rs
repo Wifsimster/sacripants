@@ -2,6 +2,7 @@
 //! sont de vrais enregistrements.
 
 mod air;
+mod bips;
 mod music;
 mod noises;
 mod radio;
@@ -16,6 +17,7 @@ use std::time::Instant;
 use bevy::audio::{SpatialScale, Volume};
 use bevy::prelude::*;
 
+pub use bips::{Beep, Jingle};
 pub use music::Tune;
 pub use noises::Noise;
 
@@ -94,6 +96,7 @@ impl Plugin for SoundPlugin {
         react::plug(app);
         air::plug(app);
         radio::plug(app);
+        bips::plug(app);
     }
 }
 

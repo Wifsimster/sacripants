@@ -57,6 +57,8 @@ impl State {
             && self.fixtures.castles.len() <= holidays::MOST_CASTLES
             && self.fixtures.castles.iter().all(|c| point(&c.at) && c.yaw.is_finite() && (1..=Castle::DONE).contains(&c.stage))
             && self.race.is_none_or(|r| r.1.is_finite())
+            && self.records.len() <= records::TOP * arcade::Feat::ALL.len()
+            && self.records.iter().all(Record::sane)
     }
 }
 
@@ -86,6 +88,8 @@ impl Event {
             Event::Stun { seconds, .. } => within(*seconds, 60.0),
             Event::Teleport { at, yaw, .. } => point(at) && yaw.is_finite() && yaw.abs() < 100.0,
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
+            Event::Record { game, points, .. } => arcade::Feat::from_u8(*game).is_some_and(|f| f.sane(*points)),
+            Event::Mail { text, .. } => text.chars().count() <= records::MAIL,
             Event::Read { title, text } => short(title) && short(text),
             Event::Told { answer, why, .. } => short(answer) && short(why),
             Event::Catch { fish, .. } | Event::Hooked { fish, .. } => fish.sane(),
@@ -124,6 +128,11 @@ mod tests {
         let mut rigged = state.clone();
         rigged.best_fish = Some((0, Fish { k: 3, cm: 65535 }));
         assert!(!rigged.sane());
+        let mut rigged = state.clone();
+        rigged.records.push(Record { game: 0, points: 10, tag: "PAS TROIS".into(), name: "Moi".into() });
+        assert!(!rigged.sane());
+        assert!(!event(Event::Record { player: 0, game: 200, points: 10 }));
+        assert!(!event(Event::Mail { player: 0, text: "a".repeat(200) }));
         state.fixtures.address[0] = 200;
         assert!(!state.sane());
     }

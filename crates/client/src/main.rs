@@ -15,6 +15,7 @@ mod party;
 mod rig;
 mod rod;
 mod scenery;
+mod screens;
 mod script;
 mod settings;
 mod shots;
@@ -71,7 +72,14 @@ fn main() {
         ui::UiPlugin,
         menu::MenuPlugin,
     ));
-    app.add_plugins((hud::HudPlugin, pages::PagesPlugin, gala::GalaPlugin, holidays::HolidaysPlugin, sound::SoundPlugin));
+    app.add_plugins((
+        hud::HudPlugin,
+        pages::PagesPlugin,
+        gala::GalaPlugin,
+        holidays::HolidaysPlugin,
+        sound::SoundPlugin,
+        screens::ScreensPlugin,
+    ));
     if photo {
         app.insert_resource(menu::Menu::photo());
     }

@@ -40,6 +40,7 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | R | sortir la canne à pêche : garder le clic pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
 | 1 à 6 | gestes |
 | Tab, C | carnet, carte |
+| E devant la borne, le Minitel ou le cube | y jouer en plein écran ; Échap pour revenir au village |
 | F11, F12 | plein écran, photo |
 
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
@@ -57,6 +58,10 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
 - **La pêche** : 38 prises, du rivage à la grotte et sous la glace, avec appâts, bancs, records et légendes.
   La ligne attrape aussi les chapeaux, et les copains.
+- **La borne d'arcade** : sept vrais jeux, du labyrinthe à miettes au rallye de l'île, avec un tableau des records partagé.
+- **Le Minitel** : dix services à composer au clavier (annuaire, météo, horoscope, pendu, aventure…), dont le 3615 AMIS
+  pour s'écrire entre joueurs. Un code qui traîne quelque part ouvre la toile de 1997, ses pages perso et son démineur.
+- **Le cube** de la plage : il se mélange et se range pour de bon, à la souris ou au clavier, contre la montre.
 - **L'aire de jeux, la luge, la course, le canon, la barque**.
 - **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90.
 
@@ -66,6 +71,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | --- | --- |
 | `crates/world` | l'île : relief, décor, collisions, déplacement |
 | `crates/game` | la partie, côté hôte, sans fenêtre : règles, villageois, bêtises, score |
+| `crates/arcade` | la borne, le Minitel, la toile de 1997 et le cube, sans fenêtre : tout est dessiné par le code |
 | `crates/riddles` | énigmes fabriquées et banque de questions |
 | `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, et les radios |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |

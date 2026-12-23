@@ -14,6 +14,7 @@ repository = "https://github.com/Wifsimster/sacripants"
 world = { path = "crates/world" }
 game = { path = "crates/game" }
 riddles = { path = "crates/riddles" }
+arcade = { path = "crates/arcade" }
 net = { path = "crates/net" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1"
@@ -42,6 +43,10 @@ debug = false
 
 # La création de l'île fait beaucoup de calculs : elle est toujours optimisée.
 [profile.dev.package.world]
+opt-level = 3
+
+# La borne et le cube se dessinent point par point, à chaque image.
+[profile.dev.package.arcade]
 opt-level = 3
 
 [profile.release]

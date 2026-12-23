@@ -11,6 +11,7 @@ use game::{BodyId, CASSETTES, Event, Item, STATIONS};
 use net::{Radio, Tap};
 use world::noise::smooth;
 
+use super::bips::Jingle;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::eye::Eye;
@@ -108,7 +109,7 @@ fn tune(
     mut commands: Commands,
     time: Res<Time>,
     (party, shown, eye): (Res<Party>, Res<Shown>, Res<Eye>),
-    (set, menu, bank): (Res<Settings>, Res<Menu>, Res<Bank>),
+    (set, menu, bank, jingle): (Res<Settings>, Res<Menu>, Res<Bank>, Res<Jingle>),
     (mut me, mut airs): (ResMut<Boombox>, ResMut<Assets<Air>>),
     mut speakers: Query<(Entity, &mut Transform, Option<&mut SpatialAudioSink>), With<Speaker>>,
     (mut play, mut say): (MessageWriter<Play>, MessageWriter<Heard>),
@@ -149,7 +150,8 @@ fn tune(
         (_, Some(r)) if !matches!(me.heard, Some(Heads::Live(_))) => r.ready().and_then(NonZero::new).map(Heads::Live).or(me.heard),
         _ => me.heard,
     };
-    let loud = Volume::Linear(gain(set.music));
+    // La borne a son propre air : à côté, l'autoradio se fait discret.
+    let loud = Volume::Linear(gain(set.music) * if jingle.0.is_some() { 0.15 } else { 1.0 });
     // Rien à jouer, et pourtant ça joue : c'était une cassette, qui tournerait en rond toute seule.
     if heard != me.heard || heard.is_none() && !speakers.is_empty() {
         let how = PlaybackSettings::LOOP.with_volume(loud).with_spatial(true).with_spatial_scale(SpatialScale::new(REACH));
