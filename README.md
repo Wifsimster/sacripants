@@ -60,6 +60,8 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
 - **Rouler** : douze vélos traînent sur l'île, avec un porte-bagages pour un copain. Ils filent dans les descentes, sautent,
   et renversent tout ce qui passe devant. Quatre d'entre eux attendent une bande de copains devant la borne d'arcade.
+- **Prendre de la hauteur** : derrière la mairie, un téléphérique monte aux ruines du sommet, puis redescend au col enneigé.
+  Quatre places par cabine. Elle passe au ralenti le long du quai, et rien n'oblige à attendre la gare pour en sortir.
 - **Des défis éclairs** qui s'enchaînent, pour tout le monde à la fois, annoncés dix secondes avant par un compte à rebours.
 - **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
 - **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.

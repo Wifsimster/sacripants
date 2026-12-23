@@ -110,11 +110,12 @@ pub mod id {
     pub const MOON: usize = 51;
     pub const HOME: usize = 52;
     pub const GANG: usize = 53;
+    pub const CHORUS: usize = 54;
 }
 
 use Kind::{Film, Game, Manga, Retro, SciFi};
 
-pub const SECRETS: [Secret; 54] = [
+pub const SECRETS: [Secret; 55] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
@@ -582,6 +583,17 @@ pub const SECRETS: [Secret; 54] = [
         0.0,
         1.0,
     ),
+    s(
+        Film,
+        "Coincés entre deux pylônes",
+        "",
+        &["En cas de panne : gardez votre calme, partagez le fromage, et chantez quelque chose de triste."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
 ];
 
 /// Les sept boules à étoiles, à réunir pour appeler le dragon.
@@ -599,7 +611,7 @@ pub const STARS: [(f32, f32, f32); 7] = [
 
 /// La cabine bleue change de place dès que personne ne la regarde : x, z, lacet en degrés.
 pub const PHONE_SPOTS: [(f32, f32, f32); 6] =
-    [(34.0, -26.0, 210.0), (-31.0, -12.0, 80.0), (22.0, 30.0, 200.0), (86.0, 3.0, 270.0), (-6.0, -40.0, 90.0), (-54.0, 44.0, 140.0)];
+    [(34.0, -26.0, 210.0), (-31.0, -12.0, 80.0), (22.0, 30.0, 200.0), (86.0, 3.0, 270.0), (-4.5, -57.0, 300.0), (-54.0, 44.0, 140.0)];
 
 /// Les six stèles qui portent l'adresse de l'anneau : x, z, lacet en degrés.
 pub const STONES: [(f32, f32, f32); 6] =
@@ -631,5 +643,6 @@ mod tests {
         at(id::MOON, "La lune à l'œil");
         at(id::HOME, "Téléphone maison");
         at(id::GANG, "La bande des quatre vélos");
+        at(id::CHORUS, "Coincés entre deux pylônes");
     }
 }

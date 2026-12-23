@@ -43,6 +43,8 @@ pub struct Robot {
     seat: f32,
     /// Où étaient les autres au dernier instantané.
     bodies: HashMap<BodyId, Vec3>,
+    /// Et l'heure qu'il était, en secondes.
+    now: f32,
     acts: Vec<Act>,
 }
 
@@ -62,11 +64,13 @@ impl Robot {
             ask: None,
             seat: 0.0,
             bodies: HashMap::new(),
+            now: 0.0,
             acts: vec![],
         }
     }
 
     pub fn see(&mut self, snap: &Snap) {
+        self.now = snap.tick as f32 * STEP;
         for p in &snap.poses {
             self.bodies.insert(p.id, p.at());
         }
@@ -151,6 +155,9 @@ impl Robot {
         self.fight = None;
         if let Some(seat) = info.seat {
             stance = Stance::Seat;
+            if let (Seat::Cabin(..), Some(at)) = (seat, self.bodies.get(&(self.me as BodyId))) {
+                self.walker.at = *at;
+            }
             let rail = match seat {
                 // L'échelle d'abord, et la descente ensuite.
                 Seat::Slide => g.island.stairs.iter().chain(&g.island.chute).copied().collect(),
@@ -199,6 +206,7 @@ impl Robot {
                 let at = |id: BodyId| bodies.get(&id).copied();
                 let view = View {
                     island: &g.island,
+                    now: self.now,
                     places: &g.places,
                     state,
                     me: self.me,

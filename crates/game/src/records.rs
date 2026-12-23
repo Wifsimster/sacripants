@@ -251,8 +251,16 @@ mod tests {
             let (at, _) = g.places.at(place, &g.island, 0).unwrap();
             let me = at + vec3(0.0, 0.0, 1.2);
             let bodies = |b: BodyId| (b == Who::Barnabe.body()).then_some(at + vec3(0.2, 0.0, 0.5));
-            let view =
-                View { island: &g.island, places: &g.places, state: &g.state(), me: 0, at: me, yaw: std::f32::consts::PI, bodies: &bodies };
+            let view = View {
+                island: &g.island,
+                places: &g.places,
+                state: &g.state(),
+                me: 0,
+                at: me,
+                yaw: std::f32::consts::PI,
+                now: g.now,
+                bodies: &bodies,
+            };
             let all = offers(&view);
             assert!(all.iter().any(|o| matches!(o.act, Act::Talk(_))), "{feat:?} : le villageois n'est pas là");
             assert_eq!(all[0].act, Act::Use(place), "{feat:?}");

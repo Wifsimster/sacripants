@@ -115,7 +115,7 @@ pub struct Hud {
     over: Option<(Vec<(PlayerId, u32)>, String, f32, Option<FlashKind>)>,
     chased: Vec<Who>,
     /// E, F, et le clic gauche.
-    offers: [Option<Offer>; 3],
+    pub offers: [Option<Offer>; 3],
     zone: (&'static str, f32),
     spade: Option<Spade>,
     /// Devant un écran, Entrée sert à jouer. Quand on nous en arrache, elle ne lance rien avant cet instant.
@@ -571,8 +571,16 @@ pub fn decide(
 fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
     let Some(state) = party.state.as_ref() else { return };
     let bodies = |id: BodyId| party.at(id).map(|p| p.at);
-    let view =
-        View { island: &land.0, places: &hud.places, state, me: party.me, at: hero.walker.at, yaw: hero.walker.yaw, bodies: &bodies };
+    let view = View {
+        island: &land.0,
+        places: &hud.places,
+        state,
+        me: party.me,
+        at: hero.walker.at,
+        yaw: hero.walker.yaw,
+        now: party.clock() as f32,
+        bodies: &bodies,
+    };
     let mut all = if hero.stun > 0.0 { vec![] } else { game::offers(&view) };
     let mut first = |k: game::Key| all.iter().position(|o| o.key == k).map(|n| all.remove(n));
     hud.offers = [first(game::Key::Use), first(game::Key::More), first(game::Key::Tool)];

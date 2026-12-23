@@ -3,7 +3,7 @@
 use world::glam::{Vec3, vec2, vec3};
 use world::island::DEEP;
 use world::models::models;
-use world::{Growth, Island, Repose, secrets};
+use world::{Growth, Island, Repose, lift, secrets};
 
 use crate::folk::Who;
 use crate::*;
@@ -96,6 +96,8 @@ impl Places {
 
 /// D'où l'on cueille des baies ou un champignon.
 const WILD: f32 = 1.9;
+/// Du milieu d'une cabine au quai où l'on peut encore l'attraper.
+pub const BOARD: f32 = 2.7;
 
 /// Où l'on s'assied, et à quelle distance on peut le faire. Le toboggan y est deux fois : en haut, et au pied de l'échelle.
 pub fn seats(island: &Island) -> Vec<(Seat, Vec3, f32)> {
@@ -115,7 +117,7 @@ pub fn seats(island: &Island) -> Vec<(Seat, Vec3, f32)> {
 impl Seat {
     /// Une seule personne à la fois.
     pub fn single(self) -> bool {
-        matches!(self, Seat::Swing(_) | Seat::Rest(_) | Seat::Rack(_))
+        matches!(self, Seat::Swing(_) | Seat::Rest(_) | Seat::Rack(_) | Seat::Cabin(..))
     }
 }
 
@@ -147,6 +149,8 @@ pub struct View<'a> {
     pub me: PlayerId,
     pub at: Vec3,
     pub yaw: f32,
+    /// L'heure de l'hôte, en secondes : le téléphérique ne connaît qu'elle.
+    pub now: f32,
     /// Où est chaque corps à cet instant.
     pub bodies: &'a dyn Fn(BodyId) -> Option<Vec3>,
 }
@@ -198,7 +202,11 @@ pub fn offers(v: &View) -> Vec<Offer> {
         return all;
     }
     if let Some(seat) = me.seat {
-        let label = if matches!(seat, Seat::Rest(_)) { "Se relever" } else { "Descendre" };
+        let label = match seat {
+            Seat::Rest(_) => "Se relever",
+            Seat::Cabin(k, _) if !v.island.lift.cabin(k, v.now).docked() => "Sauter dans le vide",
+            _ => "Descendre",
+        };
         add(use_, 0.0, label.into(), Act::Sit(None), v.at);
         return all;
     }
@@ -293,11 +301,23 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 Repose::Bench | Repose::Ground => ("S'asseoir", d + 0.3),
                 Repose::Deck | Repose::Towel => ("S'allonger au soleil", d),
             },
-            Seat::Rack(_) => continue,
+            Seat::Rack(_) | Seat::Cabin(..) => continue,
         };
         if !taken {
             add(use_, rank, label.into(), Act::Sit(Some(seat)), at);
         }
+    }
+    // Une cabine passe au ralenti : c'est le moment, même entouré de copains qui attendent la même.
+    for k in 0..lift::CABINS {
+        let cabin = v.island.lift.cabin(k, v.now);
+        let Some(d) = near(cabin.at, BOARD).filter(|_| cabin.docked()) else { continue };
+        let aboard = |s: &u8| v.state.players.iter().find(|p| p.seat == Some(Seat::Cabin(k, *s)));
+        let Some(place) = (0..lift::PLACES).find(|s| aboard(s).is_none()) else { continue };
+        let label = match (0..lift::PLACES).find_map(|s| aboard(&s)) {
+            Some(p) => format!("Rejoindre {} dans la cabine", p.name),
+            None => "Monter dans la cabine".into(),
+        };
+        add(use_, d * 0.1 - 2.0, label, Act::Sit(Some(Seat::Cabin(k, place))), cabin.at);
     }
     // Ce qui pousse, et se mange sur place, même les mains prises.
     let nearest = v.island.wild.iter().enumerate().filter_map(|(k, w)| Some((near(w.at, WILD)?, k as u16, w)));

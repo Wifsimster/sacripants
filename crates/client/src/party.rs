@@ -10,7 +10,7 @@ use crate::look::{Hour, Land};
 use crate::settings::Settings;
 
 /// On montre le monde avec ce retard, en pas de l'hôte : de quoi toujours avoir deux positions à relier.
-const LATE: f32 = 4.0;
+const LATE: f64 = 4.0;
 
 /// Un événement de la partie, pour qui veut réagir.
 #[derive(Message, Clone)]
@@ -53,8 +53,8 @@ impl Track {
             self.0.pop_front();
         }
     }
-    fn at(&self, now: f32) -> Option<Placed> {
-        let next = self.0.iter().position(|(t, _)| *t as f32 > now);
+    fn at(&self, now: f64) -> Option<Placed> {
+        let next = self.0.iter().position(|(t, _)| f64::from(*t) > now);
         let k = match next {
             Some(0) => return Some((&self.0[0].1).into()),
             None => return self.0.back().map(|(_, p)| p.into()),
@@ -62,8 +62,8 @@ impl Track {
         };
         let ((ta, a), (tb, b)) = (&self.0[k - 1], &self.0[k]);
         // Au repos, un corps n'envoie presque rien : son départ date d'à peine avant sa première nouvelle.
-        let ta = (*ta).max(tb.saturating_sub(4)) as f32;
-        let f = ((now - ta) / (*tb as f32 - ta)).clamp(0.0, 1.0);
+        let ta = (*ta).max(tb.saturating_sub(4));
+        let f = ((now - f64::from(ta)) as f32 / (tb - ta) as f32).clamp(0.0, 1.0);
         let (a, b) = (Placed::from(a), Placed::from(b));
         if a.at.distance(b.at) > 5.0 {
             return Some(if f < 0.5 { a } else { b });
@@ -83,8 +83,8 @@ pub struct Party {
     pub state: Option<State>,
     /// Change à chaque nouvel état : évite de comparer les états entre eux.
     pub turn: u32,
-    /// L'instant montré, en pas de l'hôte.
-    pub now: f32,
+    /// L'instant montré, en pas de l'hôte. En `f64` : après quelques heures, un `f32` n'avance plus que par à-coups.
+    pub now: f64,
     phase: f32,
     tracks: HashMap<BodyId, Track>,
     /// Pourquoi la partie s'est arrêtée, pour le menu.
@@ -126,7 +126,11 @@ impl Party {
     }
     /// Secondes écoulées depuis ce pas de l'hôte.
     pub fn since(&self, tick: u32) -> f32 {
-        (self.now - tick as f32) * STEP
+        (self.now - f64::from(tick)) as f32 * STEP
+    }
+    /// Le temps de l'hôte, en secondes : ce qui tourne tout seul est au même point chez tout le monde.
+    pub fn clock(&self) -> f64 {
+        self.now * f64::from(STEP)
     }
     pub fn stage(&self) -> Option<&Stage> {
         self.state.as_ref().map(|s| &s.stage)
@@ -140,7 +144,7 @@ impl Party {
     }
 
     fn snap(&mut self, s: Snap) {
-        let want = s.tick as f32 - LATE;
+        let want = f64::from(s.tick) - LATE;
         let gap = want - self.now;
         // Un petit écart se rattrape en douceur, un grand d'un coup.
         self.now = if gap.abs() > 14.0 { want } else { self.now + gap * 0.08 };
@@ -173,7 +177,7 @@ impl Plugin for PartyPlugin {
 fn poll(time: Res<Time<Real>>, mut party: ResMut<Party>, mut heard: MessageWriter<Heard>) {
     let party = &mut *party;
     let Some(mut link) = party.link.take() else { return };
-    party.now += time.delta_secs() / STEP;
+    party.now += time.delta_secs_f64() / f64::from(STEP);
     let mut over = None;
     // Un hôte trop bavard ne fige pas l'image : la suite attendra la prochaine.
     for _ in 0..600 {

@@ -11,6 +11,7 @@ use bevy::ui_widgets::Activate;
 use game::{Act, BodyId, FISH, Fish, PRANKS, PlayerInfo, State, secrets};
 use world::Island;
 use world::island::DEEP as BELOW;
+use world::lift::STATIONS;
 use world::noise::smooth;
 use world::secrets::Kind;
 use world::signs::{HOME, signs};
@@ -417,6 +418,15 @@ fn chart(island: &Island) -> Vec<u8> {
             _ => {}
         }
     }
+    // Le téléphérique : un trait, et une pastille par gare.
+    for w in STATIONS.windows(2) {
+        for k in 0..=100 {
+            stamp(w[0].lerp(w[1], k as f32 / 100.0).extend(0.0).xzy(), 0.8, 0x5a3a78);
+        }
+    }
+    for s in STATIONS {
+        stamp(s.extend(0.0).xzy(), 3.4, GOLD);
+    }
     out
 }
 
@@ -491,6 +501,10 @@ fn map(p: &mut ChildSpawnerCommands, f: &Fonts, land: &Land, chart: &Chart, stat
                     p.spawn(f.label(&i.name, 27.0, PLUM));
                 });
             }
+            p.spawn(row(12.0)).with_children(|p| {
+                dot(p, GOLD, 26.0);
+                p.spawn(f.text("Les gares du téléphérique", 25.0, PLUM));
+            });
             let fix = &state.fixtures;
             p.spawn(Node { height: px(12), ..default() });
             for (n, of, what) in [(fix.stars.count_ones(), 7, "Boules à étoiles"), (fix.signs.count_ones(), 6, "Signes relevés")] {

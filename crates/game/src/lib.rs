@@ -43,7 +43,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -316,6 +316,8 @@ pub enum Seat {
     Rest(u8),
     /// Le porte-bagages de ce vélo, derrière celui qui pédale.
     Rack(BodyId),
+    /// Le téléphérique : la cabine, puis la place.
+    Cabin(u8, u8),
 }
 
 /// Un état passager.

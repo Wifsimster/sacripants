@@ -318,7 +318,8 @@ mod tests {
         assert!(me.yaw.abs() < 0.01, "{}", me.yaw);
 
         // Un tronc arrête net, et cela se sait.
-        let tree = lab.island.things.iter().find(|t| matches!(t.solid, Solid::Post(r, h) if r > 0.2 && h > 2.0) && t.at.y > 1.5).unwrap();
+        let trunk = |t: &&crate::Thing| matches!(t.solid, Solid::Post(r, h) if r > 0.2 && h > 2.0) && t.at.y > 3.0 && t.at.length() < 60.0;
+        let tree = lab.island.things.iter().find(trunk).unwrap();
         let from = lab.on(tree.at.x, tree.at.z - 9.0);
         let (me, _, did) = lab.ride(&BIKE, from, 0.0, |_| gas, 2.0, 60.0);
         assert!(did.iter().any(|d| matches!(d, Did::Crash(v) if *v > 3.0)) && me.at.z < tree.at.z, "{} {} {did:?}", me.at, tree.at);

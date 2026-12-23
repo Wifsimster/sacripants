@@ -239,5 +239,11 @@ mod tests {
             assert!(end.distance(vec2(s.x, s.z)) < 6.0, "{name} : on s'arrête à {} m", end.distance(vec2(s.x, s.z)));
             println!("{name} : {} étapes en {:?}", path.unwrap().len(), t.elapsed());
         }
+        // Jusque sur les quais du téléphérique : monter à pied, redescendre en cabine, ou l'inverse.
+        for (k, s) in world::lift::STATIONS.into_iter().enumerate() {
+            let path = roads.path(place, s);
+            let end = *path.unwrap_or_else(|| panic!("on ne peut pas aller à la gare {k}")).last().unwrap();
+            assert!(end.distance(s) < 3.0, "gare {k} : on s'arrête à {} m", end.distance(s));
+        }
     }
 }

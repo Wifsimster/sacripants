@@ -19,7 +19,7 @@ use crate::look::{Hour, Land, Paints};
 use crate::party::{Heard, Party};
 use crate::rig::hat_fit;
 use crate::scenery;
-use crate::stroll::{Hero, Solid, Toys, hook, host_time, swing_angle};
+use crate::stroll::{Hero, Solid, Toys, hook, swing_angle};
 
 /// Les sept chevrons, dans l'ordre où ils s'enclenchent ; le septième est tout en haut.
 const CHEVRONS: [usize; 7] = [1, 2, 3, 6, 7, 8, 0];
@@ -263,7 +263,7 @@ fn stir(
     fixed.gate_goal = fix.gate as u8 as f32;
     fixed.lids_goal = !fix.giant_awake as u8 as f32;
     (fixed.fire, fixed.moustache) = (fix.fire, fix.moustache);
-    fixed.cannon = game::cannon(island, if party.on() { host_time(&party) } else { t });
+    fixed.cannon = game::cannon(island, if party.on() { party.clock() as f32 } else { t });
 
     // Une balançoire suit son passager ; vide, elle finit par s'arrêter.
     for k in 0..2_usize {

@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use game::folk::Who;
 use game::robot::{Ground, Robot};
 use game::*;
-use world::Island;
-use world::glam::{Vec3, vec3};
+use world::glam::{Vec3, Vec3Swizzles, vec3};
+use world::{Island, lift};
 
 fn island() -> Arc<Island> {
     static ONE: OnceLock<Arc<Island>> = OnceLock::new();
@@ -706,9 +706,9 @@ fn a_flash_puts_everyone_on_solid_ground() {
             assert_eq!(moved.len(), 8);
         }
         for at in moved {
-            // Un seul rayon passerait entre deux planches.
+            // Un seul rayon passerait entre deux planches ; trois, dans une pente, trouvent le sol un peu plus haut.
             let floor = [0.0, -0.3, 0.3].iter().filter_map(|z| scene.floor(at + Vec3::Z * z)).fold(f32::MIN, f32::max);
-            assert!((-0.05..0.6).contains(&(at.y - floor)), "{kind:?} : pieds en {at:?}, sol à {floor}");
+            assert!((-0.15..0.6).contains(&(at.y - floor)), "{kind:?} : pieds en {at:?}, sol à {floor}");
         }
     }
 }
@@ -789,7 +789,7 @@ fn a_line_does_not_cheat() {
     let state = t.g.state();
     let bodies = |id: BodyId| t.g.whereabouts(id);
     let see = |at: Vec3, me: u8| {
-        let all = offers(&View { island: &i, places: &places, state: &state, me, at, yaw: 0.0, bodies: &bodies });
+        let all = offers(&View { island: &i, places: &places, state: &state, me, at, yaw: 0.0, now: 0.0, bodies: &bodies });
         all.into_iter().map(|o| (o.key, o.act)).collect::<Vec<_>>()
     };
     let held = see(here, 0);
@@ -1115,7 +1115,7 @@ fn the_slide_starts_from_the_ground() {
     t.go(0, foot);
     let ground = Ground::new(isle.clone());
     let state = t.g.state();
-    let view = View { island: &isle, places: &ground.places, state: &state, me: 0, at: foot, yaw: 0.0, bodies: &|_| None };
+    let view = View { island: &isle, places: &ground.places, state: &state, me: 0, at: foot, yaw: 0.0, now: 0.0, bodies: &|_| None };
     let first = &offers(&view)[0];
     assert_eq!((first.label.as_str(), &first.act), ("Monter au toboggan", &Act::Sit(Some(Seat::Slide))));
     t.g.act(0, Act::Sit(Some(Seat::Slide)));
@@ -1433,6 +1433,7 @@ fn a_bicycle_takes_two_and_mows_down_the_rest() {
             me,
             at: t.at[me as usize],
             yaw: 0.0,
+            now: 0.0,
             bodies: &|id| t.g.whereabouts(id),
         };
         offers(&view).into_iter().find(|o| o.act == *act).map(|o| o.label)
@@ -1518,4 +1519,72 @@ fn the_village_cannot_resist_a_tune() {
     assert_eq!((t.g.fix.radio, dancing(&t)), (0, 0));
     let back = (0..16).filter(|k| posts[*k as usize].zip(t.g.whereabouts(FOLK + k)).is_some_and(|(a, b)| a.distance(b) < 2.0)).count();
     assert!(back >= 10, "{back}");
+}
+
+#[test]
+fn the_cable_car_takes_four_and_does_not_wait() {
+    let mut t = Table::new(6);
+    let isle = island();
+    let ground = Ground::new(isle.clone());
+    let now = |t: &Table| t.g.tick as f32 * STEP;
+    let label = |t: &Table, me: u8, act: &Act| {
+        let state = t.g.state();
+        let bodies = |id| t.g.whereabouts(id);
+        let at = t.at[me as usize];
+        let view = View { island: &isle, places: &ground.places, state: &state, me, at, yaw: 0.0, now: now(t), bodies: &bodies };
+        // Le premier choix seulement : c'est lui que montre la bulle.
+        offers(&view).into_iter().find(|o| o.key == Key::Use).filter(|o| o.act == *act).map(|o| o.label)
+    };
+    let seat = |k: u8, place: u8| Act::Sit(Some(Seat::Cabin(k, place)));
+    // Une cabine passe au ralenti dans la gare du village.
+    let halt = |t: &Table| {
+        let near = |c: &lift::Cabin| c.docked() && lift::STATIONS[0].distance(c.at.xz()) < 2.4;
+        (0..lift::CABINS).map(|k| (k, isle.lift.cabin(k, now(t)))).find(|(_, c)| near(c))
+    };
+    let gather = |t: &mut Table, at: Vec3| t.at.iter_mut().for_each(|p| *p = at + vec3(0.6, 0.0, 0.6));
+    gather(&mut t, vec3(lift::STATIONS[0].x, 4.0, lift::STATIONS[0].y));
+    t.wait(1.0);
+    while halt(&t).is_none() {
+        t.wait(0.1);
+    }
+    let (k, cabin) = halt(&t).unwrap();
+    gather(&mut t, cabin.at);
+    t.wait(0.1);
+    assert_eq!(label(&t, 0, &seat(k, 0)).as_deref(), Some("Monter dans la cabine"));
+    for id in 0..4 {
+        t.g.act(id, seat(k, id));
+        assert_eq!(t.info(id).seat, Some(Seat::Cabin(k, id)));
+    }
+    assert_eq!(label(&t, 4, &seat(k, 0)), None, "elle est pleine");
+    for wrong in [seat(k, 0), seat(k, 4), seat(200, 0), seat((k + 4) % lift::CABINS, 0)] {
+        t.g.act(4, wrong.clone());
+        assert_eq!(t.info(4).seat, None, "{wrong:?}");
+    }
+    // Une fois assis, c'est la cabine qui dit où l'on est, quoi qu'en dise le passager.
+    t.go(3, cabin.at + Vec3::Y * 14.0);
+    let there = isle.lift.cabin(k, now(&t)).place(3).0;
+    assert!(t.g.whereabouts(3).unwrap().distance(there) < 0.1, "{:?} au lieu de {there}", t.g.whereabouts(3));
+    // Au quai, on descend comme on veut, et la place est libre pour le suivant.
+    assert_eq!(label(&t, 3, &Act::Sit(None)).as_deref(), Some("Descendre"));
+    t.g.act(3, Act::Sit(None));
+    assert!(!t.did(3, Prank::Plunge));
+    assert_eq!(label(&t, 4, &seat(k, 3)).as_deref(), Some("Rejoindre Test 0 dans la cabine"));
+    t.g.act(4, seat(k, 3));
+    assert_eq!(t.info(4).seat, Some(Seat::Cabin(k, 3)));
+    // On chante, faute de mieux.
+    t.g.act(1, Act::Emote(Emote::Dance));
+    t.hear();
+    assert!(t.found(1, secret::CHORUS) && !t.found(5, secret::CHORUS));
+    // En pleine ligne, on ne monte plus, mais on peut toujours sauter.
+    while isle.lift.cabin(k, now(&t)).at.y < cabin.at.y + 15.0 {
+        t.g.step();
+    }
+    let up = isle.lift.cabin(k, now(&t));
+    t.go(5, up.at);
+    assert_eq!(label(&t, 0, &Act::Sit(None)).as_deref(), Some("Sauter dans le vide"));
+    t.g.act(0, Act::Sit(None));
+    t.hear();
+    assert!(t.did(0, Prank::Plunge) && t.info(0).seat.is_none());
+    t.g.act(5, seat(k, 0));
+    assert_eq!(t.info(5).seat, None);
 }

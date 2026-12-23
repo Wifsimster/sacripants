@@ -125,13 +125,18 @@ menu, les touches d'un clavier américain gardaient leur nom français, une vale
 **Lot « transports »**
 - [x] Le vélo, qu'on doit pouvoir enfourcher : roues, guidon et pédales qui bougent, porte-bagages pour un copain, sonnette, chutes
 - [x] Quatre vélos côte à côte devant la borne d'arcade, chacun à l'image d'un membre d'une célèbre bande de copains
-- [ ] Un téléphérique, pour traverser l'île et prendre de la hauteur
+- [x] Un téléphérique, pour traverser l'île et prendre de la hauteur : trois gares, huit cabines de quatre places, et l'on peut sauter
 - [ ] Une course de bolides sur une partie de l'île
 
 *Bilan du vélo.* Vérifié dans le vrai jeu : enfourcher, pédaler, tourner, sauter, tomber sur la fontaine, repartir ; à deux, l'un devant
 et l'autre derrière, vus des deux écrans. La relecture a trouvé dix points : le plus sérieux, repasser l'anneau à vélo laissait le
 joueur à pied chez lui et en selle chez l'hôte. Un essai passe maintenant l'anneau trois fois de suite. Reste à voir à plusieurs, sur un
 vrai réseau, si le passager garde bien sa place dans les grandes descentes.
+
+*Bilan du téléphérique.* Vérifié dans le vrai jeu, seul puis à deux : monter, se rejoindre, voir l'île d'en haut, sauter en route, descendre
+au quai. La relecture et les essais ont trouvé quatorze points : la gare du sommet relevait le sentier des ruines, au point que plus aucun
+villageois ne pouvait y monter ; la cabine bleue se garait dans celle du village ; un passager qui ouvrait le menu restait, pour les
+autres, assis dans le vide au milieu de la place. L'hôte place maintenant lui-même les passagers. Les cabines se balancent quand on y danse.
 
 **Lot « casino »**
 - [ ] Une besace : garder plusieurs objets sur soi, et pouvoir les miser

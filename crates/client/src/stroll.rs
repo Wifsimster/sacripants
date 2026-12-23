@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use game::{Act, BodyId, Event, FOLK, Fx, Hat, Item, Motion, Ring, STEP, Seat, Shot, Stage, secret, secrets};
+use game::{Act, BodyId, Event, FOLK, Fx, Hat, Item, Motion, Ring, Seat, Shot, Stage, secret, secrets};
 use world::drive::{Drive, Steer};
 use world::island::DEEP;
 use world::phys::RUN;
@@ -128,6 +128,8 @@ pub struct Toys {
     pub spin: f32,
     pub angle: f32,
     pub big_heads: bool,
+    /// L'heure de l'hôte, sur laquelle se règlent les cabines du téléphérique.
+    clock: f64,
 }
 
 pub struct StrollPlugin;
@@ -140,7 +142,8 @@ impl Plugin for StrollPlugin {
             // L'hôte peut nous déplacer pendant qu'on est en pause. Et l'on répond aux questions après s'être demandé
             // si ces mêmes touches étaient un geste.
             .add_systems(Update, listen.run_if(inside).before(look_around))
-            .add_systems(Update, (look_around, steer, hands, angle).chain().run_if(playing).before(decide));
+            .add_systems(Update, (look_around, steer, hands, angle).chain().run_if(playing).before(decide))
+            .add_systems(Update, carried.run_if(inside).run_if(not(playing)));
     }
 }
 
@@ -293,6 +296,11 @@ impl Hero {
                 let run = vec3(a.cos(), 0.0, -a.sin());
                 let at = island.spot("tourniquet").at + vec3(a.sin() * 1.3, 0.4, a.cos() * 1.3);
                 (at, a + PI, run * speed, jump.then_some(run * speed * 1.7 + flat(a) * 2.0 + Vec3::Y * 7.0))
+            }
+            Seat::Cabin(k, place) => {
+                let cabin = island.lift.cabin(k, toys.clock);
+                let (at, yaw) = cabin.place(place);
+                (at, yaw, cabin.vel, jump.then(|| cabin.way_out()))
             }
             // Celui-là suit quelqu'un : voir `steer`.
             Seat::Rack(_) => return None,
@@ -465,8 +473,12 @@ fn steer(
         }
         (None, _) => {
             hero.leaving = false;
-            if hero.seat.take().is_some() {
-                hero.walker.launch(vec3(hero.walker.yaw.sin(), 3.0, hero.walker.yaw.cos()), 0.0);
+            if let Some(seat) = hero.seat.take() {
+                let out = match seat {
+                    Seat::Cabin(k, _) => land.0.lift.cabin(k, toys.clock).way_out(),
+                    _ => vec3(hero.walker.yaw.sin(), 3.0, hero.walker.yaw.cos()),
+                };
+                hero.walker.launch(out, 0.0);
             }
         }
         _ => {}
@@ -490,6 +502,7 @@ fn steer(
         _ => {}
     }
 
+    toys.clock = party.clock();
     let turning = party.state.as_ref().is_some_and(|s| s.players.iter().any(|p| p.seat == Some(Seat::Roundabout)));
     toys.spin += (if turning { 3.4 } else { 0.0 } - toys.spin) * (1.0 - (-0.7 * dt).exp());
     toys.angle = (toys.angle + toys.spin * dt) % TAU;
@@ -581,7 +594,7 @@ fn steer(
     } else if let Some(seat) = hero.seat.filter(|_| hero.stun <= 0.0 && !frozen) {
         stance = match seat {
             Seat::Rest(_) if lounging(&land.0, Some(seat)).is_some() => Stance::Bask,
-            Seat::Rest(_) => Stance::Rest,
+            Seat::Rest(_) | Seat::Cabin(..) => Stance::Rest,
             Seat::Slide if hero.rail.climb > 0.0 => Stance::Climb,
             _ => Stance::Seat,
         };
@@ -626,6 +639,12 @@ fn steer(
         let held = controls.down(Deed::Jump) && !focus.busy;
         let intent = Intent { dir, run: !calm, jump, held, glide: hen, speed, spring, light };
         hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
+        // Une cabine qui arrive pousse gentiment ceux qui traînent sur sa voie.
+        if let Some(aside) = land.0.lift.shove(hero.walker.at, toys.clock) {
+            let by = aside.length().min(5.0 * dt);
+            let dir = aside.normalize_or_zero();
+            hero.walker.at += dir * solid.0.sweep(hero.walker.at + Vec3::Y * 0.8, dir, 0.28, by);
+        }
         let w = &hero.walker;
         // Les pieds sur la glissière et les mains libres : la pente fait le reste.
         let idle = item.is_none() && !carrying && !riding && me.as_ref().is_some_and(|m| !m.rod);
@@ -966,7 +985,11 @@ fn hands(
     }
 }
 
-/// Le temps de l'hôte, en secondes : ce qui tourne tout seul est au même point chez tout le monde.
-pub fn host_time(party: &Party) -> f32 {
-    party.now * STEP
+/// En cabine, on avance même le menu ouvert : la partie, elle, continue.
+fn carried(party: Res<Party>, land: Res<Land>, mut hero: ResMut<Hero>) {
+    if let Some(Seat::Cabin(k, place)) = hero.seat {
+        let cabin = land.0.lift.cabin(k, party.clock());
+        let w = &mut hero.walker;
+        ((w.at, w.yaw), w.vel) = (cabin.place(place), cabin.vel);
+    }
 }

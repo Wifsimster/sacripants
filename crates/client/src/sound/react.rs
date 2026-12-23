@@ -218,7 +218,7 @@ fn listen(
             _ => continue,
         };
         // Deux fois le même bruit n'est jamais tout à fait le même bruit.
-        let wobble = if p.at.is_some() && scale(p.noise) == NEAR { 0.94 + (party.now * 7.3).fract() * 0.12 } else { 1.0 };
+        let wobble = if p.at.is_some() && scale(p.noise) == NEAR { 0.94 + (party.now * 7.3).fract() as f32 * 0.12 } else { 1.0 };
         play.write(p.speed(p.speed * wobble));
     }
 }
