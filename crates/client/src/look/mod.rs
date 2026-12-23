@@ -16,6 +16,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use world::Island;
+use world::beyond::{ROOM, RUSH};
 use world::island::{CASINO, CAVE, CRYSTALS};
 
 pub use sky::Hour;
@@ -51,9 +52,11 @@ pub enum Kind {
     Water,
     Dome,
     Speck,
+    /// L'intérieur de la pierre noire, et le couloir de lumières.
+    Void,
 }
 
-const KINDS: [Kind; 6] = [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Dome, Kind::Speck];
+const KINDS: [Kind; 7] = [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Dome, Kind::Speck, Kind::Void];
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 #[bind_group_data(Kind)]
@@ -150,13 +153,19 @@ pub struct Paints {
     pub water: Handle<Paint>,
     pub dome: Handle<Paint>,
     pub speck: Handle<Paint>,
+    pub void: Handle<Paint>,
 }
 
 impl Paints {
-    fn all(&self) -> [&Handle<Paint>; 6] {
-        [&self.thing, &self.ground, &self.grass, &self.water, &self.dome, &self.speck]
+    fn all(&self) -> [&Handle<Paint>; 7] {
+        [&self.thing, &self.ground, &self.grass, &self.water, &self.dome, &self.speck, &self.void]
     }
 }
+
+/// À quelle allure défilent les rubans du couloir (en tours de la carte de bruit par seconde, huit taches par tour), et les
+/// carreaux de sa nappe (par seconde). Rien n'y bat plus de trois fois par seconde : certains yeux ne le supportent pas.
+pub const RUSH_FLOW: f32 = 0.2;
+pub const RUSH_BEAT: f32 = 1.7;
 
 #[derive(Component)]
 pub struct Sun;
@@ -178,8 +187,12 @@ impl Plugin for LookPlugin {
             format!("vec3<f32>({:?}, {:?}, {:?})", c.red, c.green, c.blue)
         });
         let n = CRYSTALS.len();
+        // De quoi savoir où l'on est de l'autre côté de la pierre noire, et où elle se dresse.
+        let point = |name: &str, p: Vec3| format!("const {name} = vec3<f32>({:?}, {:?}, {:?});\n", p.x, p.y, p.z);
+        let stone = &world::secrets::SECRETS[game::secret::MONOLITH];
+        let beyond = [point("RUSH", RUSH), point("ROOM", ROOM), point("STONE", vec3(stone.x, 0.0, stone.z))].concat();
         let common = format!(
-            "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\nconst HALL = vec2<f32>({:?}, {:?});\n",
+            "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\nconst HALL = vec2<f32>({:?}, {:?});\n{beyond}const RUSH_FLOW = {RUSH_FLOW:?};\nconst RUSH_BEAT = {RUSH_BEAT:?};\n",
             include_str!("shaders/common.wesl"),
             CASINO.x,
             CASINO.y,
@@ -193,11 +206,12 @@ impl Plugin for LookPlugin {
                 Kind::Water => ("water", include_str!("shaders/water.wesl")),
                 Kind::Dome => ("dome", include_str!("shaders/dome.wesl")),
                 Kind::Speck => ("speck", include_str!("shaders/speck.wesl")),
+                Kind::Void => ("void", include_str!("shaders/void.wesl")),
             };
             let shader = Shader::from_wesl(format!("{common}{own}"), format!("embedded://sacripants/{name}.wesl"));
             let _ = shaders.insert(&shader_of(kind), shader);
         }
-        app.insert_resource(Hour { phase: 0.22, wink: 0.0, ring: Vec4::ZERO })
+        app.insert_resource(Hour { phase: 0.22, wink: 0.0, ring: Vec4::ZERO, staged: None })
             .init_resource::<library::Library>()
             .init_resource::<grass::Lawn>()
             .add_systems(PreStartup, mix_paints)
@@ -231,6 +245,7 @@ fn mix_paints(mut commands: Commands, land: Res<Land>, mut images: ResMut<Assets
         water: make(Kind::Water),
         dome: make(Kind::Dome),
         speck: make(Kind::Speck),
+        void: make(Kind::Void),
     });
 }
 

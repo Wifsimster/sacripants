@@ -5,6 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::audio::Volume;
 use bevy::prelude::*;
+use game::eggs::{Egg, monolith::OPEN};
 use game::{BodyId, Ring, Seat, Stage, Stance, kart};
 use world::Island;
 use world::island::DEEP;
@@ -79,6 +80,17 @@ fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party
         }
         Noise::Glow => hero.glow * 0.8,
         Noise::Skid => motors.skid * 0.45,
+        // La pierre murmure à qui l'approche, et chante quand elle s'ouvre. Pendant l'aube, la musique dit déjà tout.
+        Noise::Choir if !deep => {
+            let step = fix.and_then(|f| f.scenes.iter().find(|s| s.egg == Egg::Monolith)).map(|s| s.step);
+            let near = by("secret0", 3.0, 26.0);
+            match step {
+                Some(..OPEN) => 0.0,
+                Some(OPEN) => 0.35 + 0.65 * near,
+                _ => 0.85 * near * near,
+            }
+        }
+        Noise::Later if world::beyond::in_room(at) => 0.8,
         _ => 0.0,
     }
 }
@@ -114,8 +126,9 @@ fn around(
             _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)),
         };
         l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
-        // Une scène fait taire l'île, mais pas l'anneau, qui en est une à lui seul.
-        let loud = l.now * master * if l.noise == Noise::Ring { 1.0 } else { hush.left() };
+        // Une scène fait taire l'île, mais pas l'anneau, qui en est une à lui seul, ni ce qui vient de la pierre.
+        let stays = matches!(l.noise, Noise::Ring | Noise::Choir | Noise::Later);
+        let loud = l.now * master * if stays { 1.0 } else { hush.left() };
         // Une boucle muette ne coûte rien.
         if loud < 0.002 {
             sink.pause();

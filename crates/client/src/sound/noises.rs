@@ -2,6 +2,7 @@
 
 use std::f32::consts::{PI, TAU};
 
+use super::choir;
 use super::synth::{Clip, Wave, hold, hz, ping, swell};
 use Wave::*;
 
@@ -45,11 +46,13 @@ noises! {
     Chirp, Hiss, Yawn, Kibble, Purr,
     // Le large : ce que le requin avale, rend et traîne, et la bouée qui en parle.
     Belch, Clock, Barrel, Swell, Fizzle, Nails, Ding, Dong,
+    // La pierre noire et ce qu'il y a derrière. Les deux premiers tournent en boucle.
+    Choir, Later, Dawn, Trip, Swallow, Flap, Unplug, Verse1, Verse2, Verse3, Verse4, Hinge, Tok, Pop,
 }
 
 impl Noise {
     /// Boucles : elles jouent sans fin, on ne règle que leur force.
-    pub const LOOPS: [Noise; 10] = [
+    pub const LOOPS: [Noise; 12] = [
         Noise::Sea,
         Noise::Wind,
         Noise::Crickets,
@@ -60,6 +63,8 @@ impl Noise {
         Noise::Glow,
         Noise::Skid,
         Noise::Purr,
+        Noise::Choir,
+        Noise::Later,
     ];
 
     /// Ce bruit, en une ou plusieurs prises.
@@ -83,6 +88,13 @@ impl Noise {
             Noise::Dig | Noise::Clang | Noise::Pat | Noise::Sea | Noise::Dring | Noise::Crash | Noise::Ratchet => vec![],
             Noise::Chip | Noise::Ball | Noise::Coins | Noise::Stop | Noise::Lever | Noise::Bag => vec![],
             Noise::Meow | Noise::Chirp | Noise::Hiss | Noise::Yawn | Noise::Purr => vec![],
+            // Et ceux-là chantent : voir `choir.rs`.
+            Noise::Choir | Noise::Later | Noise::Dawn | Noise::Trip | Noise::Swallow | Noise::Flap | Noise::Unplug => {
+                choir::make(self, seed)
+            }
+            Noise::Verse1 | Noise::Verse2 | Noise::Verse3 | Noise::Verse4 | Noise::Hinge | Noise::Tok | Noise::Pop => {
+                choir::make(self, seed)
+            }
             Noise::Boing => c(0.5)
                 .tone(0.0, 0.48, 1.0, Tri, |u| 190.0 * (1.0 + 0.9 * u) * (1.0 + 0.16 * (u * 60.0).sin() * (1.0 - u)), |u| (1.0 - u).powi(2))
                 .wav(0.45),

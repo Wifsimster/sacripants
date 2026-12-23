@@ -2,6 +2,7 @@
 //! chaque module lit où elle en est pour faire le décor, le bruit et la lumière.
 
 mod buoy;
+mod monolith;
 mod shark;
 
 use bevy::prelude::*;
@@ -45,5 +46,6 @@ impl Plugin for EggsPlugin {
         app.init_resource::<Hush>().add_systems(PreUpdate, settle);
         buoy::plug(app);
         shark::plug(app);
+        monolith::plug(app);
     }
 }

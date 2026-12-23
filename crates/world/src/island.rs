@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
+use crate::beyond;
 use crate::lift::{self, Lift};
 use crate::noise::{Dice, mix, smooth, waves};
 use crate::secrets::{BLOCKS, PHONE_SPOTS, SECRETS, STARS, STONES, id};
@@ -74,6 +75,8 @@ pub enum Repose {
     Deck,
     /// Une serviette de plage.
     Towel,
+    /// Un vrai lit, celui de la chambre blanche.
+    Bed,
 }
 
 /// Ce qui se mange sur place.
@@ -799,7 +802,15 @@ fn plan() -> Plan {
             continue;
         }
         let flat = s.model == "tracks" || s.model == "footprint";
-        if s.model != "tracks" {
+        if k == id::MONOLITH {
+            // Une terrasse au bord du vide, et deux dalles d'où un astre se pose pile sur la pierre.
+            p.flats.push(Flat { at: vec2(s.x + 2.0, s.z), r: 7.0, blend: 3.5, y: Some(37.4) });
+            p.clear.push((vec2(s.x + 2.0, s.z), 8.0));
+            for (model, star) in [("dawnMark", beyond::DUSK), ("moonMark", beyond::MOON)] {
+                let at = beyond::under(star, 1.6);
+                p.put(model, s.x + at.x, s.z + at.z, star.x.atan2(star.z), 1.0).solid = Solid::None;
+            }
+        } else if s.model != "tracks" {
             p.flats.push(Flat { at: vec2(s.x, s.z), r: 1.6, blend: 3.0, y: None });
         }
         // La cabine se déplace : elle n'est pas figée dans le décor.
@@ -1042,6 +1053,7 @@ impl Island {
         island.hoist();
         island.race();
         island.seat();
+        beyond::furnish(&mut island);
         island.freeze();
         let wood = island.plant(&plan);
         island.paths.append(&mut plan.late);
@@ -1177,7 +1189,11 @@ impl Island {
     }
     pub fn zone(&self, at: Vec3) -> Option<&Zone> {
         if at.y < DEEP {
-            return self.zones.last();
+            return match () {
+                _ if beyond::in_rush(at) => None,
+                _ if beyond::in_room(at) => Some(&beyond::LATER),
+                _ => self.zones.last(),
+            };
         }
         self.zones[..self.zones.len() - 1].iter().find(|z| z.at.distance(vec2(at.x, at.z)) < z.radius)
     }
@@ -1200,7 +1216,10 @@ impl Island {
                 }
                 let edge = (waves(p.x / 9.0, p.y / 9.0, 3, 87) - 0.5) * 9.0;
                 let pass = (1.0 - smooth(28.0, 40.0, p.distance(PASS) + edge)) * smooth(9.0, 16.0, y + edge * 0.5);
-                pass.max(smooth(26.0, 33.0, y + edge * 0.6))
+                // Autour de la pierre noire, la neige n'ose pas tenir.
+                let stone = &SECRETS[id::MONOLITH];
+                let bare = smooth(4.2, 6.6, p.distance(vec2(stone.x, stone.z)) + edge * 0.15);
+                pass.max(smooth(26.0, 33.0, y + edge * 0.6)) * bare
             })
             .collect();
         for path in self.paths.iter().filter(|p| p.kind == Way::Sled) {

@@ -3,6 +3,7 @@
 
 mod air;
 mod bips;
+mod choir;
 mod menace;
 mod music;
 mod noises;
@@ -57,6 +58,10 @@ impl Play {
     }
 }
 
+/// Fait taire ce bruit s'il court encore : un air que l'on interrompt.
+#[derive(Message, Clone, Copy)]
+pub struct Cut(pub Noise);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Key {
     Noise(Noise),
@@ -82,6 +87,14 @@ impl Bank {
 #[derive(Component)]
 struct Voice;
 
+/// Lequel, pour pouvoir le couper.
+#[derive(Component)]
+struct Of(Noise);
+
+/// Un bruit que l'on a coupé : ce qu'il en reste.
+#[derive(Component)]
+struct Dying(f32);
+
 /// Au-delà, les bruits se couvrent les uns les autres.
 const VOICES: usize = 30;
 /// Les oreilles sont à la caméra : jusqu'à huit mètres, un bruit ordinaire garde toute sa force.
@@ -94,8 +107,9 @@ pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Play>()
+            .add_message::<Cut>()
             .add_systems(Startup, bake)
-            .add_systems(PostUpdate, (stock, emit).chain().before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (stock, silence, emit).chain().before(TransformSystems::Propagate));
         react::plug(app);
         air::plug(app);
         radio::plug(app);
@@ -158,7 +172,7 @@ fn scale(noise: Noise) -> f32 {
     use Noise::*;
     match noise {
         Bell | Cannon | Boom | Rocket | Sneeze | Vortex | Bong | Clunk | Ufo | Vworp | Cheer | Horn | Dragon | Burst => FAR,
-        Jaws | Belch | Barrel | Swell | Fizzle | Nails | Ding | Dong => FAR,
+        Jaws | Belch | Barrel | Swell | Fizzle | Nails | Ding | Dong | Dawn => FAR,
         _ => NEAR,
     }
 }
@@ -207,17 +221,50 @@ fn emit(
         last.insert(p.noise, (now, take));
         room -= 1;
         debug!("{:?} {:.2}", p.noise, p.loud);
-        speak(&mut commands, source.clone(), p.at, p.loud * master, p.speed, far);
+        let e = speak(&mut commands, source.clone(), p.at, p.loud * master, p.speed, far);
+        commands.entity(e).insert(Of(p.noise));
         false
     });
 }
 
-fn speak(commands: &mut Commands, source: Handle<AudioSource>, at: Option<Vec3>, loud: f32, speed: f32, far: f32) {
+fn speak(commands: &mut Commands, source: Handle<AudioSource>, at: Option<Vec3>, loud: f32, speed: f32, far: f32) -> Entity {
     let mut how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(loud)).with_speed(speed);
     if at.is_some() {
         how = how.with_spatial(true).with_spatial_scale(SpatialScale::new(far));
     }
-    commands.spawn((Voice, AudioPlayer(source), how, Transform::from_translation(at.unwrap_or_default())));
+    commands.spawn((Voice, AudioPlayer(source), how, Transform::from_translation(at.unwrap_or_default()))).id()
+}
+
+/// Un air que l'on coupe s'en va en un tiers de seconde : plus sec, il claquerait.
+fn silence(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut cuts: MessageReader<Cut>,
+    voices: Query<(Entity, &Of)>,
+    mut dying: Query<(Entity, &mut Dying, Option<&mut AudioSink>, Option<&mut SpatialAudioSink>)>,
+) {
+    for Cut(noise) in cuts.read() {
+        for (e, _) in voices.iter().filter(|v| v.1.0 == *noise) {
+            commands.entity(e).insert(Dying(1.0));
+        }
+    }
+    for (e, mut left, sink, placed) in &mut dying {
+        let was = left.0;
+        left.0 -= time.delta_secs() * 3.0;
+        if left.0 <= 0.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let fade = |v: Volume| Volume::Linear(v.to_linear() * left.0 / was);
+        if let Some(mut sink) = sink {
+            let v = fade(sink.volume());
+            sink.set_volume(v);
+        }
+        if let Some(mut sink) = placed {
+            let v = fade(sink.volume());
+            sink.set_volume(v);
+        }
+    }
 }
 
 #[cfg(test)]

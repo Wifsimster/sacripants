@@ -16,7 +16,7 @@ const box = (b: Builder, color: string, x: number, y: number, z: number, w: numb
   b.use(color, { vary: 0.03, ...stuff }).move(x, y, z, () => b.box(w, h, d, { bevel, middle: true }));
 };
 /** Pixel letters and drawings: one box for each `#`. */
-const pixels = (b: Builder, rows: readonly string[], size: number, depth: number, color: string, stuff = {}): void => {
+export const pixels = (b: Builder, rows: readonly string[], size: number, depth: number, color: string, stuff = {}): void => {
   b.use(color, { ...still, ...stuff });
   rows.forEach((row, j) => [...row].forEach((c, i) => {
     if (c === '#') b.move((i - (row.length - 1) / 2) * size, ((rows.length - 1) / 2 - j) * size, 0, () => b.box(size, size, depth, { bevel: 0, middle: true }));
@@ -168,7 +168,7 @@ const crossSign = (): MeshData => {
 
 // ------------------------------------------------------ science fiction
 
-const monolith = (): MeshData => { const b = new Builder(920); box(b, '#101014', 0, 2.1, 0, 2.1, 4.8, 0.53, 0.01, still); return b.build(0); };
+
 const phoneBox = (): MeshData => {
   const b = new Builder(921);
   const blue = '#2456a8';
@@ -638,7 +638,7 @@ const energy = (): MeshData => { const b = new Builder(982); b.use('#bff0ff', { 
 
 export const SECRETS: Record<string, () => MeshData> = {
   swingFrame, swingSeat, slide, roundabout, sandbox, snowman, snowWall, igloo, sled, crossSign,
-  monolith, phoneBox, ringGate, ringTrack, ringLight, irisBlade, ringDesk, signStone, cave, crystals, caveArt, caveRope, ringPool,
+  phoneBox, ringGate, ringTrack, ringLight, irisBlade, ringDesk, signStone, cave, crystals, caveArt, caveRope, ringPool,
   ...Object.fromEntries([...SIGNS.keys()].map((n) => [`sign${n}`, () => sign(n)])), tracks, pod, robot, milestone,
   idol, pedestal, boulder, footprint, henHouse,
   questionBlock, emptyBlock, pipe, heartCrate, console: console_, smallSign, cubeTree,

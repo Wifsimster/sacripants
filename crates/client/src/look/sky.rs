@@ -13,6 +13,8 @@ pub struct Hour {
     pub wink: f32,
     /// Le milieu de l'anneau ouvert le plus proche, et la force de sa lueur.
     pub ring: Vec4,
+    /// L'heure qu'une scène impose au ciel. À redire à chaque image : sans quoi, le soleil retourne où il devrait être.
+    pub staged: Option<f32>,
 }
 
 pub const NIGHT: f32 = 0.72;

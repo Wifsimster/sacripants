@@ -1,5 +1,6 @@
 //! Le monde de Sacripants, sans rien dessiner : l'île, ses modèles et sa physique.
 
+pub mod beyond;
 pub mod drive;
 pub mod island;
 pub mod lift;

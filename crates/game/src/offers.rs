@@ -3,8 +3,9 @@
 use world::glam::{Vec3, vec2, vec3};
 use world::island::DEEP;
 use world::models::models;
-use world::{Growth, Island, Repose, lift, secrets};
+use world::{Growth, Island, Repose, beyond, lift, secrets};
 
+use crate::eggs::{Egg, monolith};
 use crate::folk::Who;
 use crate::*;
 
@@ -38,6 +39,10 @@ impl Places {
             (Place::Pipe(1), s("tuyauB").at, 2.6),
             (Place::Table, s("tapis").at, 3.6),
             (Place::Window, s("vitrine").at, 2.6),
+            (Place::Beyond(0), beyond::RUSH, 4.0),
+            (Place::Beyond(1), beyond::ROOM + beyond::DOOR - Vec3::Z * 0.6, 2.2),
+            (Place::Beyond(2), beyond::ROOM + beyond::MEMORY - Vec3::Z * 0.6, 1.6),
+            (Place::Beyond(3), beyond::chair(0).at.with_y(beyond::ROOM.y), 1.9),
         ];
         for k in 0..MACHINES.len() {
             all.push((Place::Slot(k as u8), s(&format!("machine{k}")).local(0.0, 0.0, 0.9), 1.7));
@@ -227,6 +232,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
 
     let fix = &v.state.fixtures;
+    let stone = fix.scenes.iter().find(|s| s.egg == Egg::Monolith).map(|s| s.step);
     let made = me.hold.and_then(|h| v.state.prop(h)).map(|p| p.make());
     let held = made.map(|m| m.item);
     let slap = made.filter(Make::slaps).map(|m| format!("Gifler avec {}", m.name()));
@@ -269,6 +275,18 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 Some(if found { "Livrer la commande" } else { "Lire l'ardoise" }.into())
             }
             Place::Dig(k) => (held == Some(Item::Shovel) && fix.dug & (1 << k) == 0).then(|| "Creuser ici".into()),
+            Place::Secret(k) if usize::from(k) == secret::MONOLITH => match stone {
+                Some(monolith::DAWN | monolith::MIDNIGHT) => None,
+                Some(monolith::OPEN | monolith::TRIP) => Some("Entrer dans la pierre".into()),
+                _ => Some(secrets::SECRETS[usize::from(k)].verb.into()),
+            },
+            Place::Beyond(k) => match (k, stone) {
+                (0, Some(monolith::TRIP)) => Some("Passer le voyage".into()),
+                (1, Some(monolith::ROOM..monolith::ASLEEP)) => Some("Discuter avec l'œil".into()),
+                (2, Some(monolith::ROOM..monolith::ASLEEP)) => Some("Retirer une mémoire".into()),
+                (3, Some(monolith::ROOM..)) => Some("Se parler à soi-même".into()),
+                _ => None,
+            },
             Place::Secret(k) => Some(secrets::SECRETS[k as usize].verb.into()),
             Place::Desk(_) => (fix.ring == Ring::Shut).then(|| "Composer une adresse".into()),
             Place::Iris(k) => Some(if fix.iris[k as usize % 2] { "Ouvrir l'iris" } else { "Fermer l'iris" }.into()),
@@ -314,6 +332,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Seat::Rest(k) => match v.island.rests[k as usize].kind {
                 Repose::Bench | Repose::Ground => ("S'asseoir", d + 0.3),
                 Repose::Deck | Repose::Towel => ("S'allonger au soleil", d),
+                Repose::Bed => ("Défaire le lit au carré", d + 0.3),
             },
             Seat::Rack(_) | Seat::Cabin(..) => continue,
         };

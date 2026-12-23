@@ -1166,6 +1166,7 @@ fn middle(
             }
             _ if matches!(m.seat, Some(game::Seat::Rack(_))) => format!("Accroche-toi ! {jump} pour sauter en marche."),
             _ if m.fx == Some(Fx::Woozy) => "Tout tangue. Ce champignon n'était pas une bonne idée.".into(),
+            _ if m.fx == Some(Fx::Starry) && !hero.walker.grounded => "Des étoiles plein les yeux, et plus rien ne pèse.".into(),
             _ if rod.fight.is_some() => return None,
             _ if rod.bites(m.id) => format!("ÇA MORD ! {hit} !"),
             _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => "Attends que le bouchon plonge…".into(),

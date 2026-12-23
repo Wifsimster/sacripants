@@ -469,6 +469,7 @@ fn fly(
             Some(Fx::Moon) => (Sort::Star, 0xfff4c0, 0.1),
             Some(Fx::Woozy) => (Sort::Petal, 0xc08aff, 1.5),
             Some(Fx::Tiny) => (Sort::Star, 0x8ac8ff, 0.4),
+            Some(Fx::Starry) => (Sort::Star, 0xffd23a, 1.1),
             _ => continue,
         };
         if let Some(at) = shown.0.get(&(p.id as BodyId))

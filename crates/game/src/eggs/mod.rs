@@ -3,6 +3,7 @@
 //! L'hôte mène la scène, tout le monde la voit : `Scene` dit où elle en est, et le jeu de chacun fait le décor, le bruit et la
 //! lumière (voir `eggs` côté client). Un clin d'œil de plus, c'est une ligne dans `Egg`, une dans `script`, et son module.
 
+pub mod monolith;
 pub mod shark;
 
 use std::sync::Mutex;
@@ -18,6 +19,7 @@ numbered! {
     /// Ceux qui ont une scène.
     pub enum Egg {
         Shark,
+        Monolith,
     }
 }
 
@@ -37,6 +39,7 @@ pub struct Scene {
 #[derive(Default)]
 pub(crate) struct Nest {
     pub shark: shark::Shark,
+    pub monolith: monolith::Monolith,
 }
 
 /// Pour les vérifications dans le vrai jeu : la scène à lancer sans attendre.
@@ -52,6 +55,7 @@ impl Egg {
     fn script(self) -> Script {
         match self {
             Egg::Shark => Script { start: shark::start, mind: shark::mind },
+            Egg::Monolith => Script { start: monolith::start, mind: monolith::mind },
         }
     }
 
@@ -59,6 +63,7 @@ impl Egg {
     pub fn steps(self) -> u8 {
         match self {
             Egg::Shark => shark::LASTS.len() as u8,
+            Egg::Monolith => monolith::CONVINCED + 1,
         }
     }
 
@@ -66,6 +71,8 @@ impl Egg {
     fn hides(self, step: u8, age: f32) -> bool {
         match self {
             Egg::Shark => shark::swallowed(step, age),
+            // Ceux du voyage sont loin sous la terre, et se chamaillent entre eux tant qu'ils veulent.
+            Egg::Monolith => false,
         }
     }
 
@@ -73,6 +80,7 @@ impl Egg {
     pub fn name(self) -> &'static str {
         match self {
             Egg::Shark => "requin",
+            Egg::Monolith => "monolithe",
         }
     }
 }

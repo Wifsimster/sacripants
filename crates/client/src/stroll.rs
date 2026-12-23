@@ -220,7 +220,7 @@ pub fn lounging(island: &Island, seat: Option<Seat>) -> Option<f32> {
     let Some(Seat::Rest(k)) = seat else { return None };
     match island.rests.get(k as usize)?.kind {
         Repose::Deck => Some(0.72),
-        Repose::Towel => Some(0.0),
+        Repose::Towel | Repose::Bed => Some(0.0),
         Repose::Bench | Repose::Ground => None,
     }
 }
@@ -719,6 +719,9 @@ fn steer(
             Some(Fx::Pep) => (0.28, 0.0),
             Some(Fx::Moon) => (0.1, 0.62),
             Some(Fx::Tiny) => (-0.12, 0.0),
+            // Dans une bulle : on monte comme tout le monde, on redescend comme une plume.
+            Some(Fx::Starry) if hero.walker.vel.y < 0.0 => (0.0, 1.0 + ((-1.7 - hero.walker.vel.y) * 0.25).clamp(-1.0, 0.4)),
+            Some(Fx::Starry) => (0.0, 0.3),
             _ => (0.0, 0.0),
         };
         let held = controls.down(Deed::Jump) && !focus.busy;

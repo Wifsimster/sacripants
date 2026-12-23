@@ -122,17 +122,17 @@ pub const SECRETS: [Secret; 60] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
-        "C'est plein d'étoiles",
+        "Un, quatre, neuf",
         "Toucher la pierre noire",
         &[
             "Ooooh… ooOOOOH… (le chœur vient d'où ?)",
-            "La pierre ne répond pas. Elle attend 2001.",
-            "Je suis désolé, Dave. Cette pierre est désolée aussi.",
+            "Un de profondeur, quatre de large, neuf de haut. Un quoi ? La pierre ne le dit pas.",
+            "Elle se repose. Elle a beaucoup de lever de soleil derrière elle.",
         ],
         "monolith",
-        -79.0,
+        -82.0,
         -61.0,
-        40.0,
+        90.0,
         1.0,
     ),
     s(
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn numbers_match_the_list() {
         let at = |k: usize, t: &str| assert_eq!(SECRETS[k].title, t);
-        at(id::MONOLITH, "C'est plein d'étoiles");
+        at(id::MONOLITH, "Un, quatre, neuf");
         at(id::ANSWER, "La grande réponse");
         at(id::IDOL, "Sa place est dans un musée");
         at(id::HENHOUSE, "Jamais après minuit");

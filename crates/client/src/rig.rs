@@ -226,6 +226,7 @@ fn hold_fit(name: &str, size: f32, long: f32) -> (bool, Transform) {
             (true, Transform { translation: turn * Vec3::Y * 0.12 / size, rotation: turn, scale: Vec3::splat(0.9 / size) })
         }
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
+        "spoon" => (true, at(0.0, 0.0, 0.02, 1.0).with_rotation(Quat::from_rotation_x(1.9))),
         "rod" | "rodBent" => (true, at(0.0, 0.0, 0.0, ROD).with_rotation(Quat::from_rotation_x(1.85))),
         // Une prise se montre de profil. Une pièce de monnaie aussi, quitte à la grossir un peu.
         n if n.starts_with("fish:") => {

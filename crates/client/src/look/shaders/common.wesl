@@ -105,7 +105,36 @@ fn cave_lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32) -> vec3<f32>
     return albedo * light * mix(1.0, ao, 0.7);
 }
 
+// De l'autre côté de la pierre noire : 1, le couloir ; 2, la chambre ; 0, partout ailleurs.
+fn beyond(P: vec3<f32>) -> i32 {
+    if (P.y > -20.0) { return 0; }
+    if (abs(P.x - ROOM.x) < 7.0 && abs(P.z - ROOM.z) < 7.0) { return 2; }
+    if (abs(P.x - RUSH.x) < 12.0 && P.z > RUSH.z - 20.0 && P.z < RUSH.z + 175.0) { return 1; }
+    return 0;
+}
+
+// Le couloir éclaire de partout et change d'avis ; dans la chambre, la lumière vient du sol.
+fn beyond_lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, where_: i32) -> vec3<f32> {
+    let V = normalize(view.world_position.xyz - P);
+    let rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+    if (where_ == 1) {
+        let t = globals.time * 0.5;
+        let left = vec3(0.95, 0.42, 0.55) + 0.25 * vec3(sin(t), sin(t + 2.1), sin(t + 4.2));
+        let right = vec3(0.35, 0.6, 0.95) + 0.25 * vec3(sin(t + 3.0), sin(t + 5.1), sin(t + 1.2));
+        let light = mix(right, left, N.x * 0.5 + 0.5) * 0.75 + vec3(1.0, 0.85, 0.65) * clamp(N.z, 0.0, 1.0) * 0.55 + vec3(0.25) * (N.y * 0.5 + 0.5);
+        return albedo * light * mix(1.0, ao, 0.6) + vec3(0.9, 0.8, 1.0) * rim * 0.16;
+    }
+    let key = clamp(dot(N, vec3(-0.36, 0.72, -0.6)) * 0.6 + 0.4, 0.0, 1.0);
+    let low = exp(-max(P.y - ROOM.y, 0.0) * 0.55);
+    var light = vec3(0.93, 0.96, 0.98) + vec3(0.30, 0.28, 0.26) * key + vec3(0.42, 0.44, 0.44) * low * clamp(0.55 - N.y, 0.0, 1.0);
+    // Les dalles, elles, sont la lampe.
+    if (N.y > 0.9 && P.y < ROOM.y + 0.04) { light = vec3(1.72, 1.75, 1.75) - 0.009 * dot(P.xz - ROOM.xz, P.xz - ROOM.xz); }
+    return albedo * light * mix(1.0, ao, 0.85) + vec3(0.8, 0.9, 0.95) * rim * 0.05;
+}
+
 fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: vec2<f32>) -> vec3<f32> {
+    let where_ = beyond(P);
+    if (where_ > 0) { return beyond_lit(albedo, N, P, ao, where_); }
     if (P.y < -20.0) { return cave_lit(albedo, N, P, ao); }
     let L = sky.sun.xyz;
     let V = normalize(view.world_position.xyz - P);
@@ -134,6 +163,7 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
 
 fn hazed(c: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
     let d = length(view.world_position.xyz - P);
+    if (beyond(P) > 0) { return c; }
     if (P.y < -20.0) { return mix(c, vec3(0.05, 0.04, 0.12), 0.5 * (1.0 - exp(-d * 0.018))); }
     let f = 1.0 - exp(-max(0.0, d - 24.0) * sky.haze.w);
     return clamp(mix(c, sky.haze.rgb, clamp(f, 0.0, 0.92)), vec3(0.0), vec3(40.0));

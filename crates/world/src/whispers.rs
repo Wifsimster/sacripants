@@ -19,13 +19,25 @@ pub struct Whisper {
     pub answer: &'static str,
 }
 
-pub const WHISPERS: [Whisper; 1] = [Whisper {
-    egg: id::FIN,
-    word: "BATEAU",
-    hint: "Au large, une bouée sonne. Long, court… Le code est au dos d'une pancarte, à la plage.",
-    answer: "Le bateau ? Quel bateau ? Il n'en reste que la cloche, qui sonne encore au large. Avant de rentrer à la nage, j'ai recopié \
-             ce que le requin porte, gravé, sur sa plus vieille dent. Je n'ai pas traîné.",
-}];
+pub const WHISPERS: [Whisper; 2] = [
+    Whisper {
+        egg: id::FIN,
+        word: "BATEAU",
+        hint: "Au large, une bouée sonne. Long, court… Le code est au dos d'une pancarte, à la plage.",
+        answer: "Le bateau ? Quel bateau ? Il n'en reste que la cloche, qui sonne encore au large. Avant de rentrer à la nage, j'ai recopié \
+                 ce que le requin porte, gravé, sur sa plus vieille dent. Je n'ai pas traîné.",
+    },
+    Whisper {
+        egg: id::MONOLITH,
+        word: "HIBOU",
+        hint: "Le gardien de la chambre blanche porte un faux nom. Il suffit d'avancer d'un cran.",
+        answer: "Grand duc de son état. Soixante ans de garde de nuit, un seul œil ouvert, et pas une plume de travers. Merci de \
+                 l'avoir appelé par son nom. Il vous confie ce qu'il a lu dans les étoiles. Hou.",
+    },
+];
+
+/// Le nom que s'est donné le gardien de la chambre blanche : lettre par lettre, un cran avant le vrai.
+pub const ALIAS: &str = "GHANT";
 
 /// Lesquels des six signes de la seconde adresse ce murmure livre.
 pub fn share(k: usize) -> Range<usize> {
@@ -84,6 +96,12 @@ mod tests {
         let all: Vec<usize> = (0..WHISPERS.len()).flat_map(share).collect();
         assert_eq!(all, (0..ADDRESS).collect::<Vec<_>>());
         assert!((0..WHISPERS.len()).all(|k| !share(k).is_empty()), "un murmure pour rien");
+    }
+
+    #[test]
+    fn the_keeper_is_one_letter_away_from_his_name() {
+        let true_name: String = ALIAS.bytes().map(|c| char::from(c + 1)).collect();
+        assert!(WHISPERS.iter().any(|w| w.egg == id::MONOLITH && w.word == true_name), "{true_name}");
     }
 
     #[test]

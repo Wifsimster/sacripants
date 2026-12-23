@@ -4,6 +4,7 @@ use world::glam::{Vec2, Vec3, vec3};
 use world::lift;
 use world::signs::HOME;
 
+use crate::eggs::monolith;
 use crate::folk::Who;
 use crate::offers::{ARM, BOARD, seats};
 use crate::play::{Game, Later, Player, flat};
@@ -781,6 +782,8 @@ impl Game {
                 self.gild(id, 3);
                 self.reward(id, 60, "Un trésor enfoui");
             }
+            Place::Secret(k) if usize::from(k) == secret::MONOLITH => monolith::touch(self, id),
+            Place::Beyond(k) => monolith::handle(self, id, k),
             Place::Secret(k) if (k as usize) < SECRETS.len() => {
                 let k = k as usize;
                 // Une borne allumée se passe de commentaire : le joueur a déjà l'écran sous les yeux.

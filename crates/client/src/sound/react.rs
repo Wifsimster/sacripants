@@ -70,6 +70,8 @@ fn speech(
         let (id, text, at) = match e {
             Event::Say { who, text } => (*who, text.as_str(), at(*who)),
             Event::Chat { player, text } if !talk.mutes(&party, *player) => (*player as BodyId, text.as_str(), at(*player as BodyId)),
+            // Le gardien chante pour de bon : voir `eggs/monolith/room.rs`.
+            Event::Shout { text, .. } if game::eggs::monolith::SONG.contains(&text.as_str()) => continue,
             Event::Shout { at, text } => (FOLK + 40, text.as_str(), Some(Vec3::from(*at))),
             Event::Emote { player, emote: Emote::Laugh } => (*player as BodyId, "ha ha ha ha !", at(*player as BodyId)),
             Event::Emote { player, emote: Emote::Cheer } => (*player as BodyId, "Hourra !", at(*player as BodyId)),

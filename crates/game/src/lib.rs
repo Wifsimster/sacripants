@@ -400,6 +400,8 @@ pub enum Fx {
     Tiny,
     /// Le sol tangue. Il n'aurait pas fallu.
     Woozy,
+    /// Des étoiles plein les yeux, et si léger que l'on redescend dans une bulle.
+    Starry,
 }
 
 /// L'anneau : fermé, en train de composer, ou ouvert. Les instants sont des `tick` de l'hôte.
@@ -461,6 +463,8 @@ pub enum Place {
     Table,
     Slot(u8),
     Window,
+    /// De l'autre côté de la pierre noire : 0, passer le voyage ; 1, l'œil ; 2, ses mémoires ; 3, soi-même en plus vieux.
+    Beyond(u8),
 }
 
 /// Ce que demande un joueur.

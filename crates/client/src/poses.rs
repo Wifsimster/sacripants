@@ -613,6 +613,14 @@ fn aim(f: &Figure, m: &Memory, both: bool, t: f32) -> Joints {
             let mut j = perch(0.055, 0.05, |k| 0.32 * wave(2.3) * side(k) + 0.12);
             j.hands(vec3(0.105, 0.045, 0.085), OUT);
             j.chest = vec3(-0.03 + 0.012 * breath, 0.05 * wave(0.7), 0.03 * wave(0.5));
+            if f.hold == Some("spoon") {
+                // Du bol à la bouche, une cuillerée après l'autre ; en parlant, elle reste en l'air.
+                let u = (t / 4.6 + f.seed).fract();
+                let up = if f.talking { 0.45 } else { smooth(0.1, 0.32, u) * (1.0 - smooth(0.5, 0.75, u)) };
+                j.hand(0, vec3(0.05, 0.165, 0.29).lerp(vec3(0.035, 0.27, 0.215), up), OUT);
+                j.chest = vec3(0.16 - 0.05 * up, 0.0, 0.0);
+                j.nod = 0.1 - 0.1 * up;
+            }
             j
         }
         Stance::Seat => {

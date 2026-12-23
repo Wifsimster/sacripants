@@ -7,6 +7,7 @@ use world::phys::{self, RUN};
 use world::rapier::prelude::*;
 use world::{Intent, Walker, facing, turn};
 
+use crate::eggs::Egg;
 use crate::play::{Flying, Game, Later, Player, body_groups, flat};
 use crate::quiz::Topic;
 use crate::*;
@@ -1156,6 +1157,12 @@ impl Game {
                 self.say(who.body(), text);
             }
             _ => {
+                if self.player(id).is_some_and(|p| p.info.fx == Some(Fx::Starry)) {
+                    return self.say(who.body(), "Tu as des étoiles dans les yeux. Non, vraiment. Là… et là.");
+                }
+                if who == Who::Odile && self.scene(Egg::Monolith).is_some() {
+                    return self.say(who.body(), "Mes poules ? Montées là-haut voir le lever du soleil. Elles en reviennent… instruites.");
+                }
                 // Une fois sur trois, un ragot : l'indice d'une bêtise qui reste à faire.
                 let todo: Vec<_> = PRANKS.iter().filter(|e| !self.has(id, e.prank)).map(|e| e.hint).collect();
                 if line % 3 == 2 && !todo.is_empty() && self.scoring() {

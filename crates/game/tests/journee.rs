@@ -616,7 +616,8 @@ fn the_shop_the_gate_and_the_seats() {
     let open = t.g.fix.gate;
     t.place(0, Place::Gate);
     assert_ne!(t.g.fix.gate, open);
-    for (seat, at, _) in offers::seats(&island()) {
+    // La chambre blanche a les siens, mais on n'y reste pas sans y avoir été invité.
+    for (seat, at, _) in offers::seats(&island()).into_iter().filter(|s| !world::beyond::in_room(s.1)) {
         t.go(0, at);
         t.g.act(0, Act::Sit(Some(seat)));
         assert_eq!(t.info(0).seat, Some(seat));

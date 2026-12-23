@@ -20,7 +20,11 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     let t = globals.time;
     let gust = noise0(foot * TILE * 0.09 - sky.wind.xy * t * 0.05).r;
     let k = sky.wind.z * (0.3 + sky.wind.w * smoothstep(0.35, 0.75, gust));
-    let bend = dir * 0.35 + sky.wind.xy * k * 1.5 + vec2(sin(t * 2.3 + s * 50.0), cos(t * 1.9 + s * 70.0)) * 0.08;
+    var bend = dir * 0.35 + sky.wind.xy * k * 1.5 + vec2(sin(t * 2.3 + s * 50.0), cos(t * 1.9 + s * 70.0)) * 0.08;
+    // Autour de la pierre noire, elle se couche comme si quelque chose s'était posé là. Le vent n'y peut rien.
+    let away = foot - STONE.xz;
+    let bow = 1.0 - smoothstep(4.0, 7.5, length(away) + fract(s * 17.3) * 1.2);
+    bend = mix(bend, normalize(away + vec2(1e-4, 0.0)) * 1.75 + dir * 0.22, bow);
     var P = vec3(foot.x, foot3.y - 0.03, foot.y);
     let across = vec2(-dir.y, dir.x) * blade.x * 0.045 * near;
     P += vec3(across.x, 0.0, across.y);
