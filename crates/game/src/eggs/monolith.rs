@@ -76,6 +76,8 @@ pub(crate) struct Monolith {
     /// Ce que le vieux soi a déjà dit, et les questions du gardien.
     said: usize,
     asked: usize,
+    /// Il ne répond pas plus vite qu'on ne parle.
+    hush: f32,
 }
 
 fn stone(g: &Game) -> Vec3 {
@@ -112,8 +114,8 @@ pub(super) fn start(g: &mut Game, id: PlayerId) {
 /// Une main sur la pierre.
 pub(crate) fn touch(g: &mut Game, id: PlayerId) {
     match g.scene(Egg::Monolith) {
-        // Un défi éclair a déjà pris le ciel et la place.
-        None if g.now >= g.eggs.monolith.next && g.flash.is_none() => start(g, id),
+        // Un défi éclair a déjà pris la place, ou va la prendre.
+        None if g.now >= g.eggs.monolith.next && g.flash.is_none() && g.herald.is_none() => start(g, id),
         Some((s, _)) if s.step < OPEN => {}
         Some((s, _)) if s.step == OPEN => {
             g.stage_egg(Egg::Monolith, TRIP, id, RUSH);
@@ -136,7 +138,7 @@ fn arrive(g: &mut Game, who: PlayerId) {
     g.eggs.monolith.patience = g.now + PATIENCE;
     g.stage_egg(Egg::Monolith, ROOM, who, beyond::ROOM);
     for (k, id) in beyond_it(g).into_iter().enumerate() {
-        g.let_go(id);
+        g.untangle(id);
         let side = [0.0, -1.2, 1.2, -2.4, 2.4][k % 5];
         g.teleport(id, beyond::ROOM + ARRIVAL + vec3(side, 0.05, -((k / 5) as f32)), 0.0);
     }
@@ -145,7 +147,7 @@ fn arrive(g: &mut Game, who: PlayerId) {
 /// Retour au-dessus de la terrasse, dans une bulle, face à la pierre qui se referme.
 fn release(g: &mut Game, id: PlayerId) {
     let at = stone(g) + vec3(5.6, 6.5, f32::from(id % 4) * 1.4 - 1.4);
-    g.let_go(id);
+    g.untangle(id);
     drop_doubt(g, id);
     g.charm(id, Fx::Starry, STARRY);
     g.teleport(id, at, -PI / 2.0);
@@ -158,9 +160,23 @@ fn drop_doubt(g: &mut Game, id: PlayerId) {
     }
 }
 
+/// La porte s'ouvre : plus personne n'a de question à résoudre.
+fn unlock(g: &mut Game, step: u8, who: PlayerId) {
+    g.stage_egg(Egg::Monolith, step, who, beyond::ROOM);
+    for id in g.online() {
+        drop_doubt(g, id);
+    }
+}
+
 /// Ce que l'on fait de l'autre côté : passer le voyage, parler à l'œil, le débrancher, se parler à soi-même.
 pub(crate) fn handle(g: &mut Game, id: PlayerId, k: u8) {
     let Some((s, age)) = g.scene(Egg::Monolith) else { return };
+    if matches!(k, 1 | 3) {
+        if g.now < g.eggs.monolith.hush {
+            return;
+        }
+        g.eggs.monolith.hush = g.now + 0.8;
+    }
     match (k, s.step) {
         (0, TRIP) => arrive(g, s.who),
         (1, ROOM..ASLEEP) => {
@@ -172,11 +188,13 @@ pub(crate) fn handle(g: &mut Game, id: PlayerId, k: u8) {
         }
         // Le temps qu'il finisse son vers.
         (2, ROOM..ASLEEP) if s.step == ROOM || age > 3.2 => {
-            g.stage_egg(Egg::Monolith, s.step + 1, s.who, beyond::ROOM);
-            utter(g, SONG[usize::from(s.step - ROOM)]);
             if s.step + 1 == ASLEEP {
+                unlock(g, ASLEEP, s.who);
                 g.reward(id, 60, "Un gardien endormi");
+            } else {
+                g.stage_egg(Egg::Monolith, s.step + 1, s.who, beyond::ROOM);
             }
+            utter(g, SONG[usize::from(s.step - ROOM)]);
         }
         (3, ROOM..) => {
             // La première réplique, il l'a dite tout seul.
@@ -195,7 +213,7 @@ fn chat(g: &mut Game, line: &str) {
 pub(crate) fn answer(g: &mut Game, id: PlayerId, doubt: u8, k: u8) {
     let Some((s, _)) = g.scene(Egg::Monolith).filter(|s| (ROOM..ASLEEP).contains(&s.0.step)) else { return };
     if DOUBTS.get(usize::from(doubt)).is_some_and(|d| d.2 == k) {
-        g.stage_egg(Egg::Monolith, CONVINCED, s.who, beyond::ROOM);
+        unlock(g, CONVINCED, s.who);
         utter(g, "Imparable. Allez. Appelez-moi par mon vrai nom : il suffit d'avancer d'un cran.");
         g.reward(id, 60, "Un gardien convaincu");
     } else {
@@ -234,7 +252,7 @@ fn play(g: &mut Game, s: super::Scene, age: f32) {
         ROOM if at(2.0) => utter(g, "Bonsoir. La porte est fermée. C'est pour votre confort."),
         ROOM if at(6.5) => chat(g, MYSELF[0]),
         ROOM..ASLEEP if g.now >= g.eggs.monolith.patience => {
-            g.stage_egg(Egg::Monolith, CONVINCED, s.who, beyond::ROOM);
+            unlock(g, CONVINCED, s.who);
             utter(g, "Bon. Vous ne savez pas quoi dire, et moi non plus. C'est ouvert.");
         }
         ASLEEP.. if age >= LEAVING => beyond_it(g).into_iter().for_each(|id| release(g, id)),
@@ -252,6 +270,12 @@ fn play(g: &mut Game, s: super::Scene, age: f32) {
 
 fn close(g: &mut Game) {
     g.fold_egg(Egg::Monolith);
+    // Ce que l'on a oublié là-bas revient au pied de la pierre.
+    let here = stone(g) + vec3(2.6, 0.8, 0.0);
+    let left: Vec<_> = g.props.iter().filter(|p| p.there() && p.holder.is_none() && beyond(p.at)).map(|p| p.id).collect();
+    for id in left {
+        g.release_at(id, here, Vec3::ZERO, 0.0, None);
+    }
     g.eggs.monolith = Monolith { next: g.now + REST, ..Default::default() };
     for id in g.online() {
         drop_doubt(g, id);
@@ -378,6 +402,7 @@ mod tests {
             g.act(0, use_(1));
             g.act(0, Act::Answer((good + 1) % 4));
             assert_eq!(step(&g), Some(ROOM));
+            wait(&mut g, 1.0);
             g.eggs.monolith.asked = n;
             g.act(0, use_(1));
             g.act(0, Act::Answer(*good));
@@ -446,6 +471,46 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_lost_on_the_other_side() {
+        let mut g = day(2);
+        inside(&mut g);
+        // Milo est venu aussi, et lit la question quand Nina débranche l'œil.
+        put(&mut g, 1, beyond::ROOM + DOOR - Vec3::Z);
+        g.act(1, use_(1));
+        assert!(g.player(1).unwrap().question.is_some());
+        let mine = g.spawn_fleeting(Item::Pumpkin, at(&g, 0), 0.0);
+        g.take(0, mine);
+        let left = g.spawn_fleeting(Item::Pumpkin, beyond::ROOM + Vec3::Y, 0.0);
+        for _ in 0..4 {
+            put(&mut g, 0, beyond::ROOM + beyond::MEMORY - Vec3::Z);
+            wait(&mut g, 3.5);
+            g.act(0, use_(2));
+        }
+        assert!(step(&g) == Some(ASLEEP) && g.player(1).unwrap().question.is_none());
+        wait(&mut g, LEAVING + 1.0);
+        let here = stone(&g);
+        assert_eq!(g.player(0).unwrap().info.hold, Some(mine));
+        assert!(!beyond(at(&g, 0)) && g.prop(left).unwrap().at.distance(here) < 12.0, "{}", g.prop(left).unwrap().at);
+    }
+
+    #[test]
+    fn a_slow_line_does_not_bring_anyone_back() {
+        let mut g = day(1);
+        inside(&mut g);
+        // Une seconde durant, il se croit encore au pied de la pierre.
+        let was = stone(&g) + vec3(1.6, 0.0, 0.0);
+        for _ in 0..40 {
+            g.motion(0, Motion { at: was.to_array(), stance: Stance::Stand as u8, ..Default::default() });
+            g.step();
+        }
+        assert!(step(&g) == Some(ROOM) && beyond::in_room(at(&g, 0)));
+        // Puis la nouvelle arrive, et il marche dans la chambre.
+        let now = beyond::ROOM + ARRIVAL + Vec3::X;
+        g.motion(0, Motion { at: now.to_array(), stance: Stance::Stand as u8, ..Default::default() });
+        assert!(at(&g, 0).distance(now) < 0.01);
+    }
+
+    #[test]
     fn a_challenge_waits_for_the_dawn_to_end() {
         let mut g = day(1);
         g.next_flash = 0.0;
@@ -459,6 +524,7 @@ mod tests {
     #[test]
     fn it_rests_even_when_its_player_leaves() {
         let mut g = day(2);
+        g.calm = true;
         g.act(0, TOUCH);
         wait(&mut g, 3.0);
         g.leave(0);

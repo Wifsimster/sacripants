@@ -124,7 +124,8 @@ fn vanish(
             eye.pitch = if in_room(at) { -0.03 } else { 0.08 };
         }
         // Rattrapé après être tombé de la dalle : rien à voir de dehors.
-        let boards = in_rush(at) && tale(&party).is_some_and(|(_, age)| age < BOARDING + 1.0);
+        // Le voyage a pu commencer sans que l'on en sache encore rien : la pierre a l'air seulement ouverte.
+        let boards = in_rush(at) && tale(&party).is_some_and(|(s, age)| s.step == OPEN || age < BOARDING + 1.0);
         if boards {
             specks.sparks(door, 34, 3.2, 0xbfd8ff);
             specks.stars(door, 9, 0xffe9a0);

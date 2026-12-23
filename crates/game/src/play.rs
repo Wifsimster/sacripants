@@ -84,6 +84,8 @@ pub struct Player {
     pub(crate) body: RigidBodyHandle,
     /// Les positions reçues avant cet instant datent d'avant une téléportation.
     pub(crate) mute: f32,
+    /// Là où on vient de l'envoyer : jusqu'à cet instant, qui se dit loin de là n'en a pas encore eu vent.
+    pub(crate) sent: (Vec3, f32),
     /// La dernière fois qu'il a dit où il était.
     heard: f32,
     pub(crate) stun: f32,
@@ -503,6 +505,7 @@ impl Game {
             pace: 0.0,
             body,
             mute: 0.0,
+            sent: (Vec3::ZERO, 0.0),
             heard: 0.0,
             stun: 0.0,
             fx_until: 0.0,
@@ -596,9 +599,12 @@ impl Game {
         let now = self.now;
         let show = matches!(self.stage, Stage::Ceremony(_));
         let Some(p) = self.player_mut(id) else { return };
-        if !m.sane() || now < p.mute {
+        // Sur une liaison lente, la position d'avant le voyage arrive encore bien après lui.
+        let late = now < p.sent.1 && m.at().distance(p.sent.0) > 12.0;
+        if !m.sane() || now < p.mute || late {
             return;
         }
+        p.sent.1 = 0.0;
         if show {
             // Pendant la remise des prix, chacun reste à sa place : seuls les gestes comptent.
             (p.vel, p.pace, p.stance) = (Vec3::ZERO, 0.0, Stance::from_u8(m.stance).unwrap_or_default());
@@ -628,9 +634,10 @@ impl Game {
     }
 
     pub(crate) fn teleport(&mut self, id: PlayerId, at: Vec3, yaw: f32) {
-        let mute = self.now + 0.35;
+        let now = self.now;
         if let Some(p) = self.player_mut(id) {
-            (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
+            (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, now + 0.35, at.y);
+            p.sent = (at, now + 2.0);
             (p.info.seat, p.info.ride, p.stance) = (None, None, Stance::Stand);
         }
         self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
@@ -639,6 +646,11 @@ impl Game {
     /// Lâche tout : objet, copain, monture.
     pub(crate) fn let_go(&mut self, id: PlayerId) {
         self.drop_held(id, Vec3::ZERO);
+        self.untangle(id);
+    }
+
+    /// Lâche copain et monture, et garde ce qu'il a en main.
+    pub(crate) fn untangle(&mut self, id: PlayerId) {
         let Some(p) = self.player_mut(id) else { return };
         let (carry, by) = (p.info.carry.take(), p.info.by.take());
         p.info.ride = None;

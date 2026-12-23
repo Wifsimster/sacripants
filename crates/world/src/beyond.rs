@@ -43,10 +43,10 @@ pub fn in_room(at: Vec3) -> bool {
     let d = (at - ROOM).abs();
     d.x < SIZE.x + 0.5 && d.z < SIZE.z + 0.5 && d.y < SIZE.y + 1.0
 }
-/// Dans le couloir, ou en train d'en tomber.
+/// Dans le couloir, ou en train d'en tomber, aussi bas que ce soit.
 pub fn in_rush(at: Vec3) -> bool {
-    let d = (at - RUSH).abs();
-    d.x < 14.0 && d.z < 16.0 && d.y < 40.0
+    let d = at - RUSH;
+    d.x.abs() < 14.0 && d.z.abs() < 16.0 && d.y < 40.0
 }
 
 /// La chaise de celui qui déjeune, et celle qui attend en face : l'assise, et vers où elle regarde.

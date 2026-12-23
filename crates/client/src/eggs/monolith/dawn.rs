@@ -470,8 +470,8 @@ fn film(
             eye.glide(1.3);
             eye.fixed = None;
         }
-        // Le menu, lui, règle aussi l'ouverture.
-        if menu.page == Page::Play {
+        // Le titre et la cérémonie règlent aussi l'ouverture. Une pause, non.
+        if ours || menu.page == Page::Play {
             eye.fov = Eye::default().fov;
         }
     }
