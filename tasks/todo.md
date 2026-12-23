@@ -11,7 +11,7 @@ pour remplir leur carnet de bêtises. À la nuit tombée : remise de prix.
 - [x] Attraper les autres joueurs et les lancer
 - [x] Donner un coup de poing
 - [x] Anneau activable : iris, pupitre, signes à trouver sur l'île, grotte cachée derrière
-- [ ] semantic-release sur le dépôt privé `Wifsimster/sacripants` : la première version suit la fusion de la PR 3
+- [ ] semantic-release sur le dépôt privé `Wifsimster/sacripants` : la première version suit la fusion de la PR 4
 - [x] Quatre images pour donner envie, et la jaquette (`presentation`, `tools/affiche`)
 - [x] Menu
 - [x] La pêche, à fond
@@ -49,3 +49,5 @@ aux deux tiers de l'écran, sous une interface restée nette. Pas essayé sur un
 La version 1.0.0 n'est pas sortie avec la PR 1. Sans carte graphique, une image prend plus d'une seconde : le jeu se fermait
 avant d'avoir écrit ses photos. Et le stockage d'artefacts du compte, partagé entre tous ses dépôts, était plein.
 Le jeu attend maintenant ses photos, et le `.zip` passe d'une machine à l'autre par le cache du dépôt.
+Deuxième échec, après la PR 3 : la photo du menu était noire, prise avant la fin de la compilation des shaders. Le mode de
+vérification attend désormais qu'il n'en reste plus.

@@ -19,5 +19,6 @@
 - **Mesurer avant d'alléger.** La première image « légère » coupait ce qui semblait lourd et ne gagnait presque rien.
   Règle : les temps par passe de la carte graphique d'abord, le réglage ensuite.
 - **Attendre un fait, pas une durée.** « 1,5 s suffisent pour écrire la photo » était vrai ici et faux sur la machine de GitHub.
+  Et chercher **toutes** les durées du même essai d'un coup : « 4 s suffisent pour voir le menu » était la suivante.
 - **Simuler la machine de GitHub avant d'y envoyer 45 minutes de compilation** :
   `WGPU_BACKEND=dx12 WGPU_FORCE_FALLBACK_ADAPTER=1` puis `tools/publication/essai.ps1`.
