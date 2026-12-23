@@ -5,6 +5,7 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
 use game::{BodyId, CASSETTES, Hat, Looks, MAX_NAME, STATIONS, Stage};
@@ -21,10 +22,12 @@ use crate::look::specks::Specks;
 use crate::look::{Hour, Land, Paints};
 use crate::party::Party;
 use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, Wears, anyone};
+
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
 use crate::ui::{Face, Fonts, GOLD, Motion, Nudge, Order, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, plank, plural, row};
+use crate::voice::{Talk, friends, wave};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {
@@ -37,6 +40,8 @@ pub enum Page {
     Settings,
     /// Les touches du clavier et de la manette, depuis les réglages.
     Keys,
+    /// Le micro et les voix des autres, depuis les réglages aussi.
+    Voices,
     Play,
     Pause,
     /// Le choix de la musique, devant l'autoradio.
@@ -70,7 +75,7 @@ impl Menu {
     }
     /// La page d'où vient celle-ci.
     fn before(&self) -> Page {
-        if self.page == Page::Keys { Page::Settings } else { self.back }
+        if matches!(self.page, Page::Keys | Page::Voices) { Page::Settings } else { self.back }
     }
 }
 
@@ -107,6 +112,11 @@ enum Act {
     Image(i8),
     Music(i8),
     Sounds(i8),
+    Voices(i8),
+    /// Se parler au micro ou non, le micro d'après, et la voix de quelqu'un que l'on coupe ou que l'on rend.
+    Talks,
+    Mic,
+    Hush(u64),
     Updates,
     /// Passer à la nouvelle version, ou aller la chercher.
     Renew,
@@ -123,6 +133,22 @@ struct Invite;
 /// Ce que répond la page des touches quand on en change une.
 #[derive(Component)]
 struct Told;
+
+/// Dit si l'on entend cette personne.
+#[derive(Component)]
+struct Hushed(u64);
+
+/// Le nom du micro choisi.
+#[derive(Component)]
+struct Chosen;
+
+/// Ce que le jeu fait des voix, ou ce qui empêche le micro de s'ouvrir.
+#[derive(Component)]
+struct Promise;
+
+const PROMISE: &str = "Le micro n'est ouvert que pendant que l'on tient la touche, et seuls les gens tout près entendent. La voix passe \
+    par l'ordinateur de qui héberge la partie ; le jeu n'en garde rien.";
+const QUIET: u32 = 0x7a5c80;
 
 /// Une case de code sur le Minitel.
 #[derive(Component)]
@@ -150,7 +176,8 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>()
             .insert_resource(Settings::load())
             .add_observer(press)
-            .add_systems(Update, (typing, escape, follow, turn_page, news, live, choices, pose, window, pointer, ticks).chain());
+            .add_systems(Update, (typing, escape, follow, turn_page, news, live, choices, pose, window, pointer, ticks).chain())
+            .add_systems(Update, (hushes, trouble).after(turn_page));
     }
 }
 
@@ -161,7 +188,7 @@ pub fn playing(menu: Res<Menu>) -> bool {
 
 /// Vrai aussi pendant la pause : la partie, elle, continue.
 pub fn inside(menu: Res<Menu>) -> bool {
-    let set = matches!(menu.page, Page::Settings | Page::Keys);
+    let set = matches!(menu.page, Page::Settings | Page::Keys | Page::Voices);
     matches!(menu.page, Page::Play | Page::Pause | Page::Radio) || set && menu.back == Page::Pause
 }
 
@@ -173,7 +200,7 @@ fn press(
     mut menu: ResMut<Menu>,
     mut set: ResMut<Settings>,
     (mut party, mut hero): (ResMut<Party>, ResMut<Hero>),
-    (time, land, mut controls): (Res<Time>, Res<Land>, ResMut<Controls>),
+    (time, land, mut controls, mut talk): (Res<Time>, Res<Land>, ResMut<Controls>, ResMut<Talk>),
     mut exit: MessageWriter<AppExit>,
 ) {
     // Ce clic-là vient de servir à choisir une touche.
@@ -194,7 +221,7 @@ fn press(
                 hero.reset();
                 hero.settled = true;
             }
-            if p != Page::Keys {
+            if !matches!(p, Page::Keys | Page::Voices) {
                 menu.back = menu.page;
             }
             menu.page = p;
@@ -249,6 +276,10 @@ fn press(
         Act::Defaults => controls.reset(&mut set),
         Act::Music(d) => set.music = set.music.saturating_add_signed(d).min(10),
         Act::Sounds(d) => set.sounds = set.sounds.saturating_add_signed(d).min(10),
+        Act::Voices(d) => set.voices = set.voices.saturating_add_signed(d).min(10),
+        Act::Talks => set.talks = !set.talks,
+        Act::Mic => talk.turn(&mut set),
+        Act::Hush(tag) => talk.hush(tag),
         Act::Updates => set.updates = !set.updates,
         Act::Renew => {
             let ready = matches!(menu.update, Update::Ready { .. });
@@ -408,27 +439,32 @@ fn turn_page(
     menu: Res<Menu>,
     (land, library, paints, fonts, set): (Res<Land>, Res<Library>, Res<Paints>, Res<Fonts>, Res<Settings>),
     (mut eye, mut hero, mut pick, mut hour): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>),
-    (party, mut controls): (Res<Party>, ResMut<Controls>),
+    (party, mut controls, mut talk): (Res<Party>, ResMut<Controls>, ResMut<Talk>),
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
-    mut last: Local<Option<Page>>,
+    mut last: Local<Option<(Page, Friends)>>,
 ) {
-    if menu.photo || *last == Some(menu.page) {
+    // Quelqu'un arrive ou s'en va pendant que l'on règle les voix : la liste le suit.
+    let list: Friends = friends(&party).filter(|_| menu.page == Page::Voices).map(|p| (p.tag, p.name.clone())).collect();
+    if menu.photo || last.as_ref().is_some_and(|l| l.0 == menu.page && l.1 == list) {
         return;
     }
-    let was = last.replace(menu.page);
+    let was = last.replace((menu.page, list.clone())).map(|l| l.0);
     controls.hush();
     controls.forget();
     let outside = |p: Page| match p {
         Page::Title | Page::Join | Page::Me | Page::Book => true,
-        Page::Settings | Page::Keys => menu.back != Page::Pause,
+        Page::Settings | Page::Keys | Page::Voices => menu.back != Page::Pause,
         Page::Play | Page::Pause | Page::Radio => false,
     };
     for e in &roots {
         commands.entity(e).despawn();
     }
     pick.0 = 0;
+    if menu.page == Page::Voices && was != Some(Page::Voices) {
+        talk.look();
+    }
 
     if outside(menu.page) {
         if staged.is_empty() {
@@ -462,7 +498,35 @@ fn turn_page(
         eye.target = hero.walker.at + Vec3::Y * 1.35;
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
-    draw(&mut commands, &fonts, menu.page, party.stage().filter(|_| party.host));
+    draw(&mut commands, &fonts, menu.page, party.stage().filter(|_| party.host), &list);
+}
+
+/// Les autres joueurs : de quoi les reconnaître, et leur nom.
+type Friends = Vec<(u64, String)>;
+
+/// La page des voix dit ce qu'il en est des autres, et du micro que l'on a choisi.
+fn hushes(talk: Res<Talk>, set: Res<Settings>, mut all: Query<(AnyOf<(&Hushed, &Chosen)>, &mut Text)>) {
+    for ((hushed, _), mut text) in &mut all {
+        let now = match hushed {
+            Some(Hushed(tag)) if talk.hushes(*tag) => "En sourdine".to_string(),
+            Some(_) => "On l'entend".into(),
+            None => talk.chosen(&set),
+        };
+        if text.0 != now {
+            text.0 = now;
+        }
+    }
+}
+
+/// Un essai qui rate dit pourquoi, à la place du reste, jusqu'au suivant.
+fn trouble(talk: Res<Talk>, mut all: Query<(&mut Text, &mut TextColor), With<Promise>>) {
+    let (now, color) = talk.wrong.map_or((PROMISE, QUIET), |w| (w, RED));
+    for (mut text, mut paint) in &mut all {
+        if text.0 != now {
+            text.0 = now.into();
+            paint.0 = hex(color);
+        }
+    }
 }
 
 /// La nouvelle version arrive pendant qu'on joue ; elle s'annonce dans un coin du titre, sans rien déranger d'autre.
@@ -758,11 +822,13 @@ fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
         same(Cap::Of(Deed::Rod), "canne à pêche"),
         same(Cap::Of(Deed::Bag), "ranger dans la besace, ou l'ouvrir"),
         same(Cap::Moods, "gestes"),
+        same(Cap::Of(Deed::Talk), "à tenir : parler aux gens tout près"),
+        (Cap::Of(Deed::Chat), Say("écrire un message", "à tenir : une phrase toute faite")),
         same(Cap::Of(Deed::Book), "carnet"),
         same(Cap::Of(Deed::Map), "carte"),
         (Cap::Of(Deed::Zoom), Say("rapprocher ou éloigner la vue", "rapprocher ou éloigner la vue")),
     ];
-    let node = Node { position_type: PositionType::Absolute, right: px(70), top: px(210), padding: UiRect::all(px(30)), ..column(11.0) };
+    let node = Node { position_type: PositionType::Absolute, right: px(70), top: px(210), padding: UiRect::all(px(30)), ..column(8.0) };
     p.spawn((plank(node, PAPER, 30.0), Motion::new(1, vec2(1100.0, 0.0), 0.8), UiTransform::IDENTITY)).with_children(|p| {
         for (k, what) in list {
             p.spawn(row(16.0)).with_children(|p| {
@@ -802,8 +868,8 @@ fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
     });
 }
 
-/// `led` : où en est la partie que l'on mène, si c'est la nôtre.
-fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>) {
+/// `led` : où en est la partie que l'on mène, si c'est la nôtre. `list` : les autres joueurs, pour régler leurs voix.
+fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, list: &Friends) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
         flex_direction: FlexDirection::Column,
@@ -894,7 +960,8 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>) {
                     toggle(p, &mut m, "Mise à jour automatique", |_, s, _| yes(s.updates), Act::Updates);
                     p.spawn(Node { height: px(8), ..default() });
                     p.spawn(row(18.0)).with_children(|p| {
-                        m.small(p, "Les touches", Act::Go(Page::Keys));
+                        m.small(p, "Touches", Act::Go(Page::Keys));
+                        m.small(p, "Voix", Act::Go(Page::Voices));
                         m.small(p, "Retour", Act::Back);
                     });
                 });
@@ -903,6 +970,9 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>) {
         }
         Page::Keys => {
             commands.spawn(screen(left)).with_children(|p| commands_page(p, &mut m));
+        }
+        Page::Voices => {
+            commands.spawn(screen(left)).with_children(|p| voices_page(p, &mut m, list));
         }
         Page::Radio => {
             commands.spawn(screen(left)).with_children(|p| {
@@ -979,7 +1049,7 @@ fn commands_page(p: &mut ChildSpawnerCommands, m: &mut Maker) {
                 p.spawn((f.text("", 24.0, PLUM), Told));
             });
             p.spawn(f.text(
-                "Les flèches font toujours marcher, la croix fait des gestes et ouvre la besace, et une touche déjà prise s'échange.",
+                "Les flèches font toujours marcher. La croix fait des gestes et ouvre la besace ; tenue vers le haut, elle propose des phrases. Une touche déjà prise s'échange.",
                 21.0,
                 0x7a5c80,
             ));
@@ -989,7 +1059,7 @@ fn commands_page(p: &mut ChildSpawnerCommands, m: &mut Maker) {
                 m.small(p, "Tout remettre", Act::Defaults);
             });
         });
-        p.spawn(column(7.0)).with_children(|p| {
+        p.spawn(column(4.0)).with_children(|p| {
             p.spawn(row(12.0)).with_children(|p| {
                 for (wide, name) in [(330.0, ""), (190.0, "Clavier"), (110.0, "Manette")] {
                     p.spawn(Node { width: px(wide), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
@@ -1001,6 +1071,57 @@ fn commands_page(p: &mut ChildSpawnerCommands, m: &mut Maker) {
                 m.deed(p, k, way);
             }
         });
+    });
+}
+
+/// Le micro, la force des voix, et ceux que l'on préfère ne pas entendre.
+fn voices_page(p: &mut ChildSpawnerCommands, m: &mut Maker, list: &Friends) {
+    let f = m.f;
+    p.spawn(sheet(740.0)).with_children(|p| {
+        p.spawn(f.label("Les voix", 54.0, RED));
+        toggle(p, m, "Se parler au micro", |_, s, _| yes(s.talks), Act::Talks);
+        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(18.0) }).with_children(|p| {
+            p.spawn(f.big("Micro", 28.0, PLUM));
+            let k = m.n;
+            m.n += 1;
+            // Le nom entier, sur deux lignes s'il le faut : c'est à la fin que deux micros diffèrent.
+            let node = Node { width: px(560), min_height: px(54), padding: UiRect::axes(px(16), px(6)), ..default() };
+            let motion = Motion::new(k + 1, vec2(-900.0, 0.0), 0.0);
+            p.spawn(button(node, Face(PAPER, GOLD), 20.0, k, motion, Act::Mic)).with_children(|p| {
+                p.spawn((f.big("", 22.0, PLUM), Chosen)).insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
+            });
+        });
+        m.stepper(p, "Force des voix", |_, s, _| s.voices.to_string(), Act::Voices);
+        let round = BorderRadius::all(px(18));
+        let node = Node { padding: UiRect::axes(px(20), px(12)), border_radius: round, ..column(9.0) };
+        p.spawn((node, BackgroundColor(hex(SHADE)))).with_children(|p| {
+            p.spawn(row(12.0)).with_children(|p| {
+                p.spawn(f.text("Pour essayer ici, tenez", 24.0, PLUM));
+                cap(p, Cap::Of(Deed::Talk));
+                p.spawn(f.text("et dites quelque chose.", 24.0, PLUM));
+                wave(p, None, 30.0, RED);
+            });
+            p.spawn((f.text(PROMISE, 21.0, QUIET), Promise));
+        });
+        if !list.is_empty() {
+            // Sept noms au plus, serrés : la page tient toujours à l'écran.
+            p.spawn(column(8.0)).with_children(|p| {
+                p.spawn(f.text("En sourdine, on ne reçoit plus ni sa voix, ni ses messages.", 21.0, 0x7a5c80));
+                for (tag, name) in list {
+                    p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(18.0) }).with_children(|p| {
+                        p.spawn(f.label(name, 26.0, PLUM));
+                        let k = m.n;
+                        m.n += 1;
+                        let node = Node { width: px(210), height: px(44), ..default() };
+                        let motion = Motion::new(k + 1, vec2(-900.0, 0.0), 0.0);
+                        p.spawn(button(node, Face(PAPER, GOLD), 18.0, k, motion, Act::Hush(*tag))).with_children(|p| {
+                            p.spawn((f.big("", 23.0, PLUM), Hushed(*tag)));
+                        });
+                    });
+                }
+            });
+        }
+        m.small(p, "Retour", Act::Back);
     });
 }
 
@@ -1162,9 +1283,10 @@ mod tests {
         app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Font>().init_asset::<Image>();
         let fonts = Fonts::from_world(app.world_mut());
         let pages = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Keys, Page::Play, Page::Pause, Page::Radio];
-        for page in pages {
+        let list = vec![(1, "Milo".to_string()), (4, "Zoé".into())];
+        for page in pages.into_iter().chain([Page::Voices]) {
             for led in [None, Some(&Stage::Lobby)] {
-                draw(&mut app.world_mut().commands(), &fonts, page, led);
+                draw(&mut app.world_mut().commands(), &fonts, page, led, &list);
                 app.world_mut().flush();
             }
         }

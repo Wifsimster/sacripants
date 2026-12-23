@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
+use bevy::text::LineBreak;
 use bevy::window::PrimaryWindow;
 use game::{BodyId, Event, FlashKind, GATES, Stage};
 
@@ -11,6 +12,7 @@ use crate::look::Land;
 use crate::menu::{Menu, Page};
 use crate::party::{Heard, Party, folk};
 use crate::ui::{DEEP, Fonts, GOLD, PAPER, PLUM, RED, hex};
+use crate::voice::Talk;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum From {
@@ -42,6 +44,10 @@ impl Bubbles {
     /// Ce que dit quelqu'un, et depuis combien de secondes.
     pub fn speech(&self, id: BodyId) -> Option<(&str, f32)> {
         self.all.get(&From::Body(id)).map(|b| (b.text.as_str(), self.now - b.since))
+    }
+    /// Une bulle est affichée au-dessus de cette tête.
+    pub fn shows(&self, id: BodyId) -> bool {
+        self.all.contains_key(&From::Body(id))
     }
     pub fn say(&mut self, id: BodyId, text: &str) {
         self.put(From::Body(id), text);
@@ -89,7 +95,7 @@ impl Plugin for LabelsPlugin {
 
 fn listen(
     time: Res<Time>,
-    party: Res<Party>,
+    (party, talk): (Res<Party>, Res<Talk>),
     mut heard: MessageReader<Heard>,
     mut all: ResMut<Bubbles>,
     mut race: ResMut<Racing>,
@@ -99,6 +105,7 @@ fn listen(
     for Heard(e) in heard.read() {
         match e {
             Event::Say { who, text } => all.say(*who, text),
+            Event::Chat { player, text } if !talk.mutes(&party, *player) => all.say(*player as BodyId, text),
             Event::Shout { at, text } => all.shout(Vec3::from(*at), text),
             Event::Snore { at } => all.shout(Vec3::from(*at) + Vec3::Y * 0.9, "Zzzz…"),
             Event::Checkpoint { player, k } if *player == party.me => race.0 = ((*k as usize) < GATES.len()).then_some(*k),
@@ -116,20 +123,20 @@ fn listen(
 }
 
 /// De la scène à l'écran, dans les unités de l'interface.
-struct Lens<'a> {
+pub struct Lens<'a> {
     cam: &'a Camera,
-    at: &'a GlobalTransform,
+    pub at: &'a GlobalTransform,
     k: f32,
-    size: Vec2,
+    pub size: Vec2,
 }
 
 impl Lens<'_> {
-    fn see(&self, p: Vec3) -> Option<Vec2> {
+    pub fn see(&self, p: Vec3) -> Option<Vec2> {
         self.cam.world_to_viewport(self.at, p).ok().map(|v| v / self.k)
     }
 }
 
-fn lens<'a>(
+pub fn lens<'a>(
     cam: &'a Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     ui: &UiScale,
     window: &Query<&Window, With<PrimaryWindow>>,
@@ -190,7 +197,8 @@ fn bubbles(
                         BorderColor::all(hex(PLUM)),
                     ))
                     .with_children(|p| {
-                        p.spawn(fonts.text(&b.text, 23.0, PLUM));
+                        // Un mot sans fin se coupe au bord de la bulle.
+                        p.spawn(fonts.text(&b.text, 23.0, PLUM)).insert(TextLayout::new(Justify::Left, LineBreak::WordOrCharacter));
                     });
                 })
                 .id()
@@ -210,7 +218,7 @@ fn bubbles(
 }
 
 /// Les noms et les bulles passent derrière les fiches et les pages.
-const BEHIND: GlobalZIndex = GlobalZIndex(-1);
+pub const BEHIND: GlobalZIndex = GlobalZIndex(-1);
 
 /// Le nom d'un copain, au-dessus de sa tête.
 #[derive(Component)]

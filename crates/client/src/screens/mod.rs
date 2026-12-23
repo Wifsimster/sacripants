@@ -32,6 +32,7 @@ use crate::settings::Settings;
 use crate::sound::{Beep, Jingle};
 use crate::stroll::Hero;
 use crate::ui::{Fonts, GOLD, hex};
+use crate::voice::Talk;
 
 /// Devant tout le reste, sauf les mots du dehors.
 const FRONT: GlobalZIndex = GlobalZIndex(40);
@@ -273,7 +274,7 @@ fn read_pad(hands: &mut Hands, writes: bool, pointer: &mut Vec2, scale: f32) -> 
 /// Retient le courrier, et referme l'écran de ceux qui viennent de se faire attraper.
 fn listen(
     time: Res<Time>,
-    (party, hero): (Res<Party>, Res<Hero>),
+    (party, hero, talk): (Res<Party>, Res<Hero>, Res<Talk>),
     (mut hud, mut screens): (ResMut<Hud>, ResMut<Screens>),
     mut heard: MessageReader<Heard>,
 ) {
@@ -283,7 +284,7 @@ fn listen(
     hey |= screens.open.as_ref().is_some_and(|o| o.at.distance(hero.walker.at) > DRAGGED);
     for Heard(e) in heard.read() {
         match e {
-            Event::Mail { player, text } => {
+            Event::Mail { player, text } if !talk.mutes(&party, *player) => {
                 screens.mail.push((party.name(*player).into(), text.clone()));
                 // Le Minitel compte les messages pour savoir s'il en est arrivé : on en jette beaucoup, mais rarement.
                 if screens.mail.len() > 60 {

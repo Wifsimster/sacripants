@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use game::{Act, ClientMsg, Looks, ServerMsg, Snap, VERSION, decode, encode};
+use game::{Act, Aired, ClientMsg, Hurried, Looks, ServerMsg, VERSION, decode, encode};
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, RecvStream, SendStream, VarInt},
@@ -156,12 +156,15 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
                         break End::Cut { met };
                     }
                 }
-                Some(Up::Motion(m)) => drop(conn.send_datagram(encode(&m).into())),
+                Some(Up::Motion(m)) => drop(conn.send_datagram(encode(&Hurried::Motion(m)).into())),
+                Some(Up::Voice(v)) => drop(conn.send_datagram(encode(&Hurried::Voice(v)).into())),
                 None => break End::Quit,
             },
             // Une connexion fermée se remarque aussi par `frames`, qui livre d'abord ce qui était déjà arrivé.
-            Ok(bytes) = conn.read_datagram() => if let Some(s) = decode::<Snap>(&bytes).filter(Snap::sane) {
-                link.tell(Down::Snap(s));
+            Ok(bytes) = conn.read_datagram() => match decode::<Aired>(&bytes).filter(Aired::sane) {
+                Some(Aired::Snap(s)) => link.tell(Down::Snap(s)),
+                Some(Aired::Voice(who, v)) => link.voices.push(who, v),
+                None => {}
             },
         }
     };

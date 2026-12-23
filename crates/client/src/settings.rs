@@ -40,6 +40,12 @@ pub struct Settings {
     /// Volumes, de 0 à 10.
     pub music: u8,
     pub sounds: u8,
+    pub voices: u8,
+    /// On se parle au micro. Non : rien ne s'entend, et le micro ne s'ouvre jamais.
+    pub talks: bool,
+    /// L'identifiant du micro, et son nom pour quand il n'est pas branché ; vides pour celui de Windows.
+    pub mic: String,
+    pub mic_name: String,
     /// Les clins d'œil déjà trouvés, toutes parties confondues.
     pub found: BTreeSet<u8>,
     /// La plus belle prise de chaque espèce, en centimètres, toutes parties confondues.
@@ -79,6 +85,10 @@ impl Default for Settings {
             image: 1,
             music: 6,
             sounds: 8,
+            voices: 8,
+            talks: true,
+            mic: String::new(),
+            mic_name: String::new(),
             found: BTreeSet::new(),
             catches: BTreeMap::new(),
             won: BTreeSet::new(),
@@ -143,7 +153,7 @@ impl Settings {
         }
         (self.sense, self.stick) = (self.sense.clamp(5, 500), self.stick.clamp(5, 500));
         self.image = self.image.min(2);
-        (self.music, self.sounds) = (self.music.min(10), self.sounds.min(10));
+        (self.music, self.sounds, self.voices) = (self.music.min(10), self.sounds.min(10), self.voices.min(10));
         self.name = self.name.chars().take(MAX_NAME).collect();
         self.looks = self.looks.honest();
         if !LENGTHS.contains(&self.minutes) {

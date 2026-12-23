@@ -42,6 +42,8 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | Clic droit | LT | lancer ce qu'on tient ; boule de neige |
 | R | Y | sortir la canne à pêche : garder le clic (ou RT) pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
 | G | croix vers le bas | ranger dans la besace ce qu'on tient, ou l'ouvrir les mains vides |
+| V, à tenir | RB, à tenir | parler au micro aux gens tout près |
+| T | le haut de la croix, tenu | écrire un message à tout le monde ; une roue de phrases toutes faites à la manette |
 | 1 à 6 | la croix | gestes |
 | Tab, C | Vue, LB | carnet, carte |
 | E devant la borne, le Minitel ou le cube | X | y jouer en plein écran ; Échap (ou Vue) pour revenir au village |
@@ -50,9 +52,15 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | Échap | Menu | pause |
 | F11, F12 | | plein écran, photo |
 
-Presque tout se change dans **Réglages, Les touches** : chaque touche et chaque bouton, la sensibilité de la souris et du
+Presque tout se change dans **Réglages, Touches** : chaque touche et chaque bouton, la sensibilité de la souris et du
 stick, les vibrations. Les bulles du jeu montrent toujours la vraie touche, ou le bouton si l'on tient la manette. Il n'y a
-que deux choses à écrire au clavier : son nom, et le code d'un ami pour le rejoindre.
+que deux choses à écrire forcément au clavier : son nom, et le code d'un ami pour le rejoindre.
+
+**Se parler.** Tenir V ouvre le micro, le lâcher le ferme : le jeu n'écoute jamais autrement, et un témoin rouge dit qui entend.
+La voix vient de là où l'on est, faiblit avec la distance et se tait à vingt mètres. Elle passe par l'ordinateur de la personne
+qui a créé la partie, qui la transmet sans la garder, et rien ne part quand il n'y a personne tout près. **Réglages, Voix**
+choisit le micro et la force des voix, permet de s'essayer sans que personne n'entende, et met quelqu'un en sourdine : on ne
+reçoit plus ni sa voix, ni ses messages, même s'il revient sous un autre nom.
 
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
 

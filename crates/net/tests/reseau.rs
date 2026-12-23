@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use game::robot::{Ground, Robot};
 use game::*;
-use net::{Code, Down, EndpointAddr, Link, Profile, Reach, Status};
+use net::{Code, Down, EndpointAddr, Link, Profile, Reach, Slice, Status};
 use world::Island;
 
 fn island() -> Arc<Island> {
@@ -196,4 +196,128 @@ fn silent_strangers_do_not_block_the_door() {
         (stranger, held)
     });
     expect(&mut join(1, &(addr, code)), "accueil", seat);
+}
+
+/// Parle jusqu'à ce que tous ceux qui le doivent aient entendu vingt trames, et rend ce que chacun a entendu. Une machine à
+/// la peine y met le temps qu'il lui faut ; personne à attendre : une seconde de paroles suffit.
+fn chatter<const N: usize>(from: &Link, who: PlayerId, nth: &mut u16, size: usize, ears: [(&Link, bool); N]) -> [usize; N] {
+    let (mouth, voices, start) = (from.mouth(), ears.map(|e| e.0.voices()), Instant::now());
+    let mut heard = [0; N];
+    for k in 0.. {
+        mouth.say(Voice { nth: *nth, sound: vec![k as u8; size] });
+        *nth += 1;
+        thread::sleep(Duration::from_millis(20));
+        for (n, v) in heard.iter_mut().zip(&voices) {
+            *n += matches!(v.pop(who), Some(Slice::Sound(s)) if s.len() == size) as usize;
+        }
+        let done = heard.iter().zip(&ears).all(|(n, e)| !e.1 || *n >= 20);
+        if k >= 50 && done || start.elapsed() > Duration::from_secs(20) {
+            break;
+        }
+    }
+    heard
+}
+
+#[test]
+fn voices_reach_the_neighbours_and_nobody_else() {
+    let (mut host, addr) = open_host();
+    let mut near = join(1, &addr);
+    let mut far = join(2, &addr);
+    let ids = [expect(&mut near, "accueil", seat), expect(&mut far, "accueil", seat)];
+    let stand = |link: &Link, x: f32| link.motion(Motion { at: [x, 5.0, 40.0], ..Motion::default() });
+    let place = |host: &mut Link, at: [(&Link, f32); 2]| {
+        // Ce qui attend d'être lu date d'avant : qui revient n'est plus là où on l'avait laissé.
+        while host.poll().is_some() {}
+        let mut there = [false; 2];
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            stand(host, 0.0);
+            at.iter().for_each(|(l, x)| stand(l, *x));
+            thread::sleep(Duration::from_millis(20));
+            while let Some(d) = host.poll() {
+                let Down::Snap(s) = d else { continue };
+                for k in 0..2 {
+                    there[k] |=
+                        s.poses.iter().any(|p| p.id == ids[k] as BodyId && p.at().distance(world::glam::vec3(at[k].1, 5.0, 40.0)) < 0.5);
+                }
+            }
+            if there == [true; 2] {
+                return;
+            }
+        }
+        panic!("chacun à sa place : {there:?}");
+    };
+    place(&mut host, [(&near, 6.0), (&far, 60.0)]);
+    let (mut from_near, mut from_host) = (0, 0);
+    let [h, f] = chatter(&near, ids[0], &mut from_near, 60, [(&host, true), (&far, false)]);
+    assert!(h >= 20 && f == 0, "l'hôte en entend {h}, le lointain {f}");
+    let [n, f] = chatter(&host, 0, &mut from_host, 60, [(&near, true), (&far, false)]);
+    assert!(n >= 20 && f == 0, "l'invité en entend {n}, le lointain {f}");
+
+    // Il s'approche, et l'invité lui parle en passant par l'hôte.
+    place(&mut host, [(&near, 6.0), (&far, 14.0)]);
+    let [h, f] = chatter(&near, ids[0], &mut from_near, 60, [(&host, true), (&far, true)]);
+    assert!(h >= 20 && f >= 20, "à portée : {h} et {f}");
+    // Une trame trop grosse n'est relayée à personne, et ne coupe rien.
+    assert_eq!(chatter(&near, ids[0], &mut from_near, 400, [(&host, false), (&far, false)]), [0, 0]);
+    // Parti, puis revenu à la même place : sa numérotation repart de zéro.
+    drop(near);
+    let mut near = join(1, &addr);
+    assert_eq!(expect(&mut near, "retour", seat), ids[0]);
+    place(&mut host, [(&near, 6.0), (&far, 14.0)]);
+    let [h, f] = chatter(&near, ids[0], &mut 0, 60, [(&host, true), (&far, true)]);
+    assert!(h >= 20 && f >= 20, "de retour : {h} et {f}");
+}
+
+#[test]
+fn an_open_mouth_does_not_keep_the_party() {
+    let (mut host, addr) = open_host();
+    let mut guest = join(1, &addr);
+    expect(&mut guest, "accueil", seat);
+    expect(&mut host, "arrivée", |d| state(d).filter(|s| s.players.len() == 2).map(|_| ()));
+    let mouth = guest.mouth();
+    drop(guest);
+    expect(&mut host, "départ", |d| state(d).filter(|s| s.players.len() == 1).map(|_| ()));
+    mouth.say(Voice { nth: 0, sound: vec![1; 60] });
+}
+
+#[test]
+fn a_flood_is_shown_out() {
+    let (mut host, addr) = open_host();
+    let mut guest = join(1, &addr);
+    expect(&mut guest, "accueil", seat);
+    expect(&mut host, "arrivée", |d| state(d).filter(|s| s.players.len() == 2).map(|_| ()));
+    let (mouth, start) = (guest.mouth(), Instant::now());
+    let out = loop {
+        (0..500).for_each(|_| mouth.say(Voice { nth: 0, sound: vec![1; 60] }));
+        thread::sleep(Duration::from_millis(5));
+        let gone = std::iter::from_fn(|| host.poll()).any(|d| state(&d).is_some_and(|s| s.players.len() == 1));
+        if gone || start.elapsed() > Duration::from_secs(20) {
+            break gone;
+        }
+    };
+    assert!(out, "il inonde l'hôte depuis vingt secondes, et il est encore là");
+}
+
+/// On reconnaît quelqu'un quand il revient, même sous un autre nom ; rien de ce qui circule ne vient de son jeton.
+#[test]
+fn one_is_known_again_under_another_name() {
+    let (mut host, addr) = open_host();
+    let mut guest = join(1, &addr);
+    let me = expect(&mut guest, "accueil", seat);
+    let tag = |s: &State, name: &str| s.players.iter().find(|p| p.name == name).map(|p| (p.id, p.tag));
+    let first = expect(&mut host, "arrivée", |d| tag(state(d)?, "Joueur 1"));
+    assert_eq!(first.0, me);
+    drop(guest);
+    expect(&mut host, "départ", |d| state(d).filter(|s| s.players.len() == 1).map(|_| ()));
+    // Un autre prend sa place, et il en trouve une nouvelle.
+    let mut other = join(2, &addr);
+    assert_eq!(expect(&mut other, "accueil", seat), me);
+    let mut back = net::join_addr(Profile { name: "Personne".into(), ..profile(1) }, Reach::Loopback, addr.0.clone(), addr.1.clone());
+    let seat = expect(&mut back, "retour", seat);
+    assert_ne!(seat, me);
+    let (them, again) = expect(&mut host, "retour", |d| state(d).and_then(|s| Some((tag(s, "Joueur 2")?, tag(s, "Personne")?))));
+    assert_eq!(again, (seat, first.1));
+    assert_ne!(them.1, first.1);
+    assert!(![1u8, 2].iter().any(|t| u64::from_le_bytes([t + 1; 8]) == first.1));
 }

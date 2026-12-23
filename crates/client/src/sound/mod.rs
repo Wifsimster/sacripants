@@ -102,7 +102,7 @@ impl Plugin for SoundPlugin {
 }
 
 /// De la puissance réglée (0 à 10) à l'amplitude : l'oreille compte en rapports, pas en différences.
-fn gain(level: u8) -> f32 {
+pub fn gain(level: u8) -> f32 {
     (level as f32 / 10.0).powf(1.7)
 }
 
@@ -159,6 +159,12 @@ fn scale(noise: Noise) -> f32 {
     }
 }
 
+/// Les oreilles, à un mètre l'une de l'autre, et croisées : ce rodio-là joue plus fort du côté le plus éloigné du son. Un
+/// essai le mesure, et dira quand il ne faudra plus les croiser.
+pub fn ears() -> SpatialListener {
+    SpatialListener { left_ear_offset: Vec3::X * 0.5, right_ear_offset: Vec3::X * -0.5 }
+}
+
 /// Fait entendre tout ce qui a été demandé pendant cette image.
 fn emit(
     mut commands: Commands,
@@ -213,6 +219,41 @@ fn speak(commands: &mut Commands, source: Handle<AudioSource>, at: Option<Vec3>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// L'énergie qui sort à gauche et à droite pour un son posé là, donné à rodio comme Bevy le fait. Rien ne se joue.
+    fn sides(ears: &SpatialListener, at: Vec3, far: f32) -> Vec2 {
+        use rodio::source::{SineWave, Source};
+        let two = std::num::NonZero::new(2).unwrap();
+        let (mixer, out) = rodio::mixer::mixer(two, std::num::NonZero::new(48_000).unwrap());
+        let place = |v: Vec3| -> [f32; 3] { (v * far).into() };
+        let player = rodio::SpatialPlayer::connect_new(&mixer, place(at), place(ears.left_ear_offset), place(ears.right_ear_offset));
+        player.append(SineWave::new(440.0).take_duration(std::time::Duration::from_millis(200)));
+        let all: Vec<f32> = out.take(9600).collect();
+        assert_eq!(all.len(), 9600);
+        let side = |k: usize| all.iter().skip(k).step_by(2).map(|s| s * s).sum::<f32>();
+        vec2(side(0), side(1))
+    }
+
+    /// On regarde vers -Z : la gauche est vers -X.
+    #[test]
+    fn a_sound_on_the_left_is_heard_on_the_left() {
+        for far in [NEAR, FAR, 0.075] {
+            for d in [1.0, 4.0, 12.0, 30.0] {
+                for ahead in [0.0, -3.0, 3.0] {
+                    let heard = |x: f32| sides(&ears(), vec3(x, 0.0, ahead), far);
+                    let (left, right) = (heard(-d), heard(d));
+                    assert!(left.x > left.y * 1.2, "à {d} m à gauche : {left}");
+                    assert!(right.y > right.x * 1.2, "à {d} m à droite : {right}");
+                }
+            }
+            let front = sides(&ears(), vec3(0.0, 0.0, -5.0), far);
+            assert!((front.x / front.y - 1.0).abs() < 0.01, "en face : {front}");
+        }
+        // Avec des oreilles à l'endroit, c'est l'inverse. Le jour où ceci échoue, rodio s'est corrigé : on décroise.
+        let plain = sides(&SpatialListener::new(1.0), vec3(-4.0, 0.0, 0.0), NEAR);
+        println!("oreilles à l'endroit, son à gauche : {plain} ; croisées : {}", sides(&ears(), vec3(-4.0, 0.0, 0.0), NEAR));
+        assert!(plain.y > plain.x * 1.2, "{plain}");
+    }
 
     #[test]
     fn volume_follows_the_ear() {

@@ -27,6 +27,7 @@ pub mod records;
 pub mod roads;
 pub mod robot;
 mod sane;
+pub mod talk;
 mod wheels;
 mod wonders;
 
@@ -49,12 +50,13 @@ pub use pranks::{PRANKS, Prank};
 pub use prizes::{PRIZES, Prize, Tier, What};
 pub use radio::{CASSETTES, STATIONS, Station, program};
 pub use records::Record;
+pub use talk::{Aired, Hurried, Voice};
 pub use wheels::{KARTS, kart};
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 12;
+pub const VERSION: u16 = 13;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -568,6 +570,8 @@ pub enum Act {
     Skip(u16),
     /// Réservé à l'hôte : arrête d'enchaîner les journées et retrouve tout le monde avant le départ.
     Lobby,
+    /// Un mot écrit, pour tout le monde.
+    Chat(String),
 }
 
 /// Ce qu'un invité envoie.
@@ -630,6 +634,9 @@ pub struct Line {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PlayerInfo {
     pub id: PlayerId,
+    /// Le même à chaque retour, sous n'importe quel nom et à n'importe quelle place, et différent d'une partie à l'autre.
+    /// L'hôte le tire du jeton, qui ne s'y lit pas : cela sert à reconnaître quelqu'un, pas à se faire passer pour lui.
+    pub tag: u64,
     pub name: String,
     pub looks: Looks,
     pub online: bool,
@@ -1193,6 +1200,11 @@ pub enum Event {
     },
     Joined(PlayerId),
     Left(PlayerId),
+    /// Un joueur écrit à tout le monde.
+    Chat {
+        player: PlayerId,
+        text: String,
+    },
 }
 
 /// À qui s'adresse un message.

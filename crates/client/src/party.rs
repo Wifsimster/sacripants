@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 use game::{Act, BodyId, Event, FOLK, Mood, Motion, PlayerId, PlayerInfo, Pose, STEP, ServerMsg, Snap, Stage, Stance, State};
-use net::{Code, Down, Link, Profile, Reach, Status};
+use net::{Code, Down, Link, Mouth, Profile, Reach, Status, Voices};
 
 use crate::look::{Hour, Land};
 use crate::settings::Settings;
@@ -121,6 +121,13 @@ impl Party {
         if let Some(l) = &self.link {
             l.motion(m);
         }
+    }
+    /// De quoi parler aux autres, et de quoi les entendre.
+    pub fn mouth(&self) -> Option<Mouth> {
+        self.link.as_ref().map(Link::mouth)
+    }
+    pub fn voices(&self) -> Option<Voices> {
+        self.link.as_ref().map(Link::voices)
     }
     pub fn me(&self) -> Option<&PlayerInfo> {
         self.state.as_ref()?.player(self.me)

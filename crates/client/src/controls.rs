@@ -38,6 +38,8 @@ pub enum Deed {
     Map,
     Zoom,
     Bag,
+    Talk,
+    Chat,
     // ------------ les menus
     Up,
     Down,
@@ -70,7 +72,8 @@ pub struct Way {
 impl Way {
     /// Un bouton de manette peut s'en charger. Pour marcher, il faut un stick.
     pub fn presses(&self) -> bool {
-        !matches!(self.deed, Deed::Ahead | Deed::Back | Deed::Left | Deed::Right | Deed::Tiptoe)
+        // Écrire à la manette, c'est la roue des phrases, et la croix l'ouvre toujours.
+        !matches!(self.deed, Deed::Ahead | Deed::Back | Deed::Left | Deed::Right | Deed::Tiptoe | Deed::Chat)
     }
 }
 
@@ -78,7 +81,7 @@ const fn way(deed: Deed, name: &'static str, key: Option<Touch>, pad: Option<Gam
     Way { deed, name, key, pad }
 }
 
-pub const WAYS: [Way; 16] = {
+pub const WAYS: [Way; 18] = {
     use GamepadButton as P;
     use KeyCode::*;
     use Touch::{Key as K, Mouse as M};
@@ -99,6 +102,8 @@ pub const WAYS: [Way; 16] = {
         way(Deed::Map, "Carte", Some(K(KeyC)), Some(P::LeftTrigger)),
         way(Deed::Zoom, "Rapprocher la caméra", None, Some(P::RightThumb)),
         way(Deed::Bag, "Besace", Some(K(KeyG)), Some(P::DPadDown)),
+        way(Deed::Talk, "Parler aux proches (tenir)", Some(K(KeyV)), Some(P::RightTrigger)),
+        way(Deed::Chat, "Écrire un message", Some(K(KeyT)), None),
     ]
 };
 
@@ -451,6 +456,8 @@ pub struct Controls {
     numb: u32,
     /// Ce que la page des réglages a à dire.
     pub note: String,
+    /// On écrit un message : le clavier et la manette ne font plus rien d'autre.
+    pub writing: bool,
 }
 
 impl Default for Controls {
@@ -477,6 +484,7 @@ impl Default for Controls {
             again: 0.0,
             numb: 0,
             note: String::new(),
+            writing: false,
         }
     }
 }
@@ -506,6 +514,10 @@ impl Controls {
     pub fn pad_any(&self) -> bool {
         self.struck != 0
     }
+    /// La croix est tenue, par une branche qui ne sert pas déjà à autre chose.
+    pub fn crossed(&self) -> bool {
+        CROSS.iter().any(|b| self.pad_down(*b) && !self.binds.pads.contains(&Some(*b)))
+    }
     /// Une direction, à la croix ou au stick : tenue, et tout juste prise.
     pub fn lean(&self, b: GamepadButton) -> (bool, bool) {
         let k = CROSS.iter().position(|c| *c == b).unwrap_or(0);
@@ -514,6 +526,11 @@ impl Controls {
     /// Cet appui a servi : rien d'autre ne doit y répondre.
     pub fn eat(&mut self) {
         (self.hit, self.struck, self.leant, self.number, self.mood) = (0, 0, 0, None, None);
+    }
+    /// Plus rien n'est enfoncé ni poussé, le temps de cette image.
+    pub fn still(&mut self) {
+        self.eat();
+        (self.down, self.held, self.leans, self.walk, self.gaze) = (0, 0, 0, Vec2::ZERO, Vec2::ZERO);
     }
     /// Une page s'ouvre : on courait peut-être, ce n'est pas une raison pour la faire défiler.
     pub fn forget(&mut self) {
@@ -589,6 +606,7 @@ impl Controls {
         let pad = |d: Deed| match self.button(d) {
             Some(b) => drawn(b),
             None if walks => Glyph::Stick("L"),
+            None if d == Deed::Chat => drawn(GamepadButton::DPadUp),
             None => Glyph::Nothing,
         };
         let waits = |d: Deed, side: bool| matches!(self.ear, Ear::Open(k, s) if WAYS[k].deed == d && s == side);
@@ -652,17 +670,24 @@ impl Plugin for ControlsPlugin {
     }
 }
 
-type Devices<'w> = (Res<'w, ButtonInput<KeyCode>>, Res<'w, ButtonInput<MouseButton>>, Res<'w, AccumulatedMouseMotion>);
+type Devices<'w> = (Res<'w, ButtonInput<KeyCode>>, ResMut<'w, ButtonInput<MouseButton>>, Res<'w, AccumulatedMouseMotion>);
 
 pub fn read(
     (time, script): (Res<Time<Real>>, Option<Res<Script>>),
-    (keys, mouse, motion): Devices,
+    (keys, mut mouse, motion): Devices,
     (pads, window): (Query<&Gamepad>, Query<&Window, With<PrimaryWindow>>),
     mut typed: MessageReader<KeyboardInput>,
     mut set: ResMut<Settings>,
     mut me: ResMut<Controls>,
 ) {
     let me = &mut *me;
+    // Une manette parle à toutes les fenêtres à la fois : la nôtre n'écoute que quand on la regarde.
+    let awake = script.is_some() || window.single().is_ok_and(|w| w.focused);
+    if !awake && mouse.get_pressed().next().is_some() {
+        // Bevy relâche le clavier quand on passe à une autre fenêtre, mais pas la souris : relâchée ailleurs, elle resterait
+        // enfoncée ici.
+        mouse.release_all();
+    }
     if set.is_changed() {
         let binds = Binds::read(&set);
         if binds != me.binds || set.layout != me.layout {
@@ -685,8 +710,6 @@ pub fn read(
         }
     }
 
-    // Une manette parle à toutes les fenêtres à la fois : la nôtre n'écoute que quand on la regarde.
-    let awake = script.is_some() || window.single().is_ok_and(|w| w.focused);
     let plugged = !pads.is_empty();
     let pads: Vec<&Gamepad> = pads.iter().filter(|_| awake).collect();
     let held = |b: GamepadButton| pads.iter().any(|p| p.pressed(b));
@@ -710,10 +733,10 @@ pub fn read(
     }
     me.plugged = plugged;
 
-    let quiet = |me: &mut Controls| {
-        me.eat();
-        (me.down, me.held, me.leans, me.walk, me.gaze) = (0, 0, 0, Vec2::ZERO, Vec2::ZERO);
-    };
+    let quiet = Controls::still;
+    if me.writing {
+        return quiet(me);
+    }
     match me.ear {
         Ear::Shut => {}
         Ear::Open(k, pad) => {
@@ -974,6 +997,9 @@ pub mod wires {
             self.app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window });
             self.app.update();
         }
+        pub fn window(&mut self) -> Entity {
+            self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).unwrap()
+        }
         pub fn letter(&mut self, code: KeyCode, sign: &str) {
             self.key(code, Key::Character(sign.into()), true);
             self.key(code, Key::Character(sign.into()), false);
@@ -1068,6 +1094,32 @@ mod tests {
         assert!(d.now().listening() && d.now().key(Deed::Jump) == Some(Touch::Key(KeyCode::Space)));
     }
 
+    /// Un bouton de la souris fait parler. On passe à une autre fenêtre, on y relâche le bouton : Bevy n'en sait jamais rien.
+    #[test]
+    fn a_mouse_button_does_not_stay_down_behind_another_window() {
+        let mut d = Desk::new();
+        assert!(d.edit().choose_key(Deed::Talk as usize, Touch::Mouse(MouseButton::Back)));
+        let window = d.window();
+        let press = |d: &mut Desk, state| {
+            d.app.world_mut().write_message(bevy::input::mouse::MouseButtonInput { button: MouseButton::Back, state, window });
+            d.wait(1);
+        };
+        press(&mut d, ButtonState::Pressed);
+        assert!(d.now().hit(Deed::Talk));
+        d.wait(5);
+        assert!(d.now().down(Deed::Talk));
+        let front = |d: &mut Desk, focused| {
+            d.app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
+            d.wait(1);
+        };
+        front(&mut d, false);
+        assert!(!d.now().down(Deed::Talk));
+        front(&mut d, true);
+        assert!(!d.now().down(Deed::Talk), "de retour, il faut appuyer de nouveau");
+        press(&mut d, ButtonState::Pressed);
+        assert!(d.now().hit(Deed::Talk) && d.now().down(Deed::Talk));
+    }
+
     #[test]
     fn every_deed_has_its_own_key() {
         let b = Binds::read(&fresh());
@@ -1094,7 +1146,7 @@ mod tests {
         assert!(c.choose_button(jump, GamepadButton::RightTrigger) && !c.choose_button(jump, GamepadButton::DPadUp));
         let mut set = fresh();
         c.binds.write(&mut set);
-        assert_eq!((set.keys.len(), set.pads.len()), (2, 1), "seulement ce qui a changé");
+        assert_eq!((set.keys.len(), set.pads.len()), (2, 2), "seulement ce qui a changé : RB servait à parler");
         assert_eq!(Binds::read(&set), c.binds);
         c.reset(&mut set);
         assert_eq!(c.binds, Binds::read(&fresh()));

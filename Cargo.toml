@@ -53,4 +53,6 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "abort"
+# Pas « abort » : une trame de voix trafiquée, une carte son arrachée ou un flux de radio abîmé qui font paniquer une
+# bibliothèque ne coûtent alors que la voix, le micro ou la radio, et pas la partie de tout le monde.
+panic = "unwind"

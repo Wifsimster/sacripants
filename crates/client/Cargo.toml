@@ -15,7 +15,14 @@ net.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 half = "2"
+# Le vocal : cpal est déjà la carte son de Bevy, et ce codec Opus est écrit en Rust, sans rien à installer pour le compiler.
+cpal = "0.17.3"
+opus-pure = "0.2.6"
 winit = { version = "0.30.13", default-features = false }
+
+[dev-dependencies]
+# Ce que Bevy fait jouer, sans la carte son : pour mesurer ce qui sort de chaque côté.
+rodio = { version = "0.22.2", default-features = false }
 
 [lints]
 workspace = true

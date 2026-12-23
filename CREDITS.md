@@ -20,6 +20,7 @@
 | Moteur de jeu | [Bevy](https://bevy.org), licences MIT et Apache 2.0 |
 | Physique | [Rapier](https://rapier.rs), licence Apache 2.0 |
 | Réseau | [iroh](https://www.iroh.computer), licences MIT et Apache 2.0 |
+| Voix des joueurs | codec Opus par [opus-pure](https://crates.io/crates/opus-pure), licence BSD à trois clauses (`LICENCE-Opus.txt`) ; micro par [cpal](https://github.com/RustAudio/cpal), licence Apache 2.0 |
 
 La liste complète des bibliothèques Rust, avec leurs versions, est dans `Cargo.lock`.
 

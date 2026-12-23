@@ -7,7 +7,8 @@ use std::{
 };
 
 use anyhow::{Result, bail};
-use game::{Act, ClientMsg, Game, Looks, Motion, PlayerId, Refusal, STEP, ServerMsg, To, VERSION, decode, encode};
+use game::talk::VOICE_RATE;
+use game::{Act, Aired, ClientMsg, Game, Hurried, Looks, Motion, PlayerId, Refusal, STEP, ServerMsg, To, VERSION, Voice, decode, encode};
 use iroh::{
     Endpoint,
     endpoint::{Connection, RecvStream, SendStream, VarInt},
@@ -26,6 +27,11 @@ use crate::{ALPN, Code, Down, Profile, Reach, Status, Up, Wire, open, open_quiet
 const MAX_MESSAGE: usize = 4 * 1024;
 /// Messages, et positions, acceptés par seconde et par joueur.
 const MAX_RATE: u32 = 150;
+/// Un datagramme plus long n'est pas des nôtres : une position en prend une trentaine, une trame de voix cent soixante-dix.
+const MAX_HURRIED: usize = 256;
+/// Datagrammes par seconde au-delà desquels on raccroche. Le jeu en envoie soixante-dix, et un réseau qui se débouche en
+/// livre deux ou trois cents d'un coup : mille, c'est quelqu'un qui le fait exprès.
+const FLOOD: u32 = 1000;
 /// Trames en attente avant de juger qu'un joueur ne suit plus.
 const BACKLOG: usize = 512;
 /// Présentations simultanées, puis connexions ouvertes : sept invités, et de quoi en voir revenir quelques-uns.
@@ -43,6 +49,7 @@ enum Net {
     Hello { serial: u64, name: String, looks: Looks, conn: Connection, out: mpsc::Sender<Frame> },
     Act(u64, Act),
     Motion(u64, Motion),
+    Voice(u64, Voice),
     Gone(u64),
 }
 
@@ -78,6 +85,7 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
             up = link.up.recv() => match up {
                 Some(Up::Act(act)) => game.act(me, act),
                 Some(Up::Motion(m)) => game.motion(me, m),
+                Some(Up::Voice(v)) => pass_on(&game, me, &peers, &link, me, v),
                 None => break,
             },
             Some(event) = net.recv() => match event {
@@ -98,6 +106,10 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
                                 let _ = out.try_send(frame(&msg));
                             }
                             peers.insert(serial, Peer { id, conn, out });
+                            // Tout le monde sait qui a pris cette place avant d'en entendre un seul mot.
+                            if let Some(state) = game.news() {
+                                tell_all(&mut game, me, &mut peers, &link, To::All, ServerMsg::State(Box::new(state)));
+                            }
                         }
                         Err(refusal) => drop(out.try_send(frame(&ServerMsg::Refused(refusal)))),
                     }
@@ -110,6 +122,11 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
                 Net::Motion(serial, m) => {
                     if let Some(p) = peers.get(&serial) {
                         game.motion(p.id, m);
+                    }
+                }
+                Net::Voice(serial, v) => {
+                    if let Some(p) = peers.get(&serial) {
+                        pass_on(&game, me, &peers, &link, p.id, v);
                     }
                 }
                 Net::Gone(serial) => {
@@ -127,12 +144,15 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
                 beat = beat.wrapping_add(1);
                 if beat % 2 == 0 {
                     for snap in game.snaps() {
-                        let bytes = bytes::Bytes::from(encode(&snap));
+                        let aired = Aired::Snap(snap);
+                        let bytes = bytes::Bytes::from(encode(&aired));
                         for p in peers.values() {
                             // Une position perdue sera remplacée par la suivante.
                             let _ = p.conn.send_datagram(bytes.clone());
                         }
-                        link.tell(Down::Snap(snap));
+                        if let Aired::Snap(snap) = aired {
+                            link.tell(Down::Snap(snap));
+                        }
                     }
                 }
                 if beat % 4 == 0 && let Some(state) = game.news() {
@@ -160,6 +180,22 @@ pub async fn run(profile: Profile, reach: Reach, island: Arc<Island>, mut link: 
 
 fn frame(msg: &ServerMsg) -> Frame {
     Arc::new(encode(msg))
+}
+
+/// Fait passer la voix de quelqu'un à ceux qui sont assez près. Les autres n'en reçoivent rien du tout.
+fn pass_on(game: &Game, me: PlayerId, peers: &HashMap<u64, Peer>, link: &Wire, who: PlayerId, v: Voice) {
+    let ears = game.ears(who);
+    let aired = Aired::Voice(who, v);
+    let bytes = bytes::Bytes::from(encode(&aired));
+    for p in peers.values().filter(|p| ears.contains(&p.id)) {
+        // Une trame perdue ne se renvoie pas : elle arriverait trop tard.
+        let _ = p.conn.send_datagram(bytes.clone());
+    }
+    if let Aired::Voice(_, v) = aired
+        && ears.contains(&me)
+    {
+        link.voices.push(who, v);
+    }
 }
 
 /// Donne un message à qui de droit. Qui ne suit plus est débranché : il se raccrochera tout seul.
@@ -303,12 +339,18 @@ async fn serve(
     let positions = {
         let (conn, net) = (conn.clone(), net.clone());
         tokio::spawn(async move {
-            let mut pace = Pace::new();
+            let mut gate = Gate::default();
             while let Ok(bytes) = conn.read_datagram().await {
-                if let Some(m) = decode::<Motion>(&bytes)
-                    && pace.allows()
-                    && net.send(Net::Motion(serial, m)).await.is_err()
-                {
+                let what = match gate.sift(&bytes) {
+                    Sifted::Keep(Hurried::Motion(m)) => Net::Motion(serial, m),
+                    Sifted::Keep(Hurried::Voice(v)) => Net::Voice(serial, v),
+                    Sifted::Drop => continue,
+                    Sifted::Flood => {
+                        tracing::warn!("joueur {serial} : débranché, il envoie n'importe quoi");
+                        return conn.close(VarInt::from_u32(3), b"trop de messages");
+                    }
+                };
+                if net.send(what).await.is_err() {
                     break;
                 }
             }
@@ -321,7 +363,7 @@ async fn serve(
 }
 
 async fn listen_to(serial: u64, input: &mut RecvStream, net: &mpsc::Sender<Net>) -> Result<()> {
-    let mut pace = Pace::new();
+    let mut pace = Pace::new(MAX_RATE);
     loop {
         let bytes = wire::read(input, MAX_MESSAGE).await?;
         let Some(ClientMsg::Act(act)) = decode(&bytes) else { bail!("message illisible") };
@@ -344,22 +386,114 @@ async fn write_all(conn: Connection, mut out: SendStream, mut rx: mpsc::Receiver
     conn.close(VarInt::from_u32(0), b"au revoir");
 }
 
+/// Ce que l'on fait d'un datagramme.
+#[derive(PartialEq, Debug)]
+enum Sifted {
+    Keep(Hurried),
+    Drop,
+    /// Il y en a tant que l'on raccroche.
+    Flood,
+}
+
+/// Trie ce qui arrive en vrac d'un invité. Il compte avant de lire : un déluge ne coûte que de le compter.
+struct Gate {
+    all: Pace,
+    motion: Pace,
+    voice: Pace,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self { all: Pace::new(MAX_RATE + VOICE_RATE), motion: Pace::new(MAX_RATE), voice: Pace::new(VOICE_RATE) }
+    }
+}
+
+impl Gate {
+    fn sift(&mut self, bytes: &[u8]) -> Sifted {
+        let fine = self.all.allows();
+        if self.all.count > FLOOD {
+            return Sifted::Flood;
+        }
+        if !fine || bytes.len() > MAX_HURRIED {
+            return Sifted::Drop;
+        }
+        match decode(bytes) {
+            Some(Hurried::Motion(m)) if self.motion.allows() => Sifted::Keep(Hurried::Motion(m)),
+            Some(Hurried::Voice(v)) if v.sane() && self.voice.allows() => Sifted::Keep(Hurried::Voice(v)),
+            _ => Sifted::Drop,
+        }
+    }
+}
+
 /// Compte les messages, seconde par seconde.
 struct Pace {
     since: Instant,
     count: u32,
+    most: u32,
 }
 
 impl Pace {
-    fn new() -> Self {
-        Pace { since: Instant::now(), count: 0 }
+    fn new(most: u32) -> Self {
+        Pace { since: Instant::now(), count: 0, most }
     }
 
     fn allows(&mut self) -> bool {
         if self.since.elapsed() > Duration::from_secs(1) {
-            *self = Pace::new();
+            *self = Pace::new(self.most);
         }
         self.count += 1;
-        self.count <= MAX_RATE
+        self.count <= self.most
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une horloge à nous : la seconde ne finit que lorsqu'on le dit, même sur une machine à la peine.
+    fn hold(p: &mut Pace) {
+        p.since = Instant::now() + Duration::from_secs(3600);
+    }
+
+    fn gate() -> Gate {
+        let mut g = Gate::default();
+        [&mut g.all, &mut g.motion, &mut g.voice].into_iter().for_each(hold);
+        g
+    }
+
+    fn voice(size: usize) -> Vec<u8> {
+        encode(&Hurried::Voice(Voice { nth: 1, sound: vec![7; size] }))
+    }
+
+    #[test]
+    fn a_flood_of_voices_is_cut_short() {
+        let mut g = gate();
+        let kept = (0..200).filter(|_| matches!(g.sift(&voice(60)), Sifted::Keep(_))).count();
+        assert_eq!(kept, VOICE_RATE as usize);
+        // Qui parle trop n'en marche pas moins.
+        assert!(matches!(g.sift(&encode(&Hurried::Motion(Motion::default()))), Sifted::Keep(_)));
+        g.voice.since = Instant::now() - Duration::from_secs(2);
+        assert!(matches!(g.sift(&voice(60)), Sifted::Keep(_)), "la seconde d'après, on l'entend de nouveau");
+    }
+
+    #[test]
+    fn who_sends_far_too_much_is_shown_out() {
+        for junk in [vec![], vec![0xff; 1200], voice(60), voice(4000)] {
+            let mut g = gate();
+            let got: Vec<Sifted> = (0..=FLOOD).map(|_| g.sift(&junk)).collect();
+            assert_eq!(got.iter().position(|s| *s == Sifted::Flood), Some(FLOOD as usize));
+        }
+        // Un jeu honnête, même rattrapé par trois secondes de réseau d'un coup, reste.
+        let mut g = gate();
+        assert!((0..3 * 70).all(|_| g.sift(&voice(60)) != Sifted::Flood));
+    }
+
+    #[test]
+    fn our_own_datagrams_fit_through_the_gate() {
+        let far = Motion { at: [999.0; 3], vel: [99.0; 3], ..Motion::default() };
+        assert!(encode(&Hurried::Motion(far)).len() <= 64);
+        assert!(voice(game::talk::MAX_VOICE).len() <= MAX_HURRIED);
+        assert!(matches!(gate().sift(&voice(game::talk::MAX_VOICE)), Sifted::Keep(_)));
+        assert_eq!(gate().sift(&voice(game::talk::MAX_VOICE + 1)), Sifted::Drop);
     }
 }
