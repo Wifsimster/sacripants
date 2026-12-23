@@ -142,12 +142,16 @@ pub struct FlashInfo {
 const LANE: (f32, f32, f32, f32) = (1.4, 33.0, 0.0, 9.5);
 
 impl Game {
-    /// Un défi a-t-il le temps de finir avant la remise des prix ? Une journée sans fin a toujours le temps.
+    /// Reste-t-il un défi qui aurait le temps de finir avant la remise des prix ?
     pub(crate) fn time_for_flash(&self) -> bool {
+        FlashKind::ALL.iter().any(|k| self.time_for(*k))
+    }
+
+    /// Une journée sans fin a toujours le temps.
+    fn time_for(&self, kind: FlashKind) -> bool {
         let Stage::Day { minutes } = self.stage else { return false };
         let left = (EVENING - self.phase) / (EVENING - MORNING) * f32::from(minutes) * 60.0;
-        let longest = FlashKind::ALL.iter().map(|k| k.seconds()).fold(0.0, f32::max);
-        minutes == 0 || left > NOTICE + longest + 3.0
+        minutes == 0 || left > NOTICE + kind.seconds() + 3.0
     }
 
     /// Prévient tout le monde : le temps de poser ce que l'on fait, et de venir.
@@ -339,18 +343,19 @@ impl Game {
     }
 
     /// Au hasard, mais chaque défi passe une fois avant qu'un autre ne revienne.
-    pub(crate) fn pick_flash(&mut self) -> FlashKind {
+    pub(crate) fn pick_flash(&mut self) -> Option<FlashKind> {
         let alone = self.online().len() < 2;
-        let fits = |k: &FlashKind| !(alone && *k == FlashKind::Stage);
+        let fits = |k: &FlashKind| !(alone && *k == FlashKind::Stage) && self.time_for(*k);
         // Ni deux fois de suite le même, quand un tour finit et qu'un autre commence.
         let fresh = |k: &FlashKind| fits(k) && Some(*k) != self.last_flash;
-        if !self.bag.iter().any(fresh) {
+        let mut good: Vec<_> = self.bag.iter().copied().filter(fresh).collect();
+        if good.is_empty() {
+            good = FlashKind::ALL.iter().copied().filter(fresh).collect();
             self.bag = FlashKind::ALL.to_vec();
         }
-        let good: Vec<_> = self.bag.iter().copied().filter(fresh).collect();
-        let kind = *self.dice.pick(&good);
+        let kind = (!good.is_empty()).then(|| *self.dice.pick(&good))?;
         self.bag.retain(|k| *k != kind);
-        kind
+        Some(kind)
     }
 
     /// Une touche de tomate ou de boule de neige.
@@ -401,8 +406,12 @@ impl Game {
             if let Some((kind, _)) = self.herald.filter(|h| now >= h.1) {
                 self.herald = None;
                 self.begin_flash(kind);
-            } else if self.herald.is_none() && now > self.next_flash && !self.calm && !self.players.is_empty() && self.time_for_flash() {
-                let kind = self.pick_flash();
+            } else if self.herald.is_none()
+                && now > self.next_flash
+                && !self.calm
+                && !self.players.is_empty()
+                && let Some(kind) = self.pick_flash()
+            {
                 self.warn(kind);
             }
             return;
@@ -472,12 +481,14 @@ impl Game {
             }
             _ => {}
         }
+        // Celui qui débarque en pleine course ne la fait pas durer.
+        let awaited = |i: &&PlayerId| kind != FlashKind::GrandPrix || self.player(**i).is_some_and(|p| p.course.entered);
         let over = self.flash.as_ref().is_some_and(|f| {
             now >= f.until
                 || (!kind.hits()
                     && !matches!(kind, FlashKind::High | FlashKind::Stage)
                     && !ids.is_empty()
-                    && ids.iter().all(|i| f.done.contains(i)))
+                    && ids.iter().filter(awaited).all(|i| f.done.contains(i)))
         });
         if over {
             self.end_flash();
@@ -540,7 +551,9 @@ impl Game {
         let least = if f.kind == FlashKind::High { 250 } else { 1 };
         let mut ranking: Vec<(PlayerId, u32)> =
             self.players.iter().filter(|p| p.info.online && p.flash >= least).map(|p| (p.info.id, p.flash)).collect();
-        ranking.sort_by_key(|r| std::cmp::Reverse(r.1));
+        // Au Grand Prix, l'ordre d'arrivée fait foi, au mètre près.
+        let place = |id: PlayerId| f.order.iter().position(|b| *b == id as BodyId).unwrap_or(usize::MAX);
+        ranking.sort_by_key(|r| (place(r.0), std::cmp::Reverse(r.1)));
         let several = self.online().len() > 1;
         for (k, (id, _)) in ranking.iter().enumerate() {
             // Un villageois arrivé devant prend la place, et les points avec.

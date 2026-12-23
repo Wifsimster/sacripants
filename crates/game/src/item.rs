@@ -145,7 +145,8 @@ impl Item {
             Item::BikeGreen => ("bikeGreen", 1.0),
             Item::BikeBasket => ("bikeBasket", 1.0),
             Item::BikeWoods => ("bikeWoods", 1.0),
-            Item::Kart => ("kart", 1.0),
+            // Le premier des huit : voir `wheels::KARTS`.
+            Item::Kart => ("kart0", 1.0),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.

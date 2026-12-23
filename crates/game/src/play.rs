@@ -33,6 +33,8 @@ pub const CEREMONY: f32 = 48.0;
 const FIRST_FLASH: f32 = 45.0;
 /// Une place vide reste réservée pendant ce temps, même si une neuvième personne la voudrait.
 const AWAY: f32 = 90.0;
+/// Sans nouvelles depuis tout ce temps, quelqu'un est à l'arrêt.
+const SILENCE: f32 = 0.5;
 
 /// Ce qu'une personne a fait de sa journée, pour les prix farfelus.
 #[derive(Clone, Default, Debug)]
@@ -79,6 +81,8 @@ pub struct Player {
     pub(crate) body: RigidBodyHandle,
     /// Les positions reçues avant cet instant datent d'avant une téléportation.
     pub(crate) mute: f32,
+    /// La dernière fois qu'il a dit où il était.
+    heard: f32,
     pub(crate) stun: f32,
     pub(crate) fx_until: f32,
     /// Coups de poing et boules de neige reçus récemment.
@@ -450,6 +454,7 @@ impl Game {
             pace: 0.0,
             body,
             mute: 0.0,
+            heard: 0.0,
             stun: 0.0,
             fx_until: 0.0,
             bashes: vec![],
@@ -549,7 +554,7 @@ impl Game {
             return;
         }
         let was = p.at;
-        p.at = m.at();
+        (p.at, p.heard) = (m.at(), now);
         // Plus vite que le canon, personne ne va.
         p.vel = m.vel().clamp_length_max(45.0);
         // Un tour, c'est un tour : on ne compte pas les pirouettes de toute la journée.
@@ -843,6 +848,10 @@ impl Game {
         let now = self.now;
         let ids = self.online();
         for id in ids {
+            // Menu ouvert, ou liaison coupée : il est arrêté, et n'écrase plus personne.
+            if let Some(p) = self.player_mut(id).filter(|p| now - p.heard > SILENCE) {
+                (p.vel, p.pace) = (Vec3::ZERO, 0.0);
+            }
             // Porté : on suit les mains de celui qui porte.
             let by = self.player(id).and_then(|p| p.info.by);
             if let Some(q) = by.and_then(|b| self.player(b)) {

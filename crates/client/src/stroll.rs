@@ -533,7 +533,7 @@ fn steer(
                 hero.walker = Walker::new(p.at - Vec3::Y * item.foot(), p.yaw());
                 hero.since = now;
             }
-            (hero.drive, hero.does, eye.still) = (Some(Drive::default()), None, 9.0);
+            (hero.drive, hero.tow, hero.does, eye.still) = (Some(Drive::default()), Tow::default(), None, 9.0);
         }
         (None, Some(d)) => {
             hero.drive = None;
@@ -666,7 +666,7 @@ fn steer(
         }
         // Un bolide encaisse ; un cycliste passe par-dessus son guidon.
         let hurt = !kart && did.iter().any(|d| matches!(d, Did::Crash(v) if *v > TUMBLE));
-        if hurt || w.swimming {
+        if hurt || w.swimming && !(kart && hero.tow.fishes(race)) {
             (hero.drive, hero.fell) = (None, Some(id));
             party.act(Act::Stop);
             if hurt {

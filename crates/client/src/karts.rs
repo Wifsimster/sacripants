@@ -84,6 +84,11 @@ pub struct Tow {
 }
 
 impl Tow {
+    /// En course, on ne finit pas à la nage : elle sait où ramener celui qui tombe à l'eau.
+    pub fn fishes(&self, racing: bool) -> bool {
+        racing && self.last.is_some()
+    }
+
     /// Rend vrai tant qu'elle s'en occupe : le conducteur, lui, n'a plus rien à dire.
     pub fn mind(&mut self, track: &Track, (w, d): (&mut Walker, &mut Drive), gas: f32, racing: bool, dt: f32, did: &mut Vec<Did>) -> bool {
         if let Some((from, to, t)) = &mut self.trip {
@@ -136,6 +141,23 @@ mod tests {
         while tow.mind(&track, (&mut w, &mut d), 1.0, false, 0.1, &mut did) {}
         assert!(track.find(w.at.xz()).1.abs() < 0.3, "pas au milieu : {}", w.at);
         assert!((w.yaw - spot.yaw).abs() < 0.1, "de travers");
+    }
+
+    #[test]
+    fn nobody_ends_a_race_swimming() {
+        let track = Track::new(|_, _| 3.0);
+        let (mut tow, mut did) = (Tow::default(), vec![]);
+        let spot = track.beside(60.0, 0.0);
+        let (mut w, mut d) = (Walker::new(spot.at, spot.yaw), Drive::default());
+        d.speed = 9.0;
+        assert!(!tow.fishes(true), "ramené où ?");
+        tow.mind(&track, (&mut w, &mut d), 1.0, true, 0.1, &mut did);
+        (w.at, w.swimming) = (vec3(70.0, -0.5, 60.0), true);
+        // En promenade, on descend ; en course, elle est déjà là.
+        assert!(!tow.fishes(false) && tow.fishes(true));
+        assert!(tow.mind(&track, (&mut w, &mut d), 1.0, true, 0.1, &mut did));
+        while tow.mind(&track, (&mut w, &mut d), 1.0, true, 0.1, &mut did) {}
+        assert!(track.on(w.at) && !w.swimming);
     }
 
     #[test]

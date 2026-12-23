@@ -40,6 +40,8 @@ enum Step {
     Wait(f32),
     /// Appuie pendant tant de secondes.
     Hold(KeyCode, f32),
+    /// Enfonce une touche et l'y laisse, ou la relâche.
+    Key(KeyCode, bool),
     Click(MouseButton, f32),
     /// Branche une manette, puis enfonce un bouton pendant tant de secondes, ou pousse un stick et l'y laisse.
     Plug,
@@ -167,6 +169,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "attend" => Step::Wait(rest.parse().ok()?),
             "tape" => Step::Hold(code(rest)?, 0.07),
             "tiens" => Step::Hold(code(first)?, long.parse().ok()?),
+            "enfonce" | "lache" => Step::Key(code(first)?, what == "enfonce"),
             "clic" => Step::Click(MouseButton::Left, long.parse().or(first.parse()).unwrap_or(0.07)),
             "clicdroit" => Step::Click(MouseButton::Right, long.parse().or(first.parse()).unwrap_or(0.07)),
             "manette" => Step::Plug,
@@ -320,6 +323,14 @@ fn play(
                 keys.release(k);
             }
             over
+        }
+        Step::Key(k, down) => {
+            if down {
+                keys.press(k);
+            } else {
+                keys.release(k);
+            }
+            true
         }
         Step::Race(s) => {
             let (track, w) = (&land.0.track, &hero.walker);

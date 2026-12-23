@@ -340,7 +340,7 @@ pub fn roll(
             }
             let flair = &FLAIRS[game::kart(body.id)];
             let sparks = mine.filter(|d| d.drift != 0.0).map(|d| d.sparks());
-            burn(&mut specks, &at, flair, (skid, sparks, mine.map_or(pace > 1.08, |d| d.boost > 0.0)), dt, now);
+            burn(&mut specks, &at, vel, flair, (skid, sparks, mine.map_or(pace > 1.08, |d| d.boost > 0.0)), (dt, now));
             if speed > 3.0 {
                 flair.sow(&mut specks, &at, pace, dt);
             }
@@ -349,22 +349,31 @@ pub fn roll(
 }
 
 /// La gomme fume, le bitume étincelle, et le turbo crache.
-fn burn(specks: &mut Specks, at: &Transform, flair: &Flair, (skid, sparks, turbo): (f32, Option<u8>, bool), dt: f32, now: f32) {
+fn burn(
+    specks: &mut Specks,
+    at: &Transform,
+    vel: Vec3,
+    flair: &Flair,
+    (skid, sparks, turbo): (f32, Option<u8>, bool),
+    (dt, now): (f32, f32),
+) {
     let ahead = at.rotation * Vec3::Z;
     for side in [1.0, -1.0] {
         let tyre = at.transform_point(vec3(side * 0.53, 0.05, RACER.back - 0.1));
         if specks.dice.next() < dt * 30.0 * skid {
-            let mut s = Speck::new(Sort::Smoke, tyre, 0.2, 0.7, 0xf2ece6);
-            s.vel = vec3(specks.dice.range(-0.5, 0.5), specks.dice.range(0.3, 0.9), specks.dice.range(-0.5, 0.5));
-            (s.drag, s.grow, s.alpha, s.angle) = (2.0, 0.9, 0.5, s.vel.x * 8.0);
+            // Elle monte aussi vite qu'elle gonfle : le sol ne la coupe pas.
+            let mut s = Speck::new(Sort::Smoke, tyre + Vec3::Y * 0.15, 0.2, 0.7, 0xf2ece6);
+            s.vel = vel * 0.25 + vec3(specks.dice.range(-0.5, 0.5), specks.dice.range(1.1, 1.7), specks.dice.range(-0.5, 0.5));
+            (s.drag, s.grow, s.alpha, s.angle) = (1.5, 0.7, 0.5, specks.dice.range(-3.0, 3.0));
             specks.add(s);
         }
         // Blanches, puis bleues, puis orange : lâcher au bon moment, cela se voit.
         if let Some(rank) = sparks {
             let color = [0xfff6d8, 0x5ac0ff, 0xff8a2a][rank as usize % 3];
-            for _ in 0..(dt * [26.0, 70.0, 110.0][rank as usize % 3] + specks.dice.next()) as usize {
-                let mut s = Speck::new(Sort::Spark, tyre, 0.07 + 0.05 * f32::from(rank), 0.34, color);
-                s.vel = -ahead * specks.dice.range(0.5, 3.0)
+            for _ in 0..(dt * [40.0, 80.0, 120.0][rank as usize % 3] + specks.dice.next()) as usize {
+                let mut s = Speck::new(Sort::Spark, tyre, 0.045 + 0.04 * f32::from(rank), 0.3, color);
+                // Emportées par le bolide : elles giclent de la roue au lieu de rester sur place.
+                s.vel = vel * 0.8 - ahead * specks.dice.range(0.0, 2.0)
                     + vec3(specks.dice.range(-2.0, 2.0), specks.dice.range(1.4, 4.2), specks.dice.range(-2.0, 2.0));
                 s.fall = 11.0;
                 specks.add(s);
@@ -373,6 +382,11 @@ fn burn(specks: &mut Specks, at: &Transform, flair: &Flair, (skid, sparks, turbo
                 let mut halo = Speck::new(Sort::Halo, tyre + Vec3::Y * 0.08, 0.5 + 0.2 * f32::from(rank), 1.0, color);
                 halo.alpha = 0.4 + 0.12 * (now * 50.0 + side).sin();
                 specks.hold(halo, 0.0);
+                // Une étoile qui crépite contre la gomme : de derrière, on ne voit qu'elle.
+                let mut star = Speck::new(Sort::Star, tyre + Vec3::Y * 0.1, 0.0, 1.0, color);
+                star.size = (0.16 + 0.09 * f32::from(rank)) * specks.dice.range(0.75, 1.2);
+                star.angle = specks.dice.range(0.0, TAU);
+                specks.hold(star, 0.0);
             }
         }
     }

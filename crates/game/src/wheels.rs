@@ -37,7 +37,7 @@ impl Game {
         let now = self.now;
         let Some(p) = self.prop(body).filter(|p| p.holder.is_none()) else { return };
         let (at, item) = (p.at, p.item);
-        let taken = self.players.iter().any(|q| q.info.ride == Some(body));
+        let taken = self.driver(body).is_some() || self.chauffeur(body).is_some();
         if taken || !(item == Item::Sheep || item.wheels().is_some()) || !self.close(id, at, ARM) {
             return;
         }

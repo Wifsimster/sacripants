@@ -1632,6 +1632,55 @@ fn everyone_races_in_a_kart_of_their_own() {
 }
 
 #[test]
+fn the_grand_prix_is_won_on_the_track() {
+    let length = island().track.length;
+    let whole = (length - 10.0, f32::from(LAPS + 1) * length + 1.0);
+    let parked = |t: &Table| t.g.state().props.iter().find(|p| p.item == Item::Kart).unwrap().id;
+    let mut t = Table::new(2);
+    // Quatre tours pour rien, puis la liaison tombe juste avant le départ.
+    let kart = parked(&t);
+    t.go(1, t.g.whereabouts(kart).unwrap() + vec3(-0.9, 0.0, 0.0));
+    t.g.act(1, Act::Ride(kart));
+    race(&mut t, 1, whole, 15.0);
+    assert_eq!(laps(&mut t).len(), usize::from(LAPS));
+    t.g.leave(1);
+    t.g.begin_flash(FlashKind::GrandPrix);
+    t.g.join("Test 1", Looks::default(), [1; 16]).unwrap();
+    // Celui qui revient ne court pas, et personne ne l'attend. Au rouge, rien ne compte.
+    race(&mut t, 0, (length - 10.0, 2.0 * length), 70.0);
+    t.wait(circuit::LIGHTS);
+    let flash = t.g.state().flash.expect("la course commence à peine");
+    assert!(laps(&mut t).is_empty() && !flash.order.contains(&1) && flash.scores.iter().all(|s| s.1 < 80), "{flash:?}");
+    // Le bolide de Mamie Groseille est à Mamie Groseille.
+    let hers = t.g.state().folk.iter().find_map(|f| f.ride).unwrap();
+    t.go(1, t.g.whereabouts(hers).unwrap());
+    t.at[1] = t.g.whereabouts(hers).unwrap();
+    t.g.motion(1, Motion { at: t.at[1].to_array(), ..Default::default() });
+    t.g.act(1, Act::Ride(hers));
+    assert_eq!(t.info(1).ride, None);
+    // Même de porte en porte, un tour prend le temps d'un tour.
+    race(&mut t, 0, whole, 200.0);
+    race(&mut t, 0, whole, 20.0);
+    let done = laps(&mut t);
+    assert!(done.len() == usize::from(LAPS) && done.iter().all(|l| l.1 > 7.0), "{done:?}");
+    t.wait(0.1);
+    assert!(t.g.state().flash.is_none(), "on attend quelqu'un qui ne court pas");
+}
+
+#[test]
+fn a_silent_driver_runs_nobody_over() {
+    let mut t = Table::new(1);
+    let vel = vec3(9.0, 0.0, 0.0);
+    t.g.motion(0, Motion { at: t.at[0].to_array(), vel: vel.to_array(), stance: Stance::Drive as u8, pace: 1.0, yaw: 0.0 });
+    t.g.step();
+    assert_eq!(t.g.player(0).unwrap().vel, vel);
+    // Le menu s'ouvre : plus un mot.
+    (0..30).for_each(|_| t.g.step());
+    let p = t.g.player(0).unwrap();
+    assert_eq!((p.vel, p.pace), (Vec3::ZERO, 0.0));
+}
+
+#[test]
 fn the_grand_prix_starts_on_green_and_gives_the_karts_back() {
     let length = island().track.length;
     let karts = |t: &Table| t.g.state().props.iter().filter(|p| p.item == Item::Kart).count();

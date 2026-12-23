@@ -20,6 +20,8 @@ const GATES: u16 = 8;
 const ASTRAY: f32 = 13.0;
 /// Un tour plus long que ça, c'est une promenade.
 const FORGET: f32 = 90.0;
+/// Aucun bolide ne boucle un tour à cette allure, même de turbo en turbo.
+const ABSURD: f32 = 28.0;
 /// À partir d'ici, la fontaine sert de rond-point.
 const SQUARE: f32 = 12.0;
 
@@ -43,6 +45,8 @@ pub struct Lap {
 /// Ce que l'hôte retient de la course de quelqu'un.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Course {
+    /// Sur la grille au départ du Grand Prix : les autres peuvent rouler, ils ne sont pas classés.
+    pub entered: bool,
     /// Portes passées depuis le départ. La première est la ligne.
     gates: u16,
     /// Quand la ligne, puis la dernière porte, ont été passées.
@@ -82,7 +86,8 @@ impl Game {
     /// Qui en est où de son tour. À pied, on ne tourne pas.
     pub(crate) fn mind_track(&mut self) {
         let now = self.now;
-        let racing = self.flash.as_ref().is_some_and(|f| f.kind == FlashKind::GrandPrix);
+        let race = self.flash.as_ref().filter(|f| f.kind == FlashKind::GrandPrix).map(|f| now >= f.since + LIGHTS);
+        let (racing, green) = (race.is_some(), race != Some(false));
         let square = self.island.spot("fontaine").at;
         for id in self.online() {
             let kart = self.driven(id).is_some_and(|d| d.1 == Item::Kart);
@@ -97,7 +102,7 @@ impl Game {
             if pace > 5.0 && at.distance(square) < SQUARE {
                 self.crime(id, Prank::JoyRide, at);
             }
-            self.follow(id, at, pace, racing);
+            self.follow(id, at, pace, (racing, green));
         }
         if !racing {
             return;
@@ -105,7 +110,7 @@ impl Game {
         // Le temps que l'on passe hors de la piste ne change rien au reste : seul compte le chemin déjà fait.
         let goal = self.island.track.length * f32::from(LAPS);
         for id in self.online() {
-            let Some(p) = self.player_mut(id) else { continue };
+            let Some(p) = self.player_mut(id).filter(|p| p.course.entered) else { continue };
             if p.course.over() {
                 self.cross_line(id as BodyId);
                 self.arrive(id);
@@ -118,7 +123,7 @@ impl Game {
     }
 
     /// Une porte de plus, peut-être, et le tour avec.
-    fn follow(&mut self, id: PlayerId, at: Vec3, pace: f32, racing: bool) {
+    fn follow(&mut self, id: PlayerId, at: Vec3, pace: f32, (racing, green): (bool, bool)) {
         let now = self.now;
         let track = &self.island.track;
         let (length, gap) = (track.length, gap(track));
@@ -130,7 +135,9 @@ impl Game {
         }
         let next = c.gates % GATES;
         let into = s - f32::from(next) * gap;
-        let through = side.abs() < ASTRAY && (0.0..gap * 1.5).contains(&into);
+        let whole = c.gates > 0 && next == 0;
+        let hasty = !green || whole && now - c.line < length / ABSURD;
+        let through = !hasty && side.abs() < ASTRAY && (0.0..gap * 1.5).contains(&into);
         // Hors course, repasser la ligne après un raccourci relance simplement le chrono.
         let again = !racing && next > 1 && side.abs() < WIDTH && s < gap * 0.5;
         if again {
@@ -149,8 +156,7 @@ impl Game {
         let when = now - (if again { s } else { into } / pace.max(4.0)).min(0.3);
         let time = when - c.line;
         let done = c.gates / GATES;
-        let whole = c.gates > 0 && c.gates.is_multiple_of(GATES);
-        if c.gates.is_multiple_of(GATES) {
+        if again || next == 0 {
             c.line = when;
             p.info.lap = Some(Lap { since: (when / STEP) as u32, done: done.min(u16::from(u8::MAX)) as u8 });
         }
@@ -204,6 +210,10 @@ impl Game {
         }
         let mut lent = vec![];
         self.pilots.clear();
+        // Les tours d'avant ne comptent plus, pas même pour qui a perdu la liaison et reviendra en pleine course.
+        for p in &mut self.players {
+            (p.course, p.info.lap) = (Course::default(), None);
+        }
         // Les villageois devant, du plus prudent au plus rapide : il faudra les doubler.
         for (k, (who, skill, _)) in DRIVERS[DRIVERS.len() - rivals..].iter().enumerate() {
             let spot = track.grid(k as u8);
@@ -241,8 +251,7 @@ impl Game {
             self.teleport(id, at, spot.yaw);
             let now = self.now;
             if let Some(p) = self.player_mut(id) {
-                (p.info.ride, p.ride_since) = (Some(kart), now);
-                (p.course, p.info.lap) = (Course::default(), None);
+                (p.info.ride, p.ride_since, p.course.entered) = (Some(kart), now, true);
             }
             lent.push(kart);
         }
@@ -266,11 +275,11 @@ impl Game {
 
     /// Du premier au dernier : les arrivés dans l'ordre, puis les autres selon le chemin parcouru.
     fn rank(&mut self) {
-        if !self.tick.is_multiple_of(8) {
-            return;
-        }
-        let Some(finish) = self.flash.as_ref().map(|f| f.finish.clone()) else { return };
-        let players = self.players.iter().filter(|p| p.info.online).map(|p| (p.info.id as BodyId, p.course.run));
+        // Sans se presser, sauf quand quelqu'un vient de passer la ligne.
+        let late = |f: &&Flash| self.tick.is_multiple_of(8) || !f.order.starts_with(&f.finish);
+        let Some(finish) = self.flash.as_ref().filter(late).map(|f| f.finish.clone()) else { return };
+        let racers = self.players.iter().filter(|p| p.info.online && p.course.entered);
+        let players = racers.map(|p| (p.info.id as BodyId, p.course.run));
         let mut rest: Vec<_> =
             players.chain(self.pilots.iter().map(|p| (p.who.body(), p.run))).filter(|(b, _)| !finish.contains(b)).collect();
         rest.sort_by(|a, b| b.1.total_cmp(&a.1));

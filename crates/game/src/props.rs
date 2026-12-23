@@ -185,10 +185,10 @@ impl Game {
     }
 
     fn spawn_passing(&mut self, make: Make, at: Vec3, yaw: f32) -> BodyId {
-        // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient s'éclipse.
+        // Trop de poules tuent la poule : au-delà, la plus ancienne que personne ne tient ni ne conduit s'éclipse.
         let passing = || self.props.iter().filter(|p| p.fleeting && p.gone.is_none());
         if passing().count() >= MOST_FLEETING
-            && let Some(old) = passing().find(|p| p.holder.is_none()).map(|p| p.id)
+            && let Some(old) = passing().find(|p| p.holder.is_none() && !p.ridden).map(|p| p.id)
         {
             self.vanish(old, 0.0);
         }
