@@ -651,23 +651,35 @@ const pack = (): MeshData => {
   }
   return b.build(0.35);
 };
-/** A cape for the children, tied at the neck, hanging behind. */
-const cape = (): MeshData => {
+/** A cape for the children, tied at the neck, in three panels hung one from the other. */
+const cape = (panel: 0 | 1 | 2): MeshData => {
   const b = new Builder(890);
   b.use('#ffffff', { tint: 1, vary: 0, snow: 0 });
-  const rows: ReadonlyArray<readonly [number, number, number]> = [[0.2, 0.07, -0.075], [0.12, 0.13, -0.14], [0, 0.165, -0.19], [-0.13, 0.19, -0.225]];
-  const cols = 6;
-  const at = (r: number, c: number): Vec3 => {
-    const [y, w, z] = rows[r];
-    const f = (c / cols) * 2 - 1;
-    return [f * w, y - (r === 3 ? Math.abs(Math.sin(c * 1.6)) * 0.02 : 0), z + f * f * (0.05 + r * 0.02) + (r > 0 ? Math.sin(c * 2.1) * 0.008 * r : 0)];
+  const hem = [0.25, 0.11, -0.02, -0.16];
+  /** Height, and how far behind: over the collar, then clear of the back. */
+  const line = [[0.25, -0.1], [0.205, -0.146], [0.11, -0.16], [-0.02, -0.195], [-0.16, -0.215]] as const;
+  const behind = (y: number): number => {
+    const k = Math.max(1, line.findIndex((p) => p[0] <= y));
+    const [[y0, z0], [y1, z1]] = [line[k - 1], line[k]];
+    return z0 + ((y - y0) / (y1 - y0)) * (z1 - z0);
   };
-  for (let r = 1; r < rows.length; r++) for (let c = 0; c < cols; c++) {
-    const q = [at(r - 1, c), at(r - 1, c + 1), at(r, c + 1), at(r, c)];
-    b.face(q, 1);
-    b.face([...q].reverse(), 0.9);
-  }
-  b.use('#f5c63c', still).move(0, 0.225, 0.075, () => b.ball(0.022));
+  const cols = 10;
+  const at = (y: number, c: number): Vec3 => {
+    const [f, down] = [(c / cols) * 2 - 1, (0.25 - y) / 0.41];
+    const fold = Math.sin(c * 2.1) * 0.016 * down;
+    return [f * (0.07 + 0.135 * down ** 0.6), y - (y <= hem[3] ? Math.abs(Math.sin(c * 1.6)) * 0.018 : 0), behind(Math.max(-0.16, y)) + f * f * (0.03 + 0.045 * down) + fold];
+  };
+  const [top, low] = [hem[panel], hem[panel + 1]];
+  const foot = panel ? at(top, cols / 2) : ([0, 0, 0] as Vec3);
+  const steps = panel ? 3 : 6;
+  // Each panel tucks a little under the one above, so that no gap opens when they swing.
+  const rows = Array.from({ length: steps + 1 }, (_, r) => Array.from({ length: cols + 1 }, (_, c): Vec3 => {
+    const v = at(low + (top + (panel ? 0.012 + ((c / cols) * 2 - 1) ** 2 * 0.045 : 0) - low) * (r / steps), c);
+    return [v[0] - foot[0], v[1] - foot[1], v[2] - foot[2]];
+  }));
+  b.skin(rows.map((r) => [...r].reverse()), () => '#ffffff');
+  b.skin(rows, () => '#cfc4c8');
+  if (!panel) b.use('#f5c63c', still).move(0, 0.225, 0.075, () => b.ball(0.022));
   return b.build(0);
 };
 const mask = (): MeshData => {
@@ -698,5 +710,5 @@ export const EXTRA: Record<string, () => MeshData> = {
   goose, duck, cat, cow, gnome,
   pie, cheese, fish, oldBoot, tomato, apple, carrot, pumpkin, bucket, crate, keg, underpants, topHat, kepi, crown, trophy, cowbell, button, rocket, shovel, horn, lantern, moustache,
   medal0: () => medal(0), medal1: () => medal(1), medal2: () => medal(2),
-  pack, cape, mask, disc, orb, block,
+  pack, cape: () => cape(0), 'cape:mid': () => cape(1), 'cape:low': () => cape(2), mask, disc, orb, block,
 };

@@ -39,6 +39,10 @@ impl Bubbles {
     pub fn talks(&self, id: BodyId) -> bool {
         self.all.get(&From::Body(id)).is_some_and(|b| self.now < b.since + (b.until - b.since) * 0.6)
     }
+    /// Ce que dit quelqu'un, et depuis combien de secondes.
+    pub fn speech(&self, id: BodyId) -> Option<(&str, f32)> {
+        self.all.get(&From::Body(id)).map(|b| (b.text.as_str(), self.now - b.since))
+    }
     pub fn say(&mut self, id: BodyId, text: &str) {
         self.put(From::Body(id), text);
     }

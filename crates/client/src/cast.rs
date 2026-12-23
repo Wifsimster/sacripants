@@ -61,13 +61,18 @@ impl Crowd {
 #[derive(Resource, Default)]
 pub struct Shown(pub HashMap<BodyId, Vec3>);
 
+/// Chacun est à sa place pour cette image. Les corps s'animent ensuite.
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Placed;
+
 pub struct CastPlugin;
 
 impl Plugin for CastPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Crowd>()
-            .init_resource::<Shown>()
-            .add_systems(PostUpdate, (muster, show, wheels::roll, lift::glide, walls).chain().before(TransformSystems::Propagate));
+        app.init_resource::<Crowd>().init_resource::<Shown>().add_systems(
+            PostUpdate,
+            (muster, show, wheels::roll, lift::glide, walls).chain().in_set(Placed).before(TransformSystems::Propagate),
+        );
     }
 }
 
@@ -221,6 +226,7 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
     let rod = p.rod.then_some(if bent { "rodBent" } else { "rod" });
     f.hold = held.map(|h| h.0).or(rod).or(best.then_some("trophy"));
     f.hold_size = held.map_or(1.0, |h| h.1);
+    f.lifts = p.carry.is_some();
     f.cape = p.fx == Some(Fx::Fast);
     f.pack = true;
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
@@ -281,12 +287,14 @@ fn show(
                 f.size = if sheet.looks.child { 1.25 } else { 1.7 };
                 let info = state.folk.iter().find(|f| f.who == k);
                 f.hat = info.and_then(|i| i.hat).map(Hat::model);
-                f.hold = (p.stance == Stance::Fish).then_some("rod");
+                f.hold = match p.stance {
+                    Stance::Fish => Some("rod"),
+                    Stance::Swing => Some("tool:hammer"),
+                    _ => None,
+                };
                 f.sad = info.is_some_and(|i| i.angry);
                 f.scarf = sheet.looks.child && island.snow_at(p.at.x, p.at.z) > 0.35;
                 f.big_head = if toys.big_heads { 1.7 } else { 1.0 };
-                // Les grands marchent de trois quarts : ils regardent un peu autour d'eux.
-                f.gaze.x = if p.pace > 0.1 { 0.0 } else { f.gaze.x };
             }
             f.walk(p.pace * RUN, dt);
         } else if let Some(prop) = state.prop(b.id) {

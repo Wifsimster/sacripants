@@ -1,6 +1,6 @@
 //! Mode de vérification : prend des photos de l'île et s'en va.
 //! `sacripants --shots "place:0,18,180,20,14,0.3; port:..."` : nom, x, z, lacet, tangage, distance, heure.
-//! Une photo nommée `face...` ou `dos...` aligne un enfant par coiffure, pour juger les modèles.
+//! Une photo nommée `face...` ou `dos...` aligne un enfant par coiffure, pour juger les modèles ; `mine...`, un par humeur.
 
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
@@ -8,6 +8,7 @@ use game::Looks;
 use world::island::CAVE;
 
 use crate::eye::Eye;
+use crate::face::{Face, Mood};
 use crate::look::{Hour, Land};
 use crate::menu::{Menu, Page};
 use crate::rig::{Figure, Wears};
@@ -86,7 +87,8 @@ fn take(
         (eye.yaw, eye.pitch, eye.far, eye.now) = (shot.yaw, shot.pitch, shot.far, shot.far);
         hour.phase = shot.phase;
         let turned = if shot.name.starts_with("dos") { std::f32::consts::PI } else { 0.0 };
-        let row = turned > 0.0 || shot.name.starts_with("face");
+        let mine = shot.name.strip_prefix("mine").map(|n| n.parse().unwrap_or(0));
+        let row = turned > 0.0 || mine.is_some() || shot.name.starts_with("face");
         commands.entity(hero.body).insert(if row { Visibility::Hidden } else { Visibility::Inherited });
         for e in &posing {
             commands.entity(e).despawn();
@@ -99,7 +101,10 @@ fn take(
                 f.pack = true;
                 let place =
                     Transform::from_xyz(at.x, land.0.ground(at.x, at.z), at.z).with_rotation(Quat::from_rotation_y(shot.yaw + turned));
-                commands.spawn((Posing, Wears(looks), f, place, Visibility::default()));
+                let mut e = commands.spawn((Posing, Wears(looks), f, place, Visibility::default()));
+                if let Some(n) = mine {
+                    e.insert(Face::plays(Mood::ALL[(k as usize + 8 * n) % Mood::ALL.len()]));
+                }
             }
         }
         todo.wait = 0.0;

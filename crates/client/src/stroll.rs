@@ -87,6 +87,8 @@ pub struct Hero {
     /// Pas de nouvelle glissade avant cet instant.
     slid: f32,
     ninja: bool,
+    /// Le stick est à peine poussé.
+    soft: bool,
     /// Dernier appui sur la touche avant.
     tap: f32,
     /// Vient de passer l'anneau : il faut s'en écarter avant d'y retourner.
@@ -173,6 +175,7 @@ fn arrive(mut commands: Commands, land: Res<Land>) {
         spade: None,
         slid: 0.0,
         ninja: false,
+        soft: false,
         tap: -1.0,
         crossed: false,
         sent: 0.0,
@@ -618,8 +621,9 @@ fn steer(
         if hero.stun > 0.0 || frozen || rod.fight.is_some() {
             (dir, jump) = (Vec2::ZERO, false);
         }
-        // Un stick à peine poussé, c'est la pointe des pieds.
-        let calm = controls.down(Deed::Tiptoe) || held != Vec2::ZERO && held.length() < 0.55;
+        // Un stick à peine poussé, c'est la pointe des pieds. Le seuil a du jeu : un pouce qui tremble hésiterait sans fin.
+        hero.soft = held != Vec2::ZERO && held.length() < if hero.soft { 0.62 } else { 0.5 };
+        let calm = controls.down(Deed::Tiptoe) || hero.soft;
         let speed = match () {
             _ if hero.glow > 0.0 => 0.35,
             _ if carrying || made.is_some_and(|m| m.heavy()) => 0.72,
@@ -703,7 +707,8 @@ fn steer(
     at.rotation = Quat::from_rotation_y(w.yaw);
     match hero.seat {
         Some(Seat::Swing(k)) => at.rotation *= Quat::from_rotation_x(-swing_angle(&land.0, k, w.at)),
-        Some(Seat::Sled | Seat::Slide) if w.vel.length() > 1.0 => {
+        // À l'échelle, on se tient droit.
+        Some(Seat::Sled | Seat::Slide) if w.vel.length() > 1.0 && stance != Stance::Climb => {
             at.rotation *= Quat::from_rotation_x(-(w.vel.y / w.vel.length()).clamp(-0.8, 0.8).asin());
         }
         _ => {}

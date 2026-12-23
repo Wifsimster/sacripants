@@ -61,27 +61,50 @@ export const torso = (v: number): MeshData => {
   b.use('#ffffff', { tint: 2, vary: 0, snow: 0 }).move(0, 0.225, 0, () => b.lathe([[0.055, 0], [0.05, 0.06], [0, 0.065]], 9));
   return b.build(0.45);
 };
+/**
+ * Limbs come in two bones that overlap on a ball: whatever the bend, no gap shows.
+ * Lengths are those of `rig.rs`: elbow 0.08 below the shoulder, knee 0.1 below the hip, ankle 0.1 below the knee.
+ */
 export const arm = (): MeshData => {
   const b = new Builder(711);
-  b.use('#ffffff', { tint: 1, vary: 0, snow: 0.1 }).tube([[0, 0.012, 0], [0.012, -0.07, 0], [0.012, -0.135, 0.008]], [0.044, 0.043, 0.05], 9);
-  b.move(0, 0.012, 0, () => b.ball(0.044));
-  b.use('#fff3dd', { snow: 0, vary: 0 }).move(0.012, -0.139, 0.0085, () => b.lathe([[0.046, -0.012], [0.055, -0.009], [0.055, 0.009], [0.048, 0.013]], 11));
-  b.use('#ffffff', { tint: 2, vary: 0, snow: 0 }).move(0.012, -0.172, 0.011, () => b.ball(0.038, 0.041, 0.04, { detail: 2 }));
-  b.move(-0.012, -0.163, 0.04, () => b.ball(0.014, 0.018, 0.014));
+  b.use('#ffffff', { tint: 1, vary: 0, snow: 0.1 }).tube([[0, 0, 0], [0, -0.04, 0], [0, -0.08, 0]], [0.045, 0.044, 0.0435], 9);
+  b.ball(0.045);
+  b.move(0, -0.08, 0, () => b.ball(0.0435));
   return b.build(0.2);
 };
-/** Where a tool is held, along the arm. */
-export const HAND: Vec3 = [0.012, -0.172, 0.02];
-export const leg = (): MeshData => {
+export const forearm = (): MeshData => {
+  const b = new Builder(711);
+  b.use('#ffffff', { tint: 1, vary: 0, snow: 0.1 }).tube([[0, 0, 0], [0, -0.03, 0], [0, -0.056, 0]], [0.043, 0.045, 0.05], 9);
+  b.ball(0.043);
+  b.use('#fff3dd', { snow: 0, vary: 0 }).move(0, -0.06, 0, () => b.lathe([[0.046, -0.012], [0.055, -0.009], [0.055, 0.009], [0.048, 0.013]], 11));
+  b.use('#ffffff', { tint: 2, vary: 0, snow: 0 }).move(0, -0.094, 0.002, () => b.ball(0.038, 0.041, 0.04, { detail: 2 }));
+  b.move(0, -0.084, 0.032, () => b.ball(0.014, 0.018, 0.014));
+  return b.build(0.2);
+};
+export const thigh = (): MeshData => {
   const b = new Builder(712);
-  b.use('#7b5c46', { vary: 0, snow: 0 }).tube([[0, 0.03, 0], [0, -0.09, 0], [0, -0.165, 0]], [0.062, 0.055, 0.05], 9);
-  // Socks that never match the trousers, boots with a sole and a turned cuff.
-  b.use('#fff3dd', { vary: 0, snow: 0 }).tube([[0, -0.118, 0], [0, -0.15, 0]], [0.056, 0.0565], 10);
-  b.use('#e4572e', { vary: 0, snow: 0 }).tube([[0, -0.128, 0], [0, -0.138, 0]], [0.0585, 0.0585], 10);
-  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).tube([[0, -0.145, 0], [0, -0.215, 0]], [0.057, 0.052], 10);
-  b.use('#83603f', { vary: 0, snow: 0.2 }).move(0, -0.158, 0, () => b.lathe([[0.057, -0.012], [0.066, -0.008], [0.066, 0.012], [0.057, 0.016]], 12));
-  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).move(0, -0.212, 0.02, () => b.ball(0.055, 0.036, 0.08, { detail: 2 }));
-  b.use('#3a2a22', { vary: 0, snow: 0 }).move(0, -0.24, 0.02, () => b.size(1, 1, 1.42, () => b.lathe([[0, -0.008], [0.052, -0.008], [0.058, 0], [0.056, 0.01], [0, 0.01]], 14)));
+  b.use('#7b5c46', { vary: 0, snow: 0 }).tube([[0, 0.03, 0], [0, -0.04, 0], [0, -0.1, 0]], [0.062, 0.056, 0.049], 9);
+  b.move(0, -0.1, 0, () => b.ball(0.049));
+  return b.build(0.2);
+};
+export const shin = (): MeshData => {
+  const b = new Builder(712);
+  b.use('#7b5c46', { vary: 0, snow: 0 }).tube([[0, 0, 0], [0, -0.03, 0]], [0.049, 0.054], 9);
+  b.ball(0.049);
+  // Socks that never match the trousers, boots with a turned cuff.
+  b.use('#fff3dd', { vary: 0, snow: 0 }).tube([[0, -0.018, 0], [0, -0.05, 0]], [0.056, 0.0565], 10);
+  b.use('#e4572e', { vary: 0, snow: 0 }).tube([[0, -0.028, 0], [0, -0.038, 0]], [0.0585, 0.0585], 10);
+  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).tube([[0, -0.045, 0], [0, -0.1, 0]], [0.057, 0.052], 10);
+  b.move(0, -0.1, 0, () => b.ball(0.052));
+  b.use('#83603f', { vary: 0, snow: 0.2 }).move(0, -0.058, 0, () => b.lathe([[0.057, -0.012], [0.066, -0.008], [0.066, 0.012], [0.057, 0.016]], 12));
+  return b.build(0.2);
+};
+/** The boot, from the ankle: its sole is 0.048 lower. */
+export const foot = (): MeshData => {
+  const b = new Builder(712);
+  b.use('#6b4a33', { vary: 0.02, snow: 0.2 }).ball(0.0525);
+  b.move(0, -0.01, 0.02, () => b.ball(0.055, 0.036, 0.08, { detail: 2 }));
+  b.use('#3a2a22', { vary: 0, snow: 0 }).move(0, -0.04, 0.02, () => b.size(1, 1, 1.42, () => b.lathe([[0, -0.008], [0.052, -0.008], [0.058, 0], [0.056, 0.01], [0, 0.01]], 14)));
   return b.build(0.2);
 };
 
@@ -96,38 +119,10 @@ export const head = (): MeshData => {
 };
 
 /** Points on the front of the head, a hair above the skin. */
-const onFace = (x: number, y: number, lift = 0.004): Vec3 => {
+export const onFace = (x: number, y: number, lift = 0.004): Vec3 => {
   const u = x / HEAD[0];
   const v = (y - SKULL[1]) / HEAD[1];
   return [x, y, SKULL[2] + Math.sqrt(Math.max(0, 1 - u * u - v * v)) * HEAD[2] + lift];
-};
-export const eyes = (open: boolean): MeshData => {
-  const b = new Builder(714);
-  for (const s of [-1, 1]) {
-    const at = onFace(s * 0.077, 0.198);
-    if (open) {
-      b.use('#2c1d18', { vary: 0, snow: 0 }).move(at[0], at[1], at[2] - 0.006, () => b.turn(s * 0.36, () => b.ball(0.0245, 0.034, 0.012, { detail: 2 })));
-      b.use('#ffffff', { vary: 0, snow: 0 }).move(at[0] + 0.0075, at[1] + 0.0135, at[2] + 0.005, () => b.ball(0.009, 0.0105, 0.004, { detail: 2 }));
-      b.move(at[0] - 0.008, at[1] - 0.013, at[2] + 0.005, () => b.ball(0.0042, 0.0048, 0.003));
-    } else {
-      b.use('#2c1d18', { vary: 0, snow: 0 }).tube([-1, -0.4, 0.4, 1].map((k) => onFace(s * 0.077 + k * 0.026, 0.192 - (1 - k * k) * 0.011)), 0.0055, 4);
-    }
-    b.use('#4a3226', { vary: 0, snow: 0 }).tube([-1, 0, 1].map((k) => onFace(s * 0.08 + k * 0.022, 0.25 + (1 - k * k) * 0.007 - s * k * 0.004)), 0.0055, 4);
-  }
-  return b.build(0);
-};
-export const mouth = (mood: 'smile' | 'sad' | 'talk'): MeshData => {
-  const b = new Builder(715);
-  b.use('#7a2f2a', { vary: 0, snow: 0 });
-  if (mood === 'talk') {
-    const at = onFace(0, 0.112);
-    b.move(at[0], at[1], at[2] - 0.004, () => b.pitch(0.35, () => b.ball(0.026, 0.021, 0.009, { detail: 2 })));
-    b.use('#ff8f86', { vary: 0, snow: 0 }).move(at[0], at[1] - 0.009, at[2] - 0.001, () => b.pitch(0.35, () => b.ball(0.016, 0.009, 0.008)));
-  } else {
-    const bend = mood === 'smile' ? -0.017 : 0.014;
-    b.tube([-1, -0.5, 0, 0.5, 1].map((k) => onFace(k * 0.036, 0.119 + (1 - k * k) * bend + (mood === 'sad' ? -0.012 : 0))), 0.006, 4);
-  }
-  return b.build(0);
 };
 export const redNose = (): MeshData => {
   const b = new Builder(716);
@@ -135,9 +130,15 @@ export const redNose = (): MeshData => {
   return b.build(0);
 };
 
-/** Eight ways to wear one's hair. */
-export const hair = (v: number): MeshData => {
+/** Eight ways to wear one's hair: what sits on the skull, or, `loose`, what swings from it, hung from its `ROOT`. */
+const ROOT: Record<number, Vec3> = { 0: [0, 0.4, 0], 1: [0, 0.33, -0.01], 2: [0, 0.33, -0.21], 3: [0, 0.39, -0.065], 4: [0, 0.33, 0], 5: [0, 0.3, -0.12], 6: [0, 0.33, 0], 7: [0.225, 0.155, 0.03] };
+export const hair = (v: number, loose = false): MeshData => {
   const b = new Builder(721 + v);
+  if (loose) b.move(-ROOT[v][0], -ROOT[v][1], -ROOT[v][2], () => comb(b, v, true));
+  else comb(b, v, false);
+  return b.build(0.2);
+};
+const comb = (b: Builder, v: number, loose: boolean): void => {
   const stuff = { tint: 1 as const, vary: 0.02, snow: 0.35, glow: 5 as const };
   b.use('#e4e4e4', stuff);
   /** Thick strands combed down from the crown: how far this point is from the parting between two of them. */
@@ -150,6 +151,7 @@ export const hair = (v: number): MeshData => {
   };
   /** A combed cap over the skull, its locks ending in points above `brow` and below `nape`. */
   const cap = (grow: number, brow: number, nape: number, many = 12, detail = 4): void => {
+    if (loose) return;
     b.move(SKULL[0], SKULL[1] + 0.012, SKULL[2] - 0.012, () =>
       b.ball(HEAD[0] * grow, HEAD[1] * grow, HEAD[2] * grow, {
         detail,
@@ -185,30 +187,29 @@ export const hair = (v: number): MeshData => {
   };
   if (v === 0) {
     cap(1.08, 0.42, -0.35);
-    for (let k = 0; k < 4; k++) lock([[0.03 - k * 0.022, 0.39, 0.03 - k * 0.03], [0.045 - k * 0.035, 0.455, 0.02 - k * 0.035], [0.075 - k * 0.055, 0.49 - (k % 2) * 0.02, -0.03 - k * 0.03]], [0.036, 0.026, 0.003]);
+    for (let k = 0; loose && k < 4; k++) lock([[0.03 - k * 0.022, 0.365, 0.03 - k * 0.03], [0.045 - k * 0.035, 0.455, 0.02 - k * 0.035], [0.075 - k * 0.055, 0.49 - (k % 2) * 0.02, -0.03 - k * 0.03]], [0.036, 0.026, 0.003]);
   } else if (v === 1) {
     cap(1.1, 0.4, -0.95);
     // A bob: one row of locks all around, curling in under the jaw.
-    for (let k = 0; k < 13; k++) {
+    for (let k = 0; loose && k < 13; k++) {
       const a = 0.88 + (k / 12) * (Math.PI * 2 - 1.76);
       const [x, z] = [Math.sin(a), Math.cos(a)];
       lock([[x * 0.18, 0.33, z * 0.17 - 0.01], [x * 0.236, 0.15, z * 0.224 - 0.012], [x * 0.226, 0.04, z * 0.212 - 0.012], [x * 0.17, -0.005, z * 0.16 - 0.01]], [0.052, 0.062, 0.05, 0.008]);
     }
   } else if (v === 2) {
     cap(1.07, 0.45, -0.4);
-    b.use('#e4572e', { snow: 0 }).move(0, 0.33, -0.2, () => b.ball(0.036));
-    b.use('#e4e4e4', stuff);
-    for (const [x, y] of [[0, 0], [-0.034, -0.012], [0.034, -0.02], [0, 0.03]] as const) {
+    if (!loose) b.use('#e4572e', { snow: 0 }).move(0, 0.33, -0.2, () => b.ball(0.036));
+    else for (const [x, y] of [[0, 0], [-0.034, -0.012], [0.034, -0.02], [0, 0.03]] as const) {
       lock([[x * 0.6, 0.33 + y * 0.5, -0.2], [x * 1.1, 0.33 + y, -0.29], [x * 1.3, 0.2 + y, -0.345], [x * 0.7, 0.05 + y * 2, -0.3 + y]], [0.036, 0.05, 0.043, 0.004]);
     }
   } else if (v === 3) {
     cap(1.07, 0.46, -0.45);
     // A bun, wound like a snail, held by a band, and two locks that got away.
     const wound = (n: Vec3): number => (1 - Math.abs((((Math.atan2(n[0], n[2]) / (Math.PI * 2)) * 2 + (1 - n[1]) * 1.9 + 10) % 1) * 2 - 1)) ** 0.6;
-    b.move(0, 0.45, -0.07, () => b.ball(0.094, 0.08, 0.094, { detail: 3, carved: true, shape: (n) => 0.95 + wound(n) * 0.09, paint: (n) => 0.74 + 0.38 * wound(n) }));
-    b.use('#f3c74d', { snow: 0 }).move(0, 0.4, -0.065, () => b.pitch(-0.3, () => b.lathe([[0.06, -0.01], [0.074, 0.003], [0.06, 0.017]], 14)));
-    b.use('#e4e4e4', stuff);
-    for (const s of [-1, 1]) lock([[s * 0.205, 0.27, 0.075], [s * 0.232, 0.19, 0.085], [s * 0.226, 0.11, 0.08], [s * 0.236, 0.07, 0.066]], [0.022, 0.025, 0.016, 0.003]);
+    if (loose) {
+      b.move(0, 0.45, -0.07, () => b.ball(0.094, 0.08, 0.094, { detail: 3, carved: true, shape: (n) => 0.95 + wound(n) * 0.09, paint: (n) => 0.74 + 0.38 * wound(n) }));
+      b.use('#f3c74d', { snow: 0 }).move(0, 0.4, -0.065, () => b.pitch(-0.3, () => b.lathe([[0.06, -0.01], [0.074, 0.003], [0.06, 0.017]], 14)));
+    } else for (const s of [-1, 1]) lock([[s * 0.205, 0.27, 0.075], [s * 0.232, 0.19, 0.085], [s * 0.226, 0.11, 0.08], [s * 0.236, 0.07, 0.066]], [0.022, 0.025, 0.016, 0.003]);
   } else if (v === 4) {
     // Hardly seen between the curls.
     cap(1.02, 0.45, -0.5, 12, 3);
@@ -217,19 +218,20 @@ export const hair = (v: number): MeshData => {
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const a = k * 2.4;
       const z = Math.cos(a) * r;
-      if (z > 0.35 && y < 0.5) continue;
+      // The topmost ones come loose, so that a hat may squash them.
+      if ((z > 0.35 && y < 0.5) || loose !== y > 0.5) continue;
       b.move(Math.sin(a) * r * 0.225, 0.22 + y * 0.21, z * 0.215 - 0.01, () => b.ball(0.056, 0.054, 0.056, { detail: 2 }));
     }
   } else if (v === 5) {
     cap(1.09, 0.4, -0.95);
     // Long hair, lock beside lock, down the back.
-    for (let k = -4; k <= 4; k++) {
+    for (let k = -4; loose && k <= 4; k++) {
       const a = Math.PI + k * 0.29;
       const [x, z] = [Math.sin(a), Math.cos(a)];
       const end = -0.17 - 0.035 * ((k + 4) % 2) + Math.abs(k) * 0.012;
       lock([[x * 0.17, 0.3, z * 0.16], [x * 0.232, 0.13, z * 0.2 - 0.012], [x * 0.225, -0.03, z * 0.185 - 0.012], [x * 0.2, end, z * 0.2 - 0.02]], [0.05, 0.057, 0.05, 0.004]);
     }
-    for (const s of [-1, 1]) lock([[s * 0.2, 0.28, 0.06], [s * 0.225, 0.12, 0.06], [s * 0.19, -0.06, 0.03]], [0.04, 0.045, 0.006]);
+    if (!loose) for (const s of [-1, 1]) lock([[s * 0.2, 0.28, 0.06], [s * 0.225, 0.12, 0.06], [s * 0.19, -0.06, 0.03]], [0.04, 0.045, 0.006]);
   } else if (v === 6) {
     cap(1.05, 0.44, -0.35);
     for (let k = 0; k < 12; k++) {
@@ -237,18 +239,17 @@ export const hair = (v: number): MeshData => {
       const y = 0.95 - (k / 12) * 0.75;
       const r = Math.sqrt(1 - y * y);
       const n: Vec3 = [Math.sin(a) * r, y, Math.cos(a) * r];
-      if (n[2] > 0.6 && y < 0.6) continue;
+      if ((n[2] > 0.6 && y < 0.6) || loose !== y > 0.45) continue;
       lock([[n[0] * 0.19, 0.21 + n[1] * 0.18, n[2] * 0.18], [n[0] * 0.29, 0.23 + n[1] * 0.28, n[2] * 0.27 - 0.02]], [0.065, 0.004]);
     }
   } else {
     cap(1.07, 0.42, -0.5);
-    for (const s of [-1, 1]) {
-      for (let k = 0; k < 5; k++) b.move(s * (0.225 + k * 0.006), 0.13 - k * 0.055, 0.03 + k * 0.012, () => b.ball(0.042 - k * 0.003, 0.036, 0.042 - k * 0.003, { detail: 2 }));
-      b.use('#f3c74d', { snow: 0 }).move(s * 0.25, -0.125, 0.08, () => b.ball(0.024));
-      b.use('#e4e4e4', stuff);
+    if (loose) {
+      // One braid, fit for either side.
+      for (let k = 0; k < 5; k++) b.move(0.225, 0.13 - k * 0.055, 0.03 + k * 0.006, () => b.ball(0.042 - k * 0.003, 0.036, 0.042 - k * 0.003, { detail: 2 }));
+      b.use('#f3c74d', { snow: 0 }).move(0.225, -0.125, 0.055, () => b.ball(0.024));
     }
   }
-  return b.build(0.2);
 };
 export const beard = (): MeshData => {
   const b = new Builder(731);
@@ -257,7 +258,7 @@ export const beard = (): MeshData => {
   return b.build(0);
 };
 
-export type Hat = 'straw' | 'cap' | 'scarf' | 'bucket' | 'helmet' | 'wreath' | 'hood' | 'felt';
+export type Hat = 'straw' | 'cap' | 'scarf' | 'tail' | 'bucket' | 'helmet' | 'wreath' | 'hood' | 'felt';
 export const hat = (kind: Hat): MeshData => {
   const b = new Builder(741);
   if (kind === 'straw') {
@@ -276,8 +277,11 @@ export const hat = (kind: Hat): MeshData => {
     b.blade([0.2, 0.34, -0.02], [0.3, 1, -0.75], 0.24, 0.06, [1, 0.2, 0.2], 1, 0.01, 0.03);
   } else if (kind === 'scarf') {
     b.use('#d64545', { snow: 0.1 }).move(0, -0.012, 0.004, () => b.lathe([[0.09, 0], [0.142, 0.012], [0.146, 0.05], [0.11, 0.075], [0.07, 0.07]], 14));
-    b.move(0.055, -0.07, 0.13, () => b.roll(0.12, () => b.box(0.062, 0.13, 0.026, { bevel: 0.01, middle: true })));
-    b.use('#fff1da').move(0.063, -0.122, 0.131, () => b.roll(0.12, () => b.box(0.064, 0.02, 0.028, { bevel: 0.006, middle: true })));
+    b.move(0.05, 0.004, 0.128, () => b.ball(0.036, 0.032, 0.026, { detail: 2 }));
+  } else if (kind === 'tail') {
+    // Half of a hanging end: two in a row make a scarf that bends.
+    b.use('#d64545', { snow: 0.1 }).move(0, -0.042, 0, () => b.box(0.062, 0.094, 0.022, { bevel: 0.009, middle: true }));
+    b.use('#fff1da').move(0, -0.064, 0, () => b.box(0.0635, 0.02, 0.0235, { bevel: 0.006, middle: true }));
   } else if (kind === 'bucket') {
     b.use('#4d87a8', { vary: 0.02 }).move(0, 0.31, -0.01, () => b.pitch(-0.06, () => b.lathe([[0.19, 0], [0.3, -0.05], [0.305, -0.036], [0.212, 0.026], [0.185, 0.115], [0.16, 0.13], [0, 0.135]], 16)));
     b.use('#f4e4c1').move(0, 0.334, -0.01, () => b.pitch(-0.06, () => b.lathe([[0.212, 0], [0.214, 0.003], [0.206, 0.028], [0.2, 0.03]], 16)));

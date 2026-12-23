@@ -13,7 +13,7 @@ use crate::look::Paints;
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::Specks;
 use crate::party::Party;
-use crate::rig::{CLOTH, Figure};
+use crate::rig::{CLOTH, Figure, Mount};
 use crate::sound::{Noise, Play};
 use crate::stroll::{Hero, Solid};
 
@@ -28,6 +28,10 @@ const STEM: Vec3 = vec3(0.0, 0.935, -0.353);
 /// Là où l'on s'assoit, devant et derrière.
 const SADDLE: Vec3 = vec3(0.0, 0.545, -0.175);
 const RACK: Vec3 = vec3(0.0, 0.625, -0.52);
+/// Le dessus de la première pédale, autour du pédalier.
+const PEDAL: Vec3 = vec3(0.125, 0.085, 0.0);
+/// Où se tient celui de derrière : aux flancs de son conducteur, dans le repère de son buste.
+const WAIST: Vec3 = vec3(0.1, 0.07, -0.045);
 /// Tours de roue pour un tour de pédalier.
 const GEAR: f32 = 2.6;
 
@@ -38,6 +42,7 @@ pub struct Gear {
     front: Entity,
     back: Entity,
     crank: Entity,
+    grip: Vec3,
     /// L'angle des roues, puis celui du pédalier.
     spin: f32,
     pedal: f32,
@@ -67,6 +72,27 @@ pub fn paint(item: Item, id: BodyId) -> u32 {
     }
 }
 
+/// Le milieu de la poignée, du côté +x : chaque vélo a son guidon.
+fn grip(item: Item) -> Vec3 {
+    match item {
+        Item::BikeBanana => vec3(0.206, 0.88, 0.095),
+        Item::BikeGreen => vec3(0.202, 0.876, 0.11),
+        Item::BikeWoods => vec3(0.208, 0.849, 0.14),
+        _ => vec3(0.206, 0.837, 0.13),
+    }
+}
+
+/// Un point de la moitié droite, et son reflet à gauche.
+fn twice(p: Vec3) -> [Vec3; 2] {
+    [p, p * vec3(-1.0, 1.0, 1.0)]
+}
+
+/// Où l'on pose les pieds et les mains, sur le vélo, selon l'angle du pédalier et la rotation de la fourche.
+fn holds(grip: Vec3, pedal: f32, fork: Quat) -> ([Vec3; 2], [Vec3; 2]) {
+    let feet = [1.0, -1.0].map(|s| CRANK + Quat::from_rotation_x(pedal) * (PEDAL * vec3(s, s, 1.0)) + Vec3::Y * 0.011);
+    (feet, twice(grip).map(|p| HEAD + fork * (p - HEAD)))
+}
+
 /// Remonte un vélo : le modèle principal est déjà là, voici ce qui bouge.
 pub fn assemble(e: &mut EntityCommands, library: &Library, paints: &Paints, item: Item, color: u32) {
     let wheel = match item {
@@ -87,6 +113,7 @@ pub fn assemble(e: &mut EntityCommands, library: &Library, paints: &Paints, item
         front,
         back,
         crank,
+        grip: grip(item),
         spin: 0.0,
         pedal: 0.0,
         turn: 0.0,
@@ -178,22 +205,63 @@ pub fn roll(
                 t.rotation = turn;
             }
         };
-        put(g.fork, Quat::from_axis_angle(STEM.normalize(), -g.turn));
+        let fork = Quat::from_axis_angle(STEM.normalize(), -g.turn);
+        put(g.fork, fork);
         put(g.front, Quat::from_rotation_x(g.spin));
         put(g.back, Quat::from_rotation_x(g.spin));
         put(g.crank, Quat::from_rotation_x(g.pedal));
 
+        // Le conducteur d'abord, puis celui qui s'accroche à lui.
+        let (feet, mut hands) = holds(g.grip, g.pedal, fork);
         for (id, seat) in [(driver, SADDLE), (behind.filter(|_| driver.is_some()), RACK)] {
             let Some((id, e)) = id.and_then(|id| Some((id, who(id)?))) else { continue };
             let Ok((mut t, mut f)) = people.get_mut(e) else { continue };
             (t.translation, t.rotation) = (at.transform_point(seat), at.rotation);
-            (f.crank, f.steer) = (g.pedal, g.turn);
+            let near = |p: Vec3| (p - seat) * size / f.size;
+            f.mount = Mount { feet: feet.map(near), hands: hands.map(near), crank: g.pedal, steer: g.turn };
+            hands = twice(WAIST).map(|p| seat + f.trunk * p / size);
             shown.0.insert(id, t.translation - Vec3::Y * 0.3);
         }
         // Un peu de poussière derrière, davantage quand l'arrière chasse.
         let skids = mine.map_or(0.0, |d| d.slip.abs() * 40.0);
         if driver.is_some() && !flies && speed > 4.0 && specks.dice.next() < dt * (speed * 0.7 + skids) {
             specks.dust(at.transform_point(vec3(0.0, 0.03, BACK)), 1, 0.5);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limbs::{ANKLE, ARM};
+    use crate::poses::Memory;
+    use game::Stance;
+
+    #[test]
+    fn feet_stay_on_the_pedals_and_hands_on_the_grips() {
+        const DT: f32 = 1.0 / 60.0;
+        for item in Item::GANG.into_iter().chain([Item::Bike]) {
+            for steer in [-0.75, -0.3, 0.0, 0.5, 0.75_f32] {
+                let mut f = Figure::new(true, 0.3);
+                f.stance = Stance::Pedal;
+                let (mut memory, mut at) = (Memory::default(), Transform::from_translation(SADDLE));
+                for k in 0..300 {
+                    let (pedal, fork) = (k as f32 * 0.17, Quat::from_axis_angle(STEM.normalize(), -steer));
+                    let (feet, hands) = holds(grip(item), pedal, fork);
+                    let near = |p: Vec3| (p - SADDLE) / f.size;
+                    f.mount = Mount { feet: feet.map(near), hands: hands.map(near), crank: pedal, steer };
+                    // On accélère, on freine : le buste bouge, pas les appuis.
+                    at.translation.z += (6.0 + 5.0 * (k as f32 * 0.05).sin()) * DT;
+                    let j = memory.pose(&f, false, &at, Vec2::ZERO, k as f32 * DT, DT);
+                    for i in 0..2 {
+                        let [.., foot] = j.stem(Transform::IDENTITY, j.hips(), i);
+                        let sole = foot * vec3(0.0, -ANKLE, 0.045);
+                        let palm = j.sleeve(j.trunk(), i)[1] * vec3(0.0, -ARM[1] * j.long[i], 0.0);
+                        let (slip, loose) = (sole.distance(near(feet[i])) * f.size, palm.distance(near(hands[i])) * f.size);
+                        assert!(slip < 0.012 && loose < 0.004, "{item:?} {steer} {pedal:.2} {i} : pied à {slip} m, main à {loose} m");
+                    }
+                }
+            }
         }
     }
 }
