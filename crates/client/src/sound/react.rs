@@ -33,6 +33,7 @@ fn cry(item: Item) -> Option<Noise> {
         Item::Duck => Noise::Quack,
         Item::Cowbell => Noise::Cowbell,
         Item::Horn => Noise::Horn,
+        i if i.bike() => Noise::Dring,
         _ => return None,
     })
 }

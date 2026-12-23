@@ -25,6 +25,7 @@ mod sound;
 mod stroll;
 mod tableaux;
 mod ui;
+mod wheels;
 
 use std::sync::Arc;
 

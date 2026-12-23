@@ -5,6 +5,7 @@ import { DECOR } from './decor.ts';
 import { FISH } from './fish.ts';
 import { HOLIDAYS } from './holidays.ts';
 import { SECRETS } from './secrets.ts';
+import { WHEELS } from './wheels.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { stallBody } from './lib/assets/stall.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
@@ -28,9 +29,9 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eyes|mouth|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle)/;
+const SKIP = /^(far|scaffold|materials|trade|eyes|mouth|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart)/;
 let models = 0;
-for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS)]) {
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;
   put(name, make());
   models++;

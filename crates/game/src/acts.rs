@@ -60,7 +60,12 @@ impl Game {
             Act::Mail(text) => return self.mail(id, &text),
             Act::Wiggle => return self.wiggle(id),
             Act::Found(k) => {
-                if matches!(k as usize, secret::KONAMI | secret::MOON) {
+                let known = match k as usize {
+                    secret::KONAMI | secret::MOON => true,
+                    secret::HOME => self.driven(id).is_some_and(|d| d.1.bike()),
+                    _ => false,
+                };
+                if known {
                     self.wink(id, k as usize);
                 }
                 return;
@@ -134,18 +139,8 @@ impl Game {
                 }
             }
             Act::Pet(body) => self.pet(id, body),
-            Act::Ride(body) => {
-                let ridden = self.players.iter().any(|p| p.info.ride == Some(body));
-                let ok = self.prop(body).is_some_and(|p| p.item == Item::Sheep && p.holder.is_none() && self.close(id, p.at, ARM));
-                if ok
-                    && !ridden
-                    && let Some(p) = self.player_mut(id).filter(|p| p.info.hold.is_none() && p.info.carry.is_none())
-                {
-                    (p.info.ride, p.ride_since, p.info.seat) = (Some(body), now, None);
-                    self.tell(To::All, Event::Bleat { id: body });
-                    self.alarm(id, Some(Who::Odile), false);
-                }
-            }
+            Act::Ride(body) => self.mount(id, body),
+            Act::Ring => self.honk(id),
             Act::Emote(emote) => self.emote(id, emote),
             Act::Stop => {
                 if let Some(p) = self.player_mut(id) {
@@ -555,7 +550,10 @@ impl Game {
         let (at, was) = (p.at, p.info.seat);
         if let Some(want) = seat {
             // Le toboggan se prend par le haut, ou par l'échelle.
-            let here = seats(&self.island).into_iter().any(|(s, to, reach)| s == want && self.close(id, to, reach));
+            let here = match want {
+                Seat::Rack(body) => self.rack_near(id, body),
+                _ => seats(&self.island).into_iter().any(|(s, to, reach)| s == want && self.close(id, to, reach)),
+            };
             let taken = want.single() && self.players.iter().any(|p| p.info.id != id && p.info.seat == Some(want));
             if taken || p.info.hold.is_some() || p.info.carry.is_some() || p.info.ride.is_some() || !here {
                 return;
@@ -563,6 +561,9 @@ impl Game {
         }
         let Some(p) = self.player_mut(id) else { return };
         p.info.seat = seat;
+        if matches!(seat, Some(Seat::Rack(_))) {
+            p.ride_since = now;
+        }
         match was {
             Some(Seat::Swing(_)) if seat.is_none() => p.jumped_from = Some((at, now)),
             Some(Seat::Sled) if seat.is_none() => p.sledded = now,
@@ -850,10 +851,11 @@ impl Game {
         self.teleport(id, there.local(0.0, 0.35, 1.5), there.yaw);
         let out = there.ahead();
         self.fling(id, vec3(out.x * 5.0, 2.0, out.z * 5.0), 0.1, None);
-        // Le mouton suit.
+        // La monture suit. Chez les joueurs, la téléportation l'a fait descendre : il faut leur redire, même si rien n'a changé ici.
         if let Some(p) = self.player_mut(id) {
             p.info.ride = ride;
         }
+        self.sent = None;
         self.tell(To::All, Event::Cross { at: (there.at + Vec3::Y * 1.4).to_array() });
         self.wink(id, secret::RING_A);
         if let Some(c) = carried {

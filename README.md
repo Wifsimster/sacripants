@@ -44,6 +44,7 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | 1 à 6 | la croix | gestes |
 | Tab, C | Vue, LB | carnet, carte |
 | E devant la borne, le Minitel ou le cube | X | y jouer en plein écran ; Échap (ou Vue) pour revenir au village |
+| E près d'un vélo | X | l'enfourcher : ZQSD, ou le stick avec RT et LT ; Espace pour sauter, F pour sonner, E pour descendre |
 | Échap | Menu | pause |
 | F11, F12 | | plein écran, photo |
 
@@ -57,6 +58,8 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 
 - **Des bêtises**, à deviner dans le carnet : chiper la tarte, coiffer la statue, laver un mouton dans la fontaine…
 - **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
+- **Rouler** : douze vélos traînent sur l'île, avec un porte-bagages pour un copain. Ils filent dans les descentes, sautent,
+  et renversent tout ce qui passe devant. Quatre d'entre eux attendent une bande de copains devant la borne d'arcade.
 - **Des défis éclairs** qui s'enchaînent, pour tout le monde à la fois, annoncés dix secondes avant par un compte à rebours.
 - **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
 - **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.

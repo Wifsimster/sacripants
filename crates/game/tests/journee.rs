@@ -1344,6 +1344,163 @@ fn the_boombox_plays_flies_and_drowns() {
     assert_eq!(t.g.fix.radio, 0);
 }
 
+/// Roule tout droit, comme un vrai vélo le raconterait à l'hôte ; `behind` est assis derrière.
+fn ride(t: &mut Table, id: u8, behind: Option<u8>, vel: Vec3, stance: Stance, seconds: f32) {
+    let yaw = vel.x.atan2(vel.z);
+    for _ in 0..(seconds / STEP) as usize {
+        t.hear();
+        let at = t.at[id as usize] + vel * STEP;
+        t.at[id as usize] = at.with_y(island().ground(at.x, at.z));
+        for (who, stance) in [(Some(id), stance), (behind, Stance::Pillion)] {
+            if let Some(who) = who {
+                t.at[who as usize] = t.at[id as usize];
+                t.g.motion(who, Motion { at: t.at[id as usize].to_array(), yaw, vel: vel.to_array(), stance: stance as u8, pace: 1.0 });
+            }
+        }
+        t.g.step();
+    }
+    t.hear();
+}
+
+#[test]
+fn the_gang_left_four_bicycles() {
+    let mut t = Table::new(1);
+    for (k, item) in Item::GANG.into_iter().enumerate() {
+        assert_eq!(t.info(0).secrets & (1 << secret::GANG), 0, "trop tôt : {k} essayés");
+        let (bike, at) = t.item(item);
+        t.go(0, at + vec3(0.7, 0.0, 0.0));
+        t.g.act(0, Act::Ride(bike));
+        assert_eq!(t.info(0).ride, Some(bike), "{}", item.name());
+        t.g.act(0, Act::Stop);
+    }
+    assert_ne!(t.info(0).secrets & (1 << secret::GANG), 0, "les quatre sont essayés");
+}
+
+#[test]
+fn a_bicycle_follows_through_the_ring_and_never_keeps_anyone() {
+    let mut t = Table::new(3);
+    let (bike, at) = t.item(Item::Bike);
+    for k in 0..3 {
+        t.go(k, at + vec3(0.7, 0.0, 0.0));
+    }
+    // À pied, personne ne s'envole.
+    t.g.act(0, Act::Found(secret::HOME as u8));
+    assert!(!t.found(0, secret::HOME));
+    t.g.act(0, Act::Ride(bike));
+    t.g.act(1, Act::Sit(Some(Seat::Rack(bike))));
+    t.g.act(0, Act::Found(secret::HOME as u8));
+    assert!(t.found(0, secret::HOME) && t.info(1).seat.is_some());
+
+    // L'anneau fait descendre tout le monde chez les joueurs : à chaque passage, l'hôte redit qui conduit.
+    t.g.fix.ring = Ring::Open { since: t.g.tick };
+    for (k, name) in ["anneauA", "anneauB", "anneauA"].into_iter().enumerate() {
+        t.go(0, island().spot(name).local(0.0, 0.4, 0.2));
+        t.g.news();
+        let from = t.at[0];
+        t.g.act(0, Act::Cross(k as u8 % 2));
+        t.hear();
+        assert!(t.at[0].distance(from) > 50.0, "{name}");
+        let told = t.g.news().unwrap_or_else(|| panic!("{name} : personne n'est prévenu"));
+        assert_eq!(told.player(0).unwrap().ride, Some(bike));
+    }
+    assert_eq!(t.info(1).seat, Some(Seat::Rack(bike)), "le copain derrière est du voyage");
+
+    // Celui qui s'en va laisse le vélo, et le copain à pied.
+    let at = t.at[0];
+    t.go(1, at);
+    t.go(2, at);
+    t.g.leave(0);
+    t.g.step();
+    assert_eq!((t.info(0).ride, t.info(1).seat), (None, None));
+    t.g.act(2, Act::Ride(bike));
+    assert_eq!(t.info(2).ride, Some(bike));
+    // Attrapé au vol, on lâche le guidon.
+    t.g.act(1, Act::Grab(2));
+    assert_eq!((t.info(2).ride, t.info(2).by), (None, Some(1)));
+}
+
+#[test]
+fn a_bicycle_takes_two_and_mows_down_the_rest() {
+    let mut t = Table::new(3);
+    let isle = island();
+    let ground = Ground::new(isle.clone());
+    let label = |t: &Table, me: u8, act: &Act| {
+        let state = t.g.state();
+        let view = View {
+            island: &isle,
+            places: &ground.places,
+            state: &state,
+            me,
+            at: t.at[me as usize],
+            yaw: 0.0,
+            bodies: &|id| t.g.whereabouts(id),
+        };
+        offers(&view).into_iter().find(|o| o.act == *act).map(|o| o.label)
+    };
+    let (bike, at) = t.item(Item::Bike);
+    for k in 0..3 {
+        t.go(k, at + vec3(0.7, 0.0, 0.0));
+    }
+    // Personne devant : personne derrière.
+    t.g.act(1, Act::Sit(Some(Seat::Rack(bike))));
+    assert_eq!(t.info(1).seat, None);
+    assert_eq!(label(&t, 0, &Act::Ride(bike)).as_deref(), Some("Enfourcher le vélo"));
+    t.g.act(0, Act::Ride(bike));
+    t.g.act(1, Act::Ride(bike));
+    assert_eq!((t.info(0).ride, t.info(1).ride), (Some(bike), None));
+    assert_eq!(label(&t, 1, &Act::Sit(Some(Seat::Rack(bike)))).as_deref(), Some("Monter derrière Test 0"));
+    t.g.act(1, Act::Sit(Some(Seat::Rack(bike))));
+    t.g.act(2, Act::Sit(Some(Seat::Rack(bike))));
+    assert_eq!((t.info(1).seat, t.info(2).seat), (Some(Seat::Rack(bike)), None), "il n'y a qu'un porte-bagages");
+    // Dring, mais pas trop vite.
+    t.heard.clear();
+    t.g.act(0, Act::Ring);
+    t.g.act(0, Act::Ring);
+    t.g.act(1, Act::Ring);
+    t.hear();
+    assert_eq!(t.heard.iter().filter(|e| matches!(e.1, Event::Honk { item: Item::Bike, .. })).count(), 1);
+
+    // À deux, un moment : ça compte pour les deux.
+    let north = vec3(0.0, 0.0, 6.0);
+    t.at[0] = vec3(0.0, 0.0, 10.0);
+    for _ in 0..3 {
+        ride(&mut t, 0, Some(1), north, Stance::Pedal, 1.0);
+        ride(&mut t, 0, Some(1), -north, Stance::Pedal, 1.0);
+    }
+    assert!(t.did(0, Prank::Tandem) && t.did(1, Prank::Tandem));
+    assert!(t.g.whereabouts(bike).unwrap().distance(t.at[0]) < 1.0);
+
+    // Quelqu'un regarde ailleurs.
+    let who = t.g.whereabouts(Who::Barnabe.body()).unwrap();
+    t.at[0] = who - vec3(0.0, 0.0, 5.0);
+    ride(&mut t, 0, Some(1), vec3(0.0, 0.0, 8.0), Stance::Pedal, 0.8);
+    assert!(t.did(0, Prank::HitAndRun));
+    // Le passager, lui, n'est pas renversé ; un autre joueur, si.
+    assert!(!t.heard.iter().any(|e| matches!(e.1, Event::Launch { player: 1, .. })));
+    t.at[2] = vec3(0.0, isle.ground(0.0, 16.0), 16.0);
+    t.go(2, t.at[2]);
+    t.at[0] = vec3(0.0, 0.0, 11.0);
+    ride(&mut t, 0, Some(1), vec3(0.0, 0.0, 8.0), Stance::Pedal, 0.8);
+    assert!(t.heard.iter().any(|e| matches!(e.1, Event::Launch { player: 2, .. })));
+
+    // On descend : le vélo reste là, et le passager se retrouve à pied.
+    t.g.act(0, Act::Stop);
+    t.wait(1.0);
+    assert_eq!((t.info(0).ride, t.info(1).seat), (None, None));
+    assert!(t.g.whereabouts(bike).unwrap().distance(t.at[0]) < 1.5);
+
+    // Au fond du lac, il rentre chez lui tout seul.
+    t.g.act(0, Act::Ride(bike));
+    assert_eq!(t.info(0).ride, Some(bike));
+    let lake = world::island::LAKE;
+    t.at[0] = vec3(lake.x, 0.0, lake.y);
+    ride(&mut t, 0, None, vec3(0.0, 0.0, 0.1), Stance::Pedal, 0.2);
+    ride(&mut t, 0, None, vec3(0.0, 0.0, 0.1), Stance::Swim, 0.2);
+    assert_eq!(t.info(0).ride, None);
+    t.wait(6.0);
+    assert!(t.g.whereabouts(bike).unwrap().distance(at) < 1.0, "{:?}", t.g.whereabouts(bike));
+}
+
 #[test]
 fn the_village_cannot_resist_a_tune() {
     let mut t = Table::new(1);

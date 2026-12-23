@@ -42,6 +42,12 @@ numbered! {
         /// Reste au fond de la poche, puis au bout de l'hameçon.
         Worm,
         Boombox,
+        Bike,
+        /// Les quatre vélos de la bande, devant la borne d'arcade.
+        BikeBanana,
+        BikeGreen,
+        BikeBasket,
+        BikeWoods,
     }
 }
 
@@ -88,6 +94,11 @@ impl Item {
             Item::Boulder => "le rocher",
             Item::Worm => "le ver de terre",
             Item::Boombox => "l'autoradio",
+            Item::Bike => "le vélo",
+            Item::BikeBanana => "le vélo du meneur",
+            Item::BikeGreen => "le vélo de l'éclaireur",
+            Item::BikeBasket => "le vélo du gourmand",
+            Item::BikeWoods => "le vélo retrouvé dans les bois",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -126,6 +137,11 @@ impl Item {
             Item::Boulder => ("boulder", 1.5),
             Item::Worm => ("worm", 1.0),
             Item::Boombox => ("boombox", 0.55),
+            Item::Bike => ("bike", 1.0),
+            Item::BikeBanana => ("bikeBanana", 1.0),
+            Item::BikeGreen => ("bikeGreen", 1.0),
+            Item::BikeBasket => ("bikeBasket", 1.0),
+            Item::BikeWoods => ("bikeWoods", 1.0),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -164,6 +180,7 @@ impl Item {
             Item::Boulder => Form::Ball(1.5),
             Item::Worm => Form::Ball(0.08),
             Item::Boombox => Form::Box(0.41, 0.27, 0.13),
+            Item::Bike | Item::BikeBanana | Item::BikeGreen | Item::BikeBasket | Item::BikeWoods => Form::Box(0.16, 0.42, 0.66),
         }
     }
     /// Du centre de la forme jusqu'en bas.
@@ -200,17 +217,24 @@ impl Item {
             Item::Boulder => 200.0,
             Item::Sheep => 9.0,
             Item::Crate | Item::Keg | Item::Cheese | Item::Treasure => 8.0,
+            i if i.bike() => 8.0,
             Item::Pumpkin | Item::Gnome | Item::Boombox => 4.0,
             Item::Ball => 0.7,
             _ => 1.0,
         }
+    }
+    /// La bande : un vélo chacun.
+    pub const GANG: [Item; 4] = [Item::BikeBanana, Item::BikeGreen, Item::BikeBasket, Item::BikeWoods];
+    /// Un vélo, à la bande ou à tout le monde.
+    pub fn bike(self) -> bool {
+        self == Item::Bike || Self::GANG.contains(&self)
     }
     /// Une bête : elle se promène toute seule.
     pub fn alive(self) -> bool {
         matches!(self, Item::Sheep | Item::Hen | Item::GoldHen | Item::Goose | Item::Cat | Item::Cow | Item::Duck)
     }
     pub fn portable(self) -> bool {
-        !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
+        !self.bike() && !matches!(self, Item::Ball | Item::Goose | Item::Cat | Item::Cow | Item::Duck | Item::Boulder)
     }
     /// On marche moins vite avec.
     pub fn heavy(self) -> bool {
@@ -224,7 +248,8 @@ impl Item {
         matches!(self, Item::Tomato | Item::Pie | Item::Apple)
     }
     pub fn floats(self) -> bool {
-        !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox)
+        !self.bike()
+            && !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox)
     }
     /// Fait du bruit quand on s'en sert.
     pub fn noisy(self) -> bool {

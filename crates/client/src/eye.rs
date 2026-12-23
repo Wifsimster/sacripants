@@ -26,6 +26,8 @@ pub struct Eye {
     pub target: Vec3,
     /// Distance réelle, raccourcie par les murs.
     pub now: f32,
+    /// Secondes écoulées depuis que l'on a tourné la tête : assez longtemps, et l'œil d'un cycliste se range derrière lui.
+    pub still: f32,
     /// Secousse, qui s'éteint seule.
     pub shake: f32,
     /// Penche la tête, en radians : le monde tangue.
@@ -51,6 +53,7 @@ impl Default for Eye {
             far: 6.2,
             target: Vec3::Y * 5.0,
             now: 6.2,
+            still: 0.0,
             shake: 0.0,
             roll: 0.0,
             wide: 1.0,

@@ -1029,6 +1029,16 @@ fn middle(
             _ if m.seat == Some(game::Seat::Sled) => {
                 format!("{} pour tourner, {jump} pour bondir.", two(Deed::Left, Deed::Right, "Le stick"))
             }
+            _ if hero.drive.is_some() && now - hero.since < 8.0 => {
+                let steer = if controls.pad {
+                    "Le stick pour pédaler et tourner".to_string()
+                } else {
+                    let keys = [Deed::Ahead, Deed::Left, Deed::Back, Deed::Right].map(|d| controls.name(d));
+                    format!("{} pour pédaler et tourner", keys.join(" "))
+                };
+                format!("{steer}, {jump} pour sauter, {} pour sonner.", controls.name(Deed::More))
+            }
+            _ if matches!(m.seat, Some(game::Seat::Rack(_))) => format!("Accroche-toi ! {jump} pour sauter en marche."),
             _ if m.fx == Some(Fx::Woozy) => "Tout tangue. Ce champignon n'était pas une bonne idée.".into(),
             _ if rod.fight.is_some() => return None,
             _ if rod.bites(m.id) => format!("ÇA MORD ! {hit} !"),

@@ -1,4 +1,5 @@
-//! Les vrais enregistrements : les pas, la pelle et la mer. Préparés par `tools/sounds/make.py`, tous libres de droits.
+//! Les vrais enregistrements : les pas, la pelle, le vélo et la mer. Préparés par `tools/sounds/make.py`, tous libres de
+//! droits.
 
 use super::Noise;
 
@@ -20,6 +21,9 @@ pub fn recorded(noise: Noise) -> &'static [&'static [u8]] {
         Noise::Dig => takes!("creuse1", "creuse2", "creuse3", "creuse4"),
         Noise::Pat => takes!("tape1", "tape2", "tape3", "tape4"),
         Noise::Clang => takes!("tinte1", "tinte2", "tinte3"),
+        Noise::Dring => takes!("sonnette1", "sonnette2"),
+        Noise::Crash => takes!("gamelle1", "gamelle2"),
+        Noise::Ratchet => takes!("cliquet1", "cliquet2"),
         Noise::Sea => takes!("mer"),
         _ => &[],
     }

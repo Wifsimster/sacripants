@@ -268,21 +268,23 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, c
         let node =
             Node { flex_direction: FlexDirection::Column, flex_wrap: FlexWrap::Wrap, height: px(850), column_gap: px(30), ..default() };
         if page < 2 {
-            let half = PRANKS.len().div_ceil(2);
+            // Quatre colonnes sur deux pages, quel que soit le nombre de bêtises : les lignes se serrent.
+            let half = PRANKS.len().div_ceil(4) * 2;
+            let tall = lines(PRANKS.len());
             p.spawn(node).with_children(|p| {
                 for e in PRANKS.iter().skip(page * half).take(half) {
                     let done = me.pranks & e.prank.bit() != 0;
                     let hidden = e.secret && !done;
-                    let line = Node { width: px(785), height: px(65), ..row(14.0) };
+                    let line = Node { width: px(785), height: px(tall), ..row(14.0) };
                     p.spawn(line).with_children(|p| {
                         tick(p, f, done, GOLD);
                         p.spawn(column(0.0)).with_children(|p| {
                             p.spawn(row(12.0)).with_children(|p| {
-                                p.spawn(f.label(if hidden { "Bêtise secrète" } else { e.title }, 25.0, if done { RED } else { PLUM }));
+                                p.spawn(f.label(if hidden { "Bêtise secrète" } else { e.title }, 24.0, if done { RED } else { PLUM }));
                                 p.spawn(f.label(&format!("{}", e.points), 20.0, 0xb08a4a));
                             });
                             let hint = if hidden { "Personne n'en parle. C'est bien le problème." } else { e.hint };
-                            p.spawn(f.text(hint, 19.0, 0x6a4a72));
+                            p.spawn(f.text(hint, 18.0, 0x6a4a72));
                         });
                     });
                 }
@@ -306,6 +308,11 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, c
             });
         }
     });
+}
+
+/// Hauteur d'une ligne de bêtise, pour que les quatre colonnes tiennent dans la page.
+fn lines(pranks: usize) -> f32 {
+    (848.0 / pranks.div_ceil(4) as f32).floor().min(65.0)
 }
 
 /// Toutes les espèces : le portrait et le record de celles qu'on a vues, une ombre et une devinette pour les autres.
@@ -585,6 +592,6 @@ mod tests {
     #[test]
     fn every_wink_has_a_page() {
         assert!(secrets::SECRETS.iter().all(|s| KINDS.iter().any(|k| k.0 == s.kind)));
-        assert!(PRANKS.len().div_ceil(2) <= 26, "le carnet déborde");
+        assert!(lines(PRANKS.len()) >= 52.0, "le carnet déborde");
     }
 }

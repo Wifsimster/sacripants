@@ -104,6 +104,8 @@ pub struct Player {
     pub(crate) sledded: f32,
     /// A déjà vidé le coffre de la grotte.
     pub(crate) hoard: bool,
+    /// Les vélos de la bande déjà essayés, un bit chacun.
+    pub(crate) gang: u8,
     /// La ligne à l'eau, et combien de carpes sans talent ont déjà mordu.
     pub(crate) cast: Option<Cast>,
     pub(crate) carps: u32,
@@ -236,7 +238,7 @@ pub struct Game {
     /// Le mouton qui s'envole, d'où, et depuis quand.
     pub(crate) ufo: Option<(BodyId, Vec3, f32)>,
     out: Vec<(To, Event)>,
-    sent: Option<State>,
+    pub(crate) sent: Option<State>,
 }
 
 pub(crate) struct Flying {
@@ -453,6 +455,7 @@ impl Game {
             jab: 0.0,
             sledded: -99.0,
             hoard: false,
+            gang: 0,
             cast: None,
             carps: 0,
             race: None,
@@ -532,6 +535,8 @@ impl Game {
         match p.stance {
             Stance::Swim => p.tally.swum += step,
             Stance::Air | Stance::Fall | Stance::Glide => p.tally.flown += step,
+            // Le mouton et le vélo font tout le travail.
+            Stance::Ride | Stance::Pedal | Stance::Pillion => {}
             _ => p.tally.walked += step,
         }
     }
@@ -540,7 +545,7 @@ impl Game {
         let mute = self.now + 0.35;
         if let Some(p) = self.player_mut(id) {
             (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, mute, at.y);
-            (p.info.seat, p.stance) = (None, Stance::Stand);
+            (p.info.seat, p.info.ride, p.stance) = (None, None, Stance::Stand);
         }
         self.tell(To::All, Event::Teleport { player: id, at: at.to_array(), yaw });
     }
@@ -718,7 +723,7 @@ impl Game {
             (p.over, p.riddled, p.sun, p.resting) = (None, [0.0; 2], 0.0, 0.0);
             (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
-            (p.grace, p.hoard, p.carps, p.toys) = (0.0, false, 0, 0);
+            (p.grace, p.hoard, p.gang, p.carps, p.toys) = (0.0, false, 0, 0, 0);
             p.knocks.clear();
             p.tally = Tally::default();
             let a = id as f32 / 8.0 * TAU + 0.6;
@@ -790,6 +795,7 @@ impl Game {
             }
         }
         self.live();
+        self.mow();
         self.mind_folk();
         self.mind_props();
         self.mind_radio();
@@ -828,6 +834,9 @@ impl Game {
                 )
             };
             let tick = self.tick;
+            let ride = self.player(id).and_then(|p| p.info.ride).and_then(|b| self.prop(b));
+            let sheep = ride.is_some_and(|p| p.item == Item::Sheep);
+            self.pillion(id);
             let Some(p) = self.player_mut(id) else { continue };
             let body = p.body;
             let mut done = vec![];
@@ -865,7 +874,7 @@ impl Game {
                 p.top = p.at.y;
                 p.glide = 0.0;
             }
-            if p.info.ride.is_some() && now - p.ride_since > 5.0 {
+            if sheep && now - p.ride_since > 5.0 {
                 done.push(Prank::RideSheep);
             }
             if water.is_some() && now - p.sledded < 6.0 {
