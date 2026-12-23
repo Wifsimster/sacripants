@@ -352,7 +352,7 @@ impl Place {
         all.extend((0..6).map(Place::Sign));
         all.extend((0..7).map(Place::Star));
         all.extend((0..12).map(Place::Door));
-        all.extend((0..52).map(Place::Secret));
+        all.extend((0..secrets::SECRETS.len() as u8).map(Place::Secret));
         all
     }
 }

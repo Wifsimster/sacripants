@@ -89,6 +89,7 @@ impl Game {
                 .find(|p| {
                     p.there()
                         && p.holder.is_none()
+                        && !p.ridden
                         && (!p.pinned || shot == Shot::Lure)
                         && touches(p.at - Vec3::Y * p.foot(), p.foot() * 2.0, wide * 0.6 + p.reach())
                 })
@@ -271,7 +272,7 @@ impl Game {
             let through: Vec<_> = self
                 .props
                 .iter()
-                .filter(|p| p.there() && p.holder.is_none() && !p.pinned)
+                .filter(|p| p.there() && p.holder.is_none() && !p.pinned && !p.ridden)
                 .filter(|p| {
                     let (a, b) = ((p.was - here.at).dot(ahead), (p.at - here.at).dot(ahead));
                     let side = (p.at - here.at - ahead * b).with_y(0.0).length();

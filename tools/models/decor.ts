@@ -160,45 +160,6 @@ const marelle = (): MeshData => {
   return b.build(0);
 };
 
-/** A small red bicycle with a crate in front, a blanket in the crate, and room for a friend who wants to phone home. */
-const bicycle = (): MeshData => {
-  const b = new Builder(1006);
-  const wheel = (z: number): void => void b.move(0, 0.33, z, () => {
-    const loop = (r: number): Vec3[] => Array.from({ length: 21 }, (_, k): Vec3 => [0, Math.sin((k / 20) * Math.PI * 2) * r, Math.cos((k / 20) * Math.PI * 2) * r]);
-    b.use('#2c2a30', still).tube(loop(0.3), 0.034, 6);
-    b.use('#cfd6dc', still).tube(loop(0.262), 0.012, 5);
-    for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2; b.tube([[0, 0, 0], [0, Math.sin(a) * 0.26, Math.cos(a) * 0.26]], 0.005, 3); }
-    b.roll(Math.PI / 2, () => b.move(0, -0.05, 0, () => b.cylinder(0.035, 0.035, 0.1, 8)));
-  });
-  b.roll(-0.13, () => {
-    wheel(-0.52);
-    wheel(0.52);
-    b.use('#d8382c', still);
-    for (const [p, q] of [[[0, 0.33, -0.52], [0, 0.32, -0.08]], [[0, 0.32, -0.08], [0, 0.74, -0.24]], [[0, 0.33, -0.52], [0, 0.66, -0.22]], [[0, 0.68, -0.22], [0, 0.74, 0.36]], [[0, 0.32, -0.08], [0, 0.62, 0.38]]] as [Vec3, Vec3][]) b.tube([p, q], 0.026, 7);
-    b.tube([[0, 0.33, 0.52], [0, 0.6, 0.4], [0, 0.88, 0.32]], 0.026, 7);
-    b.use('#2c2a30', still).move(0, 0.8, -0.27, () => b.ball(0.075, 0.045, 0.14, { detail: 2 }));
-    b.use('#cfd6dc', still).tube([[-0.26, 1.02, 0.22], [-0.2, 1.04, 0.3], [0, 0.9, 0.33], [0.2, 1.04, 0.3], [0.26, 1.02, 0.22]], 0.018, 6);
-    b.use('#f3c74d', still);
-    for (const s of [-1, 1]) b.tube([[s * 0.2, 1.035, 0.29], [s * 0.28, 1.01, 0.19]], 0.026, 7);
-    b.use('#cfd6dc', still).tube([[0.02, 0.32, -0.08], [0.1, 0.2, -0.02]], 0.014, 5).tube([[-0.02, 0.32, -0.08], [-0.1, 0.44, -0.14]], 0.014, 5);
-    b.use('#2c2a30', still);
-    for (const [s, y, z] of [[1, 0.2, -0.02], [-1, 0.44, -0.14]] as const) b.move(s * 0.14, y, z, () => b.box(0.1, 0.02, 0.07, { bevel: 0.005, middle: true }));
-    b.move(0, 0.9, 0.58, () => {
-      for (const s of [-1, 1]) {
-        b.use(WOOD_PALE, { vary: 0.06, snow: 0.5 });
-        for (let k = 0; k < 3; k++) {
-          b.move(s * 0.17, k * 0.085, 0, () => b.box(0.018, 0.07, 0.32, { bevel: 0.004 }));
-          b.move(0, k * 0.085, s * 0.15, () => b.box(0.34, 0.07, 0.018, { bevel: 0.004 }));
-        }
-      }
-      b.use(WOOD_PALE, still).box(0.34, 0.02, 0.3, { bevel: 0 });
-      b.use('#fff6ea', { vary: 0, snow: 0.5 }).move(0, 0.24, 0, () => b.ball(0.15, 0.13, 0.13, { detail: 3, carved: true, shape: (n) => 1 + Math.sin(Math.atan2(n[0], n[2]) * 7) * 0.04 }));
-    });
-  });
-  b.use('#cfd6dc', still).tube([[0.02, 0.3, -0.1], [0.24, 0, -0.16]], 0.013, 5);
-  return b.build(0.2);
-};
-
 const barrow = (): MeshData => {
   const b = new Builder(1007);
   b.move(0, 0.34, 0, () => {
@@ -360,4 +321,4 @@ const skyIsle = (): MeshData => {
   return b.build(0);
 };
 
-export const DECOR: Record<string, () => MeshData> = { bunting: () => bunting(10), buntingLong: () => bunting(15), beachNest, rowboat, driftwood, marelle, bicycle, barrow, planter, picnic, sailboat, skullIsle, volcano, archIsle, skyIsle };
+export const DECOR: Record<string, () => MeshData> = { bunting: () => bunting(10), buntingLong: () => bunting(15), beachNest, rowboat, driftwood, marelle, barrow, planter, picnic, sailboat, skullIsle, volcano, archIsle, skyIsle };

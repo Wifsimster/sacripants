@@ -22,6 +22,7 @@ pub mod records;
 pub mod roads;
 pub mod robot;
 mod sane;
+mod wheels;
 mod wonders;
 
 use serde::{Deserialize, Serialize};
@@ -42,7 +43,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 8;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -137,6 +138,10 @@ numbered! {
         Bask,
         /// Un coup de pelle.
         Dig,
+        /// En selle, les mains sur le guidon.
+        Pedal,
+        /// Sur le porte-bagages de quelqu'un.
+        Pillion,
     }
 }
 
@@ -309,6 +314,8 @@ pub enum Seat {
     Roundabout,
     /// Un banc, une chaise, une serviette : son numéro dans `Island::rests`.
     Rest(u8),
+    /// Le porte-bagages de ce vélo, derrière celui qui pédale.
+    Rack(BodyId),
 }
 
 /// Un état passager.
@@ -437,8 +444,10 @@ pub enum Act {
     Ride(BodyId),
     Emote(Emote),
     Answer(u8),
-    /// Lâche la poule, descend du mouton.
+    /// Lâche la poule, descend du mouton ou du vélo.
     Stop,
+    /// Fait sonner ce que l'on conduit.
+    Ring,
     /// Sort la canne à pêche, ou la range.
     Rod(bool),
     /// Lance le bouchon vers un endroit.

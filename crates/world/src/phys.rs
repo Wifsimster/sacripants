@@ -146,6 +146,20 @@ pub enum Did {
     Climb,
     /// Se cogne la tête sous quelque chose.
     Bump,
+    /// Au volant : un obstacle, et la vitesse qu'il a coûtée.
+    Crash(f32),
+    /// Au volant : la fin d'un dérapage donne un coup de fouet.
+    Boost,
+}
+
+/// Ce qui est arrivé en chemin.
+pub(crate) struct Slid {
+    /// La vitesse que l'on a eue pour de bon.
+    pub real: Vec3,
+    /// Un mur, sur le chemin.
+    pub wall: bool,
+    pub bounce: bool,
+    pub landed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -167,8 +181,8 @@ pub struct Walker {
     pub air: f32,
     /// Projeté : il faut attendre de retomber pour reprendre le contrôle.
     pub loose: f32,
-    coyote: f32,
-    buffer: f32,
+    pub(crate) coyote: f32,
+    pub(crate) buffer: f32,
     climb: Option<Climb>,
     jumping: bool,
 }
@@ -302,56 +316,12 @@ impl Walker {
             }
         }
 
-        let body = Capsule::new_y(TALL / 2.0 - RADIUS, RADIUS);
-        let control = KinematicCharacterController {
-            offset: CharacterLength::Absolute(0.03),
-            autostep: Some(CharacterAutostep {
-                max_height: CharacterLength::Absolute(0.48),
-                min_width: CharacterLength::Absolute(0.12),
-                include_dynamic_bodies: true,
-            }),
-            max_slope_climb_angle: 50_f32.to_radians(),
-            min_slope_slide_angle: 52_f32.to_radians(),
-            snap_to_ground: (self.vel.y <= 0.01 && !self.swimming).then_some(CharacterLength::Absolute(0.34)),
-            ..Default::default()
-        };
-        let q = scene.world.broad_phase.as_query_pipeline(&DefaultQueryDispatcher, &scene.world.bodies, &scene.world.colliders, filter);
-        let middle = Pose::from_translation(self.at + Vec3::Y * (TALL / 2.0 + 0.03));
-        let mut wall = None;
-        let mut bounce = false;
-        let mut held = false;
-        let move_ = control.move_shape(dt, &q, &body, &middle, self.vel * dt, |hit| {
-            let c = &scene.world.colliders[hit.handle];
-            let normal = hit.hit.normal1;
-            if c.user_data == BOUNCE && self.vel.y < -1.0 {
-                bounce = true;
-            }
-            if normal.y.abs() < 0.35 {
-                wall = Some(normal);
-            }
-            held |= normal.y.abs() > 0.64;
-        });
         let was = self.vel;
-        self.at += move_.translation;
-        // Le sol, quoi qu'il arrive : personne ne passe dessous.
-        let ground = island.ground(self.at.x, self.at.z);
-        if self.at.y < ground - 0.25 && self.at.y > DEEP {
-            self.at.y = ground;
-        }
-        let real = move_.translation / dt;
-        if self.vel.y > 0.0 && real.y < self.vel.y * 0.4 {
-            if self.vel.y > 1.5 && !self.swimming {
-                did.push(Did::Bump);
-            }
-            self.vel.y = real.y.max(0.0);
-        }
-        if wall.is_some() {
+        let Slid { real, wall, bounce, landed } = self.slide(scene, island, (RADIUS, TALL), !self.swimming, filter, dt, did);
+        if wall {
             self.vel.x = real.x;
             self.vel.z = real.z;
         }
-        // Porté : le contrôleur le dit, ou bien la chute a été arrêtée par quelque chose d'assez plat.
-        let stopped = held && real.y > self.vel.y * 0.6;
-        let landed = self.vel.y <= 0.01 && (stopped || (move_.grounded && !move_.is_sliding_down_slope));
         if bounce {
             self.vel.y = 15.5;
             self.jumping = false;
@@ -381,6 +351,66 @@ impl Walker {
         if !landed && self.loose <= 0.0 && intent.dir.length() > 0.3 && self.vel.y < 5.5 && !intent.glide {
             self.grab(scene, filter, intent.dir.normalize(), did);
         }
+    }
+
+    /// Avance de `vel` en glissant le long de ce qui gêne. `snap` : reste collé au sol dans les descentes.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn slide(
+        &mut self,
+        scene: &Scene,
+        island: &Island,
+        (radius, tall): (f32, f32),
+        snap: bool,
+        filter: QueryFilter,
+        dt: f32,
+        did: &mut Vec<Did>,
+    ) -> Slid {
+        let body = Capsule::new_y(tall / 2.0 - radius, radius);
+        let control = KinematicCharacterController {
+            offset: CharacterLength::Absolute(0.03),
+            autostep: Some(CharacterAutostep {
+                max_height: CharacterLength::Absolute(0.48),
+                min_width: CharacterLength::Absolute(0.12),
+                include_dynamic_bodies: true,
+            }),
+            max_slope_climb_angle: 50_f32.to_radians(),
+            min_slope_slide_angle: 52_f32.to_radians(),
+            snap_to_ground: (snap && self.vel.y <= 0.01).then_some(CharacterLength::Absolute(0.34)),
+            ..Default::default()
+        };
+        let q = scene.world.broad_phase.as_query_pipeline(&DefaultQueryDispatcher, &scene.world.bodies, &scene.world.colliders, filter);
+        let middle = Pose::from_translation(self.at + Vec3::Y * (tall / 2.0 + 0.03));
+        let mut wall = false;
+        let mut bounce = false;
+        let mut held = false;
+        let move_ = control.move_shape(dt, &q, &body, &middle, self.vel * dt, |hit| {
+            let c = &scene.world.colliders[hit.handle];
+            let normal = hit.hit.normal1;
+            if c.user_data == BOUNCE && self.vel.y < -1.0 {
+                bounce = true;
+            }
+            if normal.y.abs() < 0.35 {
+                wall = true;
+            }
+            held |= normal.y.abs() > 0.64;
+        });
+        self.at += move_.translation;
+        // Le sol, quoi qu'il arrive : personne ne passe dessous.
+        let ground = island.ground(self.at.x, self.at.z);
+        if self.at.y < ground - 0.25 && self.at.y > DEEP {
+            self.at.y = ground;
+        }
+        let real = move_.translation / dt;
+        if self.vel.y > 0.0 && real.y < self.vel.y * 0.4 {
+            if self.vel.y > 1.5 && !self.swimming {
+                did.push(Did::Bump);
+            }
+            self.vel.y = real.y.max(0.0);
+        }
+        // Porté : le contrôleur le dit, ou bien la chute a été arrêtée par quelque chose d'assez plat.
+        let stopped = held && real.y > self.vel.y * 0.6;
+        let landed = self.vel.y <= 0.01 && (stopped || (move_.grounded && !move_.is_sliding_down_slope));
+        Slid { real, wall, bounce, landed }
     }
 
     /// Un rebord à portée de main : on s'y hisse.

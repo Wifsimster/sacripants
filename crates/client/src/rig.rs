@@ -60,6 +60,9 @@ pub struct Figure {
     pub tan: u8,
     /// Allongé, de combien le dos est relevé.
     pub recline: f32,
+    /// En selle : l'angle du pédalier et celui du guidon.
+    pub crank: f32,
+    pub steer: f32,
     pub size: f32,
     /// Tête énorme : un code secret y pense.
     pub big_head: f32,
@@ -90,6 +93,8 @@ impl Figure {
             shades: false,
             tan: 0,
             recline: 0.0,
+            crank: 0.0,
+            steer: 0.0,
             size: if child { 1.25 } else { 1.7 },
             big_head: 1.0,
             squash: 0.0,
@@ -496,6 +501,26 @@ fn aim(f: &Figure, t: f32) -> Joints {
             j.outs = [0.1, 0.5];
             j.lean = 0.1;
         }
+        Stance::Pedal => {
+            // Chaque pied vise sa pédale, qui tourne ; les mains suivent le guidon.
+            let (up, on) = (0.085 * f.crank.cos(), 0.085 * f.crank.sin());
+            j.hip = 0.02;
+            j.legs = [(0.155 + on).atan2(0.29 - up), (0.155 - on).atan2(0.29 + up)];
+            j.lean = 0.38;
+            j.twist = -f.steer * 0.5;
+            j.arms = [2.12; 2];
+            j.outs = [0.2; 2];
+            j.look = f.gaze.x - f.steer * 0.7;
+        }
+        Stance::Pillion => {
+            // On s'accroche à ce que l'on peut.
+            j.hip = 0.02;
+            j.legs = [0.8 + wave(2.6) * 0.1, 0.8 - wave(2.6) * 0.1];
+            j.lean = 0.12;
+            j.twist = 0.0;
+            j.arms = [1.5; 2];
+            j.outs = [-0.12; 2];
+        }
         Stance::Lie => {
             j.pitch = -PI / 2.0;
             j.hip = 0.16;
@@ -653,7 +678,13 @@ fn animate(time: Res<Time>, mut all: Query<(&mut Figure, &Children, &Wears)>, mu
         }
         let want = aim(&f, t);
         // Le pas reste précis ; tout le reste s'enchaîne en douceur.
-        let rate = if f.stance == Stance::Dig || f.stance == Stance::Walk && f.pace > 0.3 { 26.0 } else { 15.0 };
+        let rate = match f.stance {
+            // Sinon les pieds traîneraient derrière les pédales.
+            Stance::Pedal if t - f.was.1 > 0.3 => 80.0,
+            Stance::Dig => 26.0,
+            Stance::Walk if f.pace > 0.3 => 26.0,
+            _ => 15.0,
+        };
         f.joints.towards(&want, 1.0 - (-rate * dt).exp());
         f.squash *= (-9.0 * dt).exp();
         let j = f.joints;

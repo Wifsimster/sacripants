@@ -144,6 +144,11 @@ pub fn darkness(phase: f32) -> f32 {
     smooth(NIGHT - 0.05, NIGHT + 0.03, phase).min(1.0 - smooth(0.95, 1.0, phase))
 }
 
+/// Du ciel rouge au petit matin : la dernière minute d'une journée de fête, puis toute la nuit.
+pub fn evening(phase: f32) -> bool {
+    (NIGHT - 0.09..0.97).contains(&phase)
+}
+
 /// Vers le soleil, ou vers la lune la nuit ; et la part de lumière qui en vient.
 fn sun(phase: f32) -> (Vec3, f32) {
     let from = |yaw: f32, up: f32| vec3(yaw.sin() * up.cos(), up.sin(), yaw.cos() * up.cos());

@@ -115,7 +115,7 @@ pub fn seats(island: &Island) -> Vec<(Seat, Vec3, f32)> {
 impl Seat {
     /// Une seule personne à la fois.
     pub fn single(self) -> bool {
-        matches!(self, Seat::Swing(_) | Seat::Rest(_))
+        matches!(self, Seat::Swing(_) | Seat::Rest(_) | Seat::Rack(_))
     }
 }
 
@@ -202,8 +202,11 @@ pub fn offers(v: &View) -> Vec<Offer> {
         add(use_, 0.0, label.into(), Act::Sit(None), v.at);
         return all;
     }
-    if me.ride.is_some() {
+    if let Some(ride) = me.ride {
         add(use_, 0.0, "Descendre".into(), Act::Stop, v.at);
+        if v.state.prop(ride).is_some_and(|p| p.item.wheels().is_some()) {
+            add(more, 0.0, "Sonner".into(), Act::Ring, v.at);
+        }
         return all;
     }
 
@@ -290,6 +293,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 Repose::Bench | Repose::Ground => ("S'asseoir", d + 0.3),
                 Repose::Deck | Repose::Towel => ("S'allonger au soleil", d),
             },
+            Seat::Rack(_) => continue,
         };
         if !taken {
             add(use_, rank, label.into(), Act::Sit(Some(seat)), at);
@@ -378,6 +382,16 @@ pub fn offers(v: &View) -> Vec<Offer> {
         }
         if free && p.item == Item::Sheep {
             add(more, d, "Monter sur le mouton".into(), Act::Ride(p.id), at);
+        }
+        if free && p.item.wheels().is_some() {
+            let rack = Seat::Rack(p.id);
+            match v.state.players.iter().find(|q| q.ride == Some(p.id)) {
+                None => add(use_, d - 0.2, format!("Enfourcher {}", p.item.name()), Act::Ride(p.id), at),
+                Some(q) if !v.state.players.iter().any(|q| q.seat == Some(rack)) => {
+                    add(use_, d - 0.6, format!("Monter derrière {}", q.name), Act::Sit(Some(rack)), at);
+                }
+                Some(_) => {}
+            }
         }
         if p.item == Item::Boombox {
             let (text, act) = knob(p.id, fix.radio);

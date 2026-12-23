@@ -23,6 +23,8 @@ pub struct Prop {
     pub holder: Option<PlayerId>,
     /// Accroché quelque part : ne tombe que si on y touche.
     pub(crate) pinned: bool,
+    /// Quelqu'un est au guidon.
+    pub(crate) ridden: bool,
     /// Le dernier à y avoir touché, et quand.
     pub(crate) last: Option<(PlayerId, f32)>,
     /// Lancé par quelqu'un, et pas encore retombé.
@@ -36,7 +38,7 @@ pub struct Prop {
     pub(crate) fleeting: bool,
     pub(crate) stolen: bool,
     pub(crate) stall: bool,
-    idle: f32,
+    pub(crate) idle: f32,
     pub(crate) brain: Brain,
 }
 
@@ -135,6 +137,10 @@ impl Game {
         if item.alive() {
             body = body.lock_rotations().can_sleep(false);
         }
+        if item.wheels().is_some() {
+            // Sur sa béquille : on peut le pousser, pas le coucher.
+            body = body.enabled_rotations(false, true, false).linear_damping(2.5);
+        }
         let (body, _) = self.scene.world.insert(body, make.collider().collision_groups(body_groups(Group::GROUP_3, Group::ALL)));
         self.props.push(Prop {
             id,
@@ -150,6 +156,7 @@ impl Game {
             hat: None,
             holder: None,
             pinned: false,
+            ridden: false,
             last: None,
             flying: None,
             from: at,
@@ -286,6 +293,11 @@ impl Game {
         self.spawn(Item::Cat, at, 0.0);
         let pre = s("pre").at;
         self.spawn(Item::Cow, pre, 2.0);
+        for k in 0..world::island::BIKES.len() {
+            let park = s(&format!("velo{k}"));
+            let at = on(self, park.at.x, park.at.z);
+            self.spawn(Item::GANG.get(k).copied().unwrap_or(Item::Bike), at, park.yaw);
+        }
     }
 
     // ------------------------------------------------------------ dans les mains
@@ -412,9 +424,10 @@ impl Game {
                 }
                 continue;
             }
-            if p.pinned {
+            if p.pinned || p.item.wheels().is_some() && self.roll(k) {
                 continue;
             }
+            let p = &self.props[k];
             // Tombé hors du monde, ou oublié loin de chez lui.
             let lost = p.at.y < -9.0 && p.at.y > DEEP || p.at.y < DEEP - 60.0;
             let away = p.at.distance(p.home) > if p.item.alive() { 30.0 } else { 2.5 };
@@ -623,8 +636,9 @@ impl Game {
         let now = self.now;
         for k in 0..self.props.len() {
             let p = &mut self.props[k];
-            if !p.there() || p.holder.is_some() || p.pinned {
-                p.awake = false;
+            if !p.there() || p.holder.is_some() || p.pinned || p.ridden {
+                // Ce qui roule suit son conducteur : on le dit, pour qu'il ne saute pas en arrière une fois lâché.
+                p.awake = p.ridden;
                 continue;
             }
             let b = &self.scene.world.bodies[p.body];

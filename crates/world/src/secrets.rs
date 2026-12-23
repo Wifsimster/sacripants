@@ -108,11 +108,13 @@ pub mod id {
     pub const PET: usize = 49;
     pub const GNOME: usize = 50;
     pub const MOON: usize = 51;
+    pub const HOME: usize = 52;
+    pub const GANG: usize = 53;
 }
 
 use Kind::{Film, Game, Manga, Retro, SciFi};
 
-pub const SECRETS: [Secret; 52] = [
+pub const SECRETS: [Secret; 54] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
@@ -558,6 +560,28 @@ pub const SECRETS: [Secret; 52] = [
     ),
     s(Retro, "Le nain bouge", "", &["Il était plus loin tout à l'heure, non ? Non. Sûrement pas."], "", 0.0, 0.0, 0.0, 1.0),
     s(Retro, "La lune à l'œil", "", &["Elle vous a fait un clin d'œil. Avec la fusée, ça ira mieux demain."], "", 0.0, 0.0, 0.0, 1.0),
+    s(
+        SciFi,
+        "Téléphone maison",
+        "",
+        &["Le vélo ne touche plus terre. Dans le panier, sous la couverture, un doigt s'allume."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
+    s(
+        SciFi,
+        "La bande des quatre vélos",
+        "",
+        &["Les quatre sont essayés. Les petites lampes du dernier clignotent, et pourtant rien n'est branché."],
+        "",
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ),
 ];
 
 /// Les sept boules à étoiles, à réunir pour appeler le dragon.
@@ -605,5 +629,7 @@ mod tests {
         at(id::NOTEBOOK, "Le carnet noir");
         at(id::CART, "La charrette qui parle");
         at(id::MOON, "La lune à l'œil");
+        at(id::HOME, "Téléphone maison");
+        at(id::GANG, "La bande des quatre vélos");
     }
 }

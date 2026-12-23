@@ -167,7 +167,7 @@ struct Feet {
 }
 
 /// Sur quoi l'on marche.
-fn ground(island: &Island, at: Vec3) -> Noise {
+pub fn ground(island: &Island, at: Vec3) -> Noise {
     let y = island.ground(at.x, at.z);
     if at.y < DEEP {
         return Noise::Stone;

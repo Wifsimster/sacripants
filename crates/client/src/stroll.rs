@@ -5,7 +5,8 @@ use std::f32::consts::{PI, TAU};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use game::{Act, BodyId, Event, FOLK, Fx, Item, Motion, Ring, STEP, Seat, Shot, Stage, secret, secrets};
+use game::{Act, BodyId, Event, FOLK, Fx, Hat, Item, Motion, Ring, STEP, Seat, Shot, Stage, secret, secrets};
+use world::drive::{Drive, Steer};
 use world::island::DEEP;
 use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
@@ -21,6 +22,7 @@ use crate::party::{Heard, Party};
 use crate::rig::{Figure, Looks, Stance, Wears};
 use crate::rod::{Rod, angle};
 use crate::settings::Settings;
+use crate::sound::{self, Noise, Play};
 
 /// Le monde solide.
 #[derive(Resource)]
@@ -64,6 +66,16 @@ pub struct Hero {
     rail: Rail,
     /// On s'est levé, l'hôte ne le sait pas encore.
     leaving: bool,
+    /// Au guidon : l'allure et le reste.
+    pub drive: Option<Drive>,
+    /// L'instant où l'on s'est mis en selle.
+    pub since: f32,
+    /// On appuie sur les pédales.
+    pub push: bool,
+    /// Le vélo d'où l'on vient de tomber, tant que l'hôte nous y croit encore.
+    fell: Option<BodyId>,
+    /// Secondes passées en l'air sans que rien ne l'explique.
+    flight: f32,
     /// Élan du lancer, de 0 à 1, tant que le bouton est tenu.
     pub power: Option<f32>,
     /// Charge de la boule d'énergie, de 0 à 1.
@@ -96,6 +108,17 @@ impl Hero {
     pub fn reset(&mut self) {
         (self.stun, self.does, self.seat, self.leaving) = (0.0, None, None, false);
         (self.power, self.glow, self.ninja, self.crossed, self.spade) = (None, 0.0, false, false, None);
+        (self.drive, self.fell, self.flight) = (None, None, 0.0);
+    }
+    /// Met pied à terre, à côté ; en pleine course, ce sera plus loin.
+    fn step_off(&mut self, d: Drive, scene: &Scene) {
+        let w = &mut self.walker;
+        let (ahead, left) = (vec3(w.yaw.sin(), 0.0, w.yaw.cos()), vec3(w.yaw.cos(), 0.0, -w.yaw.sin()));
+        if d.speed.abs() > 4.0 {
+            w.launch(ahead * d.speed * 0.8 + Vec3::Y * 4.0, 0.15);
+        } else {
+            w.at += left * scene.sweep(w.at + Vec3::Y * 0.8, left, 0.28, 0.6);
+        }
     }
 }
 
@@ -136,6 +159,11 @@ fn arrive(mut commands: Commands, land: Res<Land>) {
         seat: None,
         rail: Rail::default(),
         leaving: false,
+        drive: None,
+        since: 0.0,
+        push: false,
+        fell: None,
+        flight: 0.0,
         power: None,
         glow: 0.0,
         ready: 0.0,
@@ -266,6 +294,8 @@ impl Hero {
                 let at = island.spot("tourniquet").at + vec3(a.sin() * 1.3, 0.4, a.cos() * 1.3);
                 (at, a + PI, run * speed, jump.then_some(run * speed * 1.7 + flat(a) * 2.0 + Vec3::Y * 7.0))
             }
+            // Celui-là suit quelqu'un : voir `steer`.
+            Seat::Rack(_) => return None,
         };
         let w = &mut self.walker;
         (w.at, w.yaw, w.vel, w.grounded, w.swimming, w.air) = (at, yaw, vel, true, false, 0.0);
@@ -285,14 +315,14 @@ fn listen(time: Res<Time>, mut heard: MessageReader<Heard>, party: Res<Party>, m
                     continue;
                 }
                 hero.walker = Walker::new(Vec3::from(*at), *yaw);
-                (hero.seat, hero.crossed, hero.does) = (None, true, None);
+                (hero.seat, hero.drive, hero.crossed, hero.does) = (None, None, true, None);
                 if eye.target.distance(hero.walker.at) > 12.0 {
                     eye.yaw = yaw + PI;
                 }
             }
             Event::Launch { player, vel, loose } if *player == me => {
                 hero.walker.launch(Vec3::from(*vel), *loose);
-                (hero.seat, hero.does) = (None, None);
+                (hero.seat, hero.drive, hero.does) = (None, None, None);
                 eye.shake = eye.shake.max((Vec3::from(*vel).length() / 24.0).min(1.0));
             }
             Event::Stun { player, seconds } if *player == me => hero.stun = *seconds,
@@ -334,6 +364,7 @@ fn look_around(
     // La souris donne un angle, le stick une vitesse.
     let stick = controls.gaze * vec2(3.1, -2.1) * time.delta_secs().min(0.1) * (set.stick as f32 / 100.0);
     let turn = motion.delta * vec2(0.0032, 0.0028) * (set.sense as f32 / 100.0) + stick;
+    eye.still = if turn.length_squared() > 1e-7 { 0.0 } else { eye.still + time.delta_secs() };
     eye.yaw -= turn.x;
     eye.pitch = (eye.pitch + turn.y * if set.invert { -1.0 } else { 1.0 }).clamp(-0.5, 1.35);
     eye.far = (eye.far - scroll.delta.y * 0.6).clamp(2.6, 12.0);
@@ -356,11 +387,25 @@ const KONAMI: [(KeyCode, GamepadButton); 10] = {
 
 // ------------------------------------------------------------ les pieds
 
+/// Au-delà de ce choc, on passe par-dessus le guidon.
+const TUMBLE: f32 = 6.5;
+
+/// La part de sa vitesse que garde un vélo, selon ce qu'il a sous les roues.
+fn rolls(on: Noise) -> f32 {
+    match on {
+        Noise::Sand => 0.62,
+        Noise::Snow => 0.72,
+        Noise::Wet => 0.55,
+        Noise::Grass => 0.88,
+        _ => 1.0,
+    }
+}
+
 fn steer(
     (time, keys, controls): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Controls>),
     (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
     (mut hero, mut eye, mut specks, mut toys): (ResMut<Hero>, ResMut<Eye>, ResMut<Specks>, ResMut<Toys>),
-    (mut hour, rod): (ResMut<Hour>, Res<Rod>),
+    (mut hour, rod, mut play): (ResMut<Hour>, Res<Rod>, MessageWriter<Play>),
     mut bodies: Query<(&mut Transform, &mut Figure)>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
@@ -393,7 +438,8 @@ fn steer(
     let made = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.hold?)).map(|p| p.make());
     let item = made.map(|m| m.item);
     let carrying = me.as_ref().is_some_and(|m| m.carry.is_some());
-    let riding = me.as_ref().is_some_and(|m| m.ride.is_some());
+    let mount = me.as_ref().and_then(|m| party.state.as_ref()?.prop(m.ride?)).map(|p| (p.id, p.item));
+    let riding = mount.is_some_and(|m| m.1 == Item::Sheep);
     let fx = me.as_ref().and_then(|m| m.fx);
     let by = me.as_ref().and_then(|m| m.by);
     let hen = matches!(item, Some(Item::Hen | Item::GoldHen));
@@ -425,6 +471,25 @@ fn steer(
         }
         _ => {}
     }
+    // En selle, on part de là où l'engin est garé.
+    hero.fell = hero.fell.filter(|f| mount.is_some_and(|m| m.0 == *f));
+    let wheels = mount.filter(|m| hero.fell != Some(m.0)).and_then(|(id, item)| Some((id, item, item.wheels()?)));
+    match (wheels, hero.drive) {
+        (Some((id, item, _)), None) => {
+            // L'anneau nous a emportés avec lui : il est déjà ici.
+            if let Some(p) = party.at(id).filter(|p| p.at.distance(hero.walker.at) < 5.0) {
+                hero.walker = Walker::new(p.at - Vec3::Y * item.foot(), p.yaw());
+                hero.since = now;
+            }
+            (hero.drive, hero.does, eye.still) = (Some(Drive::default()), None, 9.0);
+        }
+        (None, Some(d)) => {
+            hero.drive = None;
+            hero.step_off(d, &solid.0);
+        }
+        _ => {}
+    }
+
     let turning = party.state.as_ref().is_some_and(|s| s.players.iter().any(|p| p.seat == Some(Seat::Roundabout)));
     toys.spin += (if turning { 3.4 } else { 0.0 } - toys.spin) * (1.0 - (-0.7 * dt).exp());
     toys.angle = (toys.angle + toys.spin * dt) % TAU;
@@ -444,6 +509,75 @@ fn steer(
             party.act(Act::Wiggle);
         }
         stance = Stance::Held;
+    } else if let Some(Seat::Rack(bike)) = hero.seat.filter(|_| hero.stun <= 0.0 && !frozen) {
+        // Derrière quelqu'un : on va où il va.
+        let driver = party.state.as_ref().and_then(|s| s.players.iter().find(|q| q.ride == Some(bike)));
+        let w = &mut hero.walker;
+        if let Some(q) = driver.and_then(|q| party.at(q.id as BodyId)) {
+            let at = q.at - q.turn * Vec3::Z * 0.5;
+            w.vel = ((at - w.at) / dt.max(0.001)).clamp_length_max(20.0);
+            (w.at, w.yaw, w.grounded, w.swimming, w.air) = (at, q.yaw(), true, false, 0.0);
+        }
+        stance = Stance::Pillion;
+        if jump {
+            let out = w.vel * 0.8 + vec3(w.yaw.cos(), 0.0, -w.yaw.sin()) * 3.0 + Vec3::Y * 5.0;
+            w.launch(out, 0.2);
+            (hero.seat, hero.leaving) = (None, true);
+            party.act(Act::Sit(None));
+            did.push(Did::Jump);
+        }
+    } else if let (Some((id, item, wheels)), Some(mut d)) = (wheels, hero.drive) {
+        let free = hero.stun <= 0.0 && !frozen && !focus.busy;
+        let (w, down) = (&mut hero.walker, |deed| free && controls.down(deed));
+        let gas = match () {
+            _ if down(Deed::Hit) => 1.0,
+            _ if down(Deed::Aim) => -1.0,
+            _ => (held.y * 1.6).clamp(-1.0, 1.0),
+        };
+        // Le soir venu, un vélo lancé qui saute ne retombe pas toujours tout de suite.
+        let hood = me.as_ref().is_some_and(|m| m.hat == Some(Hat::Hood));
+        let soars = item.bike() && w.air > 0.3 && down(Deed::Jump) && d.speed > 7.0 && (hood || sky::evening(hour.phase));
+        let mut light = if fx == Some(Fx::Moon) { 0.62 } else { 0.0 };
+        if soars {
+            let before = hero.flight;
+            hero.flight += dt;
+            light = 1.0 + ((if before < 7.0 { 1.6 } else { -1.5 } - w.vel.y) * 0.25).clamp(-1.0, 0.4);
+            if before < 2.0 && hero.flight >= 2.0 {
+                party.act(Act::Found(secret::HOME as u8));
+            }
+            if specks.dice.next() < dt * 24.0 {
+                specks.stars(w.at - w.vel * 0.06, 1, 0xfff0b0);
+            }
+        } else if w.air < 0.05 {
+            hero.flight = 0.0;
+        }
+        let wobble = if fx == Some(Fx::Woozy) { (now * 1.9).sin() * 0.6 } else { 0.0 };
+        let legs = match fx {
+            Some(Fx::Fast) => 1.4,
+            Some(Fx::Giant | Fx::Pep) => 1.2,
+            _ => 1.0,
+        };
+        let steer = Steer {
+            gas: if free { gas } else { 0.0 },
+            turn: if free { held.x + wobble } else { 0.0 },
+            hop: jump && free,
+            hold: down(Deed::Jump),
+            rush: hero.ninja || down(Deed::Dash),
+            ground: rolls(sound::ground(&land.0, w.at)) * legs,
+            light,
+        };
+        w.drive(&solid.0, &land.0, (wheels, &mut d), steer, QueryFilter::default(), dt, &mut did);
+        (hero.push, stance) = (steer.gas > 0.0, Stance::Pedal);
+        hero.drive = Some(d);
+        let hurt = did.iter().any(|d| matches!(d, Did::Crash(v) if *v > TUMBLE));
+        if hurt || w.swimming {
+            (hero.drive, hero.fell) = (None, Some(id));
+            party.act(Act::Stop);
+            if hurt {
+                w.launch(vec3(-w.yaw.sin() * 2.6, 5.4, -w.yaw.cos() * 2.6), 0.4);
+                (hero.stun, stance) = (0.9, Stance::Dizzy);
+            }
+        }
     } else if let Some(seat) = hero.seat.filter(|_| hero.stun <= 0.0 && !frozen) {
         stance = match seat {
             Seat::Rest(_) if lounging(&land.0, Some(seat)).is_some() => Stance::Bask,
@@ -562,6 +696,10 @@ fn steer(
     f.walk(if w.grounded || w.swimming { speed } else { 0.0 }, dt);
     f.stance = stance;
     for d in did {
+        // À pied, ce sont les pieds qui font le bruit : voir `sound::air`.
+        if hero.drive.is_some() && matches!(d, Did::Jump | Did::Land(_)) {
+            play.write(Play::at(if d == Did::Jump { Noise::Jump } else { Noise::Land }, w.at).loud(0.7));
+        }
         match d {
             Did::Jump => {
                 f.squash = -0.45;
@@ -581,6 +719,12 @@ fn steer(
             Did::Splash(v) => specks.splash(vec3(w.at.x, land.0.water(w.at.x, w.at.z).unwrap_or(0.0), w.at.z), (v / 14.0).min(1.4)),
             Did::Climb => f.squash = -0.2,
             Did::Bump => specks.stars(w.at + Vec3::Y * 1.6, 3, 0xffffff),
+            Did::Crash(v) => {
+                eye.shake = eye.shake.max((v / 9.0).min(1.0));
+                specks.stars(w.at + at.rotation * vec3(0.0, 0.7, 0.6), (v * 0.8) as usize, 0xffd84a);
+                play.write(Play::at(Noise::Crash, w.at).loud((v / 9.0).clamp(0.4, 1.1)));
+            }
+            Did::Boost => specks.stars(w.at + Vec3::Y * 0.3, 8, 0xffd84a),
         }
     }
 
@@ -596,15 +740,24 @@ fn steer(
     }
     // En pleine glissade, l'œil se range derrière.
     let sliding = matches!(hero.seat, Some(Seat::Sled | Seat::Slide)) && speed > 2.0;
-    if sliding {
+    // À vélo aussi, dès que l'on ne regarde plus ailleurs.
+    let rolling = matches!(stance, Stance::Pedal | Stance::Pillion);
+    let ahead = hero.drive.is_none_or(|d| d.speed > 0.0);
+    let led = rolling && ahead && speed > 1.5 && eye.still > 0.9;
+    if sliding || led {
         let gap = (w.yaw + PI - eye.yaw + PI).rem_euclid(TAU) - PI;
         eye.yaw += gap * (1.0 - (-2.6 * dt).exp());
+    }
+    if led {
+        eye.pitch += (0.26 - eye.pitch) * (1.0 - (-1.8 * dt).exp());
     }
     // Un géant se regarde de plus loin, un lutin de plus près.
     let (up, wide) = match fx {
         Some(Fx::Giant) => (3.4, 2.0),
         Some(Fx::Tiny) => (0.75, 0.62),
         _ if matches!(stance, Stance::Bask | Stance::Rest) => (0.75, 1.0),
+        // On recule un peu avec la vitesse.
+        _ if rolling => (1.3, 1.0 + 0.016 * speed),
         _ => (1.35, 1.0),
     };
     let far = eye.far * wide;
@@ -613,7 +766,7 @@ fn steer(
     eye.roll += (sway - eye.roll) * (1.0 - (-3.0 * dt).exp());
     // Canne en main, on regarde par-dessus l'épaule : sa propre tête cacherait le bouchon.
     let aside = if me.as_ref().is_some_and(|m| m.rod) { vec3(-eye.ahead().y, 0.35, eye.ahead().x) * 1.15 } else { Vec3::ZERO };
-    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up + aside, far, sliding, dt);
+    follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up + aside, far, sliding || rolling, dt);
 }
 
 /// L'œil suit avec souplesse, sans jamais passer à travers un mur.

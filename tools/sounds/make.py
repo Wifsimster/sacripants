@@ -121,6 +121,20 @@ def main():
         save(f"saut{n}.ogg", mix(
             [(rpg / f"cloth{k + 2}.ogg", 1, 1.1, 0, None), (soft(k), 0.6, 1.1, 0, None)], 0.22, 0.045, "highpass=f=100,lowpass=f=3600"), 4)
         save(f"tinte{n}.ogg", mix([(impact / f"impactMining_{k:03}.ogg", 1, 1, 0, None)], 0.5, 0.1, "highpass=f=200,lowpass=f=7000"), 4)
+    # Dring dring : une grosse cloche, rapetissée jusqu'à tenir sur un guidon, et le marteau qui roule deux fois.
+    heavy = lambda k: impact / f"impactBell_heavy_{k:03}.ogg"
+    for n, (k, speed) in enumerate([(1, 8.2), (0, 5.4)], 1):
+        hits = [0.0, 0.045, 0.09, 0.135, 0.18, 0.36, 0.405, 0.45, 0.495, 0.54]
+        save(f"sonnette{n}.ogg", mix(
+            [(heavy(k), 1 if at in (0.18, 0.54) else 0.7, speed * (1 + 0.004 * (j % 2)), at, None) for j, at in enumerate(hits)], 0.92, 0.075,
+            "highpass=f=900,lowpass=f=9500"), 5)
+    for k in range(2):
+        n = k + 1
+        save(f"gamelle{n}.ogg", mix(
+            [(impact / f"impactPlank_medium_{k:03}.ogg", 1, 0.8, 0, None), (impact / f"impactMetal_medium_{k:03}.ogg", 0.8, 0.9, 0.01, None),
+             (impact / f"impactTin_medium_{k:03}.ogg", 0.6, 1, 0.12, None), (impact / f"impactMetal_light_{k:03}.ogg", 0.4, 1.1, 0.27, None),
+             (impact / f"impactMetal_light_{k + 2:03}.ogg", 0.25, 1.2, 0.4, None)], 0.8, 0.14, "highpass=f=80,lowpass=f=6500"), 4)
+        save(f"cliquet{n}.ogg", mix([(rpg / "metalClick.ogg", 1, 1.5 + 0.2 * k, 0, None)], 0.06, 0.08, "highpass=f=700,lowpass=f=8000"), 4)
     save("mer.ogg", sea(), 3)
     for f in sorted(OUT.glob("*.ogg")):
         print(f.name, f.stat().st_size)

@@ -123,9 +123,15 @@ répondait à la question qui surgissait, un geste mis sur A partait avec la ré
 menu, les touches d'un clavier américain gardaient leur nom français, une valeur abîmée effaçait tous les réglages.
 
 **Lot « transports »**
-- [ ] Le vélo, qu'on doit pouvoir enfourcher
+- [x] Le vélo, qu'on doit pouvoir enfourcher : roues, guidon et pédales qui bougent, porte-bagages pour un copain, sonnette, chutes
+- [x] Quatre vélos côte à côte devant la borne d'arcade, chacun à l'image d'un membre d'une célèbre bande de copains
 - [ ] Un téléphérique, pour traverser l'île et prendre de la hauteur
 - [ ] Une course de bolides sur une partie de l'île
+
+*Bilan du vélo.* Vérifié dans le vrai jeu : enfourcher, pédaler, tourner, sauter, tomber sur la fontaine, repartir ; à deux, l'un devant
+et l'autre derrière, vus des deux écrans. La relecture a trouvé dix points : le plus sérieux, repasser l'anneau à vélo laissait le
+joueur à pied chez lui et en selle chez l'hôte. Un essai passe maintenant l'anneau trois fois de suite. Reste à voir à plusieurs, sur un
+vrai réseau, si le passager garde bien sa place dans les grandes descentes.
 
 **Lot « casino »**
 - [ ] Une besace : garder plusieurs objets sur soi, et pouvoir les miser

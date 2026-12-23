@@ -202,6 +202,23 @@ pub const POND: Vec2 = vec2(-114.0, -105.0);
 pub const POND_R: f32 = 6.3;
 /// Le parc de jeux.
 pub const PARK: Vec2 = vec2(10.0, -57.0);
+/// Où attendent les vélos : x, z, lacet. D'abord les quatre de la bande, côte à côte près de la borne d'arcade ; puis le
+/// village, le port, la ferme, le phare, le parc, le terrain de ballon, le campement et les ruines, d'où la descente est
+/// belle.
+pub const BIKES: [(f32, f32, f32); 12] = [
+    (-18.0, -2.99, 0.79),
+    (-17.33, -3.66, 0.79),
+    (-16.67, -4.34, 0.79),
+    (-16.0, -5.01, 0.79),
+    (12.2, -16.2, 0.9),
+    (15.6, 64.0, -0.6),
+    (69.6, 12.6, -1.3),
+    (98.0, 77.4, -2.2),
+    (-1.6, -57.6, 0.4),
+    (-55.8, 27.6, 1.9),
+    (41.6, -73.4, -2.6),
+    (-60.6, -62.4, 1.0),
+];
 /// La gouttière, dans le repère du toboggan : la même que dans `tools/models/secrets.ts`.
 const CHUTE: [(f32, f32); 9] =
     [(3.66, 0.7), (3.45, 1.3), (2.55, 2.5), (2.0, 3.3), (1.8, 3.9), (1.15, 5.0), (0.55, 6.0), (0.38, 6.8), (0.42, 7.3)];
@@ -377,7 +394,10 @@ fn plan() -> Plan {
         p.small("planter", x, z, x, 1.0).solid = Solid::Post(0.46, 0.45);
     }
     p.small("marelle", -6.4, 6.4, -0.8, 1.0).solid = Solid::None;
-    p.small("bicycle", 12.2, -16.2, 0.9, 1.0).solid = Solid::Hull;
+    for (k, (x, z, yaw)) in BIKES.iter().enumerate() {
+        p.spot(&format!("velo{k}"), *x, *z, *yaw, 0.0);
+        p.clear.push((vec2(*x, *z), 1.6));
+    }
     p.spot("banc", (0.78_f32).sin() * 11.0, (0.78_f32).cos() * 11.0, 0.78 + PI, 0.0);
     for (k, (x, z)) in [(-15.0, -9.5), (-17.0, 3.8), (13.5, 11.5)].iter().enumerate() {
         p.small(&format!("stall{k}"), *x, *z, facing(vec2(*x, *z), o), 4.6).a = [0xd8432e, 0x7a4fa0, 0x3f8f5a][k];
@@ -1436,6 +1456,26 @@ mod tests {
             let model = &island.things[w.thing].model;
             assert!(model.starts_with("berries") || model.starts_with("shroom"), "{model}");
         }
+    }
+
+    #[test]
+    fn every_bicycle_has_room() {
+        let island = Island::new();
+        let scene = crate::Scene::new(&island);
+        let mut bad = vec![];
+        for (k, (x, z, yaw)) in BIKES.into_iter().enumerate() {
+            if island.normal(x, z).y < 0.93 || island.water(x, z).is_some() {
+                bad.push(format!("le vélo {k} est en pente ou dans l'eau : {}", island.normal(x, z)));
+            }
+            for f in [-0.6, 0.0, 0.6] {
+                let (x, z) = (x + yaw.sin() * f, z + yaw.cos() * f);
+                let p = vec3(x, island.ground(x, z), z);
+                if !scene.free(p, Default::default()) || (scene.floor(p).unwrap() - p.y).abs() > 0.1 {
+                    bad.push(format!("le vélo {k} touche quelque chose en {p}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]

@@ -19,6 +19,7 @@ use crate::look::{Land, Paints};
 use crate::party::{Party, folk};
 use crate::rig::{Figure, Stance, Wears, hat_fit};
 use crate::stroll::{Hero, Solid, Toys, lounging, swing_angle};
+use crate::wheels;
 
 /// Un corps de l'instantané, et son double dans la scène.
 #[derive(Component)]
@@ -40,12 +41,19 @@ fn form(p: &PropInfo) -> Form {
 struct Extra(PlayerId, &'static str);
 
 #[derive(Resource, Default)]
-struct Crowd {
+pub struct Crowd {
     turn: u32,
     all: HashMap<BodyId, Entity>,
     extras: HashMap<(PlayerId, &'static str), Entity>,
     /// Les gros objets arrêtent celui qu'on dirige, et se laissent escalader.
     walls: HashMap<BodyId, (ColliderHandle, Vec3)>,
+}
+
+impl Crowd {
+    /// Le double de ce corps dans la scène. Celui qu'on dirige n'est pas ici, mais dans `Hero`.
+    pub fn entity(&self, id: BodyId) -> Option<Entity> {
+        self.all.get(&id).copied()
+    }
 }
 
 /// Où est affiché chaque corps, une fois tout calculé. Pour les étiquettes et les bulles.
@@ -58,7 +66,7 @@ impl Plugin for CastPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crowd>()
             .init_resource::<Shown>()
-            .add_systems(PostUpdate, (muster, show, walls).chain().before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (muster, show, wheels::roll, walls).chain().before(TransformSystems::Propagate));
     }
 }
 
@@ -108,7 +116,11 @@ fn muster(
             match form {
                 Some((item, hat, fish)) => {
                     let (model, scale, _) = Make { item, fish }.look();
-                    e.insert((piece(&library, &paints, model, tint(item), WHITE), hidden.0.with_scale(Vec3::splat(scale)), see(190.0)));
+                    let color = tint(item, id);
+                    e.insert((piece(&library, &paints, model, color, WHITE), hidden.0.with_scale(Vec3::splat(scale)), see(190.0)));
+                    if item.wheels().is_some() {
+                        wheels::assemble(&mut e, &library, &paints, item, color);
+                    }
                     if let Some(hat) = hat {
                         e.with_children(|c| {
                             c.spawn((piece(&library, &paints, hat.model(), WHITE, WHITE), crest(item, hat, scale)));
@@ -185,8 +197,12 @@ fn wear(commands: &mut Commands, worn: &mut Query<&mut Wears>, e: Entity, looks:
 }
 
 /// Les modèles à teinter ; les autres ignorent la teinte.
-fn tint(item: Item) -> u32 {
-    if item == Item::Ball { 0xfff4dc } else { WHITE }
+fn tint(item: Item, id: BodyId) -> u32 {
+    match item {
+        Item::Ball => 0xfff4dc,
+        i if i.bike() => wheels::paint(i, id),
+        _ => WHITE,
+    }
 }
 
 /// Où se pose le chapeau d'un mouton ou d'un nain, dans le repère du modèle.
@@ -235,8 +251,10 @@ fn show(
     let place = |id: BodyId| {
         if id == me { Some((hero.walker.at, hero.walker.yaw)) } else { party.at(id).map(|p| (p.at, p.yaw())) }
     };
+    let rider = |id: BodyId| state.players.iter().find(|q| q.ride == Some(id)).map(|q| q.id as BodyId);
     for (b, mut at, mut seen, figure) in &mut bodies {
-        let Some(p) = party.at(b.id) else { continue };
+        // Ce que quelqu'un conduit est, à défaut de nouvelles, là où est son conducteur.
+        let Some(p) = party.at(b.id).or_else(|| party.at(rider(b.id)?)) else { continue };
         let mut show = true;
         if let Some(mut f) = figure {
             (at.translation, at.rotation) = (p.at, Quat::from_rotation_y(p.yaw()));
@@ -249,7 +267,7 @@ fn show(
                 if let Some(Seat::Swing(k)) = info.seat {
                     at.rotation *= Quat::from_rotation_x(-swing_angle(island, k, p.at));
                 }
-                if info.ride.is_some() {
+                if p.stance == Stance::Ride {
                     at.translation.y += 0.62;
                 }
                 attire(&mut f, info, state, island, p.at, &toys, dt);
@@ -273,9 +291,8 @@ fn show(
         } else if let Some(prop) = state.prop(b.id) {
             let (item, scale) = (prop.item, at.scale.x);
             let mut to = p.at;
-            let rider = state.players.iter().find(|q| q.ride == Some(b.id));
             let mut turn = p.turn;
-            if let Some((q, yaw)) = rider.and_then(|q| place(q.id as BodyId)) {
+            if let Some((q, yaw)) = rider(b.id).and_then(place) {
                 (to, turn) = (q + Vec3::Y * item.foot(), Quat::from_rotation_y(yaw));
             }
             if item.alive() {

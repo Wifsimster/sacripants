@@ -58,6 +58,8 @@ pub enum Prank {
     MayorFish,
     Glutton,
     BlockParty,
+    HitAndRun,
+    Tandem,
 }
 
 pub struct Entry {
@@ -77,7 +79,7 @@ const fn hidden(prank: Prank, points: u32, title: &'static str, hint: &'static s
 }
 
 /// Dans l'ordre de `Prank`.
-pub const PRANKS: [Entry; 52] = [
+pub const PRANKS: [Entry; 54] = [
     e(Prank::StealPie, 200, "Goûter avant l'heure", "La tarte de Mamie Groseille refroidit devant chez elle."),
     e(Prank::EatPie, 100, "Pas une miette", "Une tarte, ça se mange."),
     e(Prank::MayorHat, 200, "Chapeau bas", "Le maire tient beaucoup à son haut-de-forme."),
@@ -130,6 +132,8 @@ pub const PRANKS: [Entry; 52] = [
     e(Prank::MayorFish, 200, "Pêche interdite", "Quelqu'un tourne en rond dans la fontaine. Le maire l'appelle Monsieur."),
     hidden(Prank::Glutton, 400, "Quarante ans de moqueries", "La terreur du lac a un faible pour la tarte aux groseilles."),
     e(Prank::BlockParty, 200, "Volume à fond", "Un autoradio traîne près du port. Trois villageois qui dansent, et c'est la fête."),
+    e(Prank::HitAndRun, 200, "Chauffard du dimanche", "Un vélo, une descente, et quelqu'un qui regarde ailleurs."),
+    e(Prank::Tandem, 100, "Monte derrière !", "Un porte-bagages, c'est fait pour les copains (à plusieurs)."),
 ];
 
 impl Prank {

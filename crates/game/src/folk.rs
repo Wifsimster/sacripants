@@ -426,7 +426,7 @@ pub struct Folk {
     /// Balaie du regard en attendant : vers où, et jusqu'à quand.
     wander: (f32, f32),
     /// Poussé par qui, et quand.
-    pushed: Option<(PlayerId, f32)>,
+    pub(crate) pushed: Option<(PlayerId, f32)>,
     bashes: Vec<f32>,
     /// Ne parle pas avant cet instant, puis ne bavarde pas avant celui-là.
     hush: f32,
@@ -987,7 +987,7 @@ impl Game {
         }
     }
 
-    fn ouch(&mut self, k: usize) {
+    pub(crate) fn ouch(&mut self, k: usize) {
         let who = self.folk[k].who;
         let hurt = who.sheet().hurt;
         let line = hurt[self.dice.index(hurt.len())];
