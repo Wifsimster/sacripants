@@ -11,7 +11,7 @@ pour remplir leur carnet de bêtises. À la nuit tombée : remise de prix.
 - [x] Attraper les autres joueurs et les lancer
 - [x] Donner un coup de poing
 - [x] Anneau activable : iris, pupitre, signes à trouver sur l'île, grotte cachée derrière
-- [x] semantic-release sur le dépôt privé `Wifsimster/sacripants` : v1.0.0 publiée le 23 décembre 2026, téléchargée et jouée à deux
+- [x] semantic-release sur le dépôt `Wifsimster/sacripants`, devenu public le 23 décembre : v1.0.0 publiée le 23 décembre 2026, téléchargée et jouée à deux
 - [x] Quatre images pour donner envie, et la jaquette (`presentation`, `tools/affiche`)
 - [x] Menu
 - [x] La pêche, à fond
@@ -59,3 +59,27 @@ Trouvé en jouant avec le `.zip` publié, sans rien régler, comme quelqu'un qui
 - [x] Tous les nouveaux venus étaient jumeaux : une tête au hasard au premier lancement
 - [x] Tous s'appelaient « Sacripant » : les homonymes reçoivent un numéro
 - [x] Les noms et les bulles s'écrivaient par-dessus la fiche du salon
+
+## La mise à jour automatique
+
+- [x] Le jeu cherche la dernière version publiée, la télécharge en silence, vérifie taille et empreinte SHA-256
+- [x] Il prend sa place sur le disque sans rien casser en cas d'échec ; le lancement suivant fait le ménage
+- [x] Annonce dans le coin du titre : avancée, puis « Relancer le jeu » ; dossier protégé : lien de téléchargement
+- [x] Réglage pour la couper
+- [x] Vraie mise à jour jouée : une 1.0.0 locale est devenue la 1.0.1 publiée, et s'est relancée
+
+## À suivre, demandé le 23 décembre
+
+Dans cet ordre, chaque lot publié dès qu'il est prêt.
+
+- [ ] Les bruits de pas et de la mer, jugés horribles : de vrais enregistrements libres de droits
+- [ ] Un compte à rebours qui prévient avant chaque épreuve éclair
+- [ ] S'allonger sur les serviettes de plage, se reposer, bronzer
+- [ ] Manger les baies des arbustes : un coup de fouet
+- [ ] L'autoradio : de vraies radios, on peut l'attraper et le jeter ; y mettre une musique de son choix
+- [ ] Les poissons : des modèles bien plus détaillés
+- [ ] Le Minitel en plein écran : services, jeux, et des sites comme à l'époque
+- [ ] Le Rubik's Cube, jouable pour de vrai
+- [ ] La manette Xbox, les touches au choix dans le menu, la sensibilité de la souris
+- [ ] Une course de bolides sur une partie de l'île
+- [ ] Le vocal de proximité : entendre les copains proches et leur parler ; une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous

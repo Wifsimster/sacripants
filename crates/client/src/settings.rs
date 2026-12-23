@@ -34,6 +34,8 @@ pub struct Settings {
     pub token: [u8; 16],
     /// Un relais à soi, si celui par défaut ne convient pas.
     pub relay: String,
+    /// Le jeu va chercher ses nouvelles versions tout seul.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +53,7 @@ impl Default for Settings {
             catches: BTreeMap::new(),
             token: [0; 16],
             relay: String::new(),
+            updates: true,
         }
     }
 }

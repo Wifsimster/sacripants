@@ -8,6 +8,7 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
 use game::MAX_NAME;
+use net::{Update, Updates};
 use world::Walker;
 use world::noise::Dice;
 use world::secrets::{Kind, SECRETS};
@@ -21,7 +22,7 @@ use crate::rig::{CLOTH, Figure, HAIR, HAIRS, SKIN, Stance, TORSOS, Wears, anyone
 use crate::settings::Settings;
 use crate::stroll::{Focus, Hero};
 use crate::tableaux::{self, Staged, You};
-use crate::ui::{Face, Fonts, GOLD, Motion, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, plural, row};
+use crate::ui::{Face, Fonts, GOLD, Motion, Order, PAPER, PLUM, Pick, RED, SHADE, button, column, hex, key, plank, plural, row};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {
@@ -48,6 +49,7 @@ pub struct Menu {
     glad: f32,
     /// Séance photo : ni interface ni curseur capturé.
     pub photo: bool,
+    update: Update,
 }
 
 impl Menu {
@@ -78,6 +80,9 @@ enum Act {
     Image(i8),
     Music(i8),
     Sounds(i8),
+    Updates,
+    /// Passer à la nouvelle version, ou aller la chercher.
+    Renew,
 }
 
 /// Un texte qui suit l'état du jeu.
@@ -95,6 +100,10 @@ struct Cell(usize);
 #[derive(Component)]
 struct PageRoot;
 
+/// Le coin du titre où se lit la version du jeu, et où s'annonce la suivante.
+#[derive(Component)]
+struct Corner;
+
 pub const CODE: usize = 6;
 
 /// Fixée par la chaîne de publication.
@@ -110,7 +119,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>()
             .insert_resource(Settings::load())
             .add_observer(press)
-            .add_systems(Update, (typing, escape, follow, turn_page, live, choices, pose, window, pointer, ticks).chain());
+            .add_systems(Update, (typing, escape, follow, turn_page, news, live, choices, pose, window, pointer, ticks).chain());
     }
 }
 
@@ -180,11 +189,21 @@ fn press(
         Act::Mouse(d) => set.mouse = set.mouse.saturating_add_signed(d).clamp(1, 10),
         Act::Music(d) => set.music = set.music.saturating_add_signed(d).min(10),
         Act::Sounds(d) => set.sounds = set.sounds.saturating_add_signed(d).min(10),
+        Act::Updates => set.updates = !set.updates,
+        Act::Renew => {
+            let ready = matches!(menu.update, Update::Ready { .. });
+            if ready && net::relaunch().inspect_err(|e| warn!("nouvelle version : {e}")).is_ok() {
+                exit.write(AppExit::Success);
+            } else if let Err(e) = net::browse() {
+                // Rien à relancer, ou un antivirus s'y oppose : il reste la page de téléchargement.
+                warn!("page de téléchargement : {e}");
+            }
+        }
     }
     if set.looks != before {
         menu.glad = time.elapsed_secs() + 0.7;
     }
-    if !matches!(act, Act::Go(_) | Act::Dial | Act::Quit) {
+    if !matches!(act, Act::Go(_) | Act::Dial | Act::Quit | Act::Renew) {
         set.save();
     }
 }
@@ -365,6 +384,33 @@ fn turn_page(
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
     draw(&mut commands, &fonts, menu.page);
+}
+
+/// La nouvelle version arrive pendant qu'on joue ; elle s'annonce dans un coin du titre, sans rien déranger d'autre.
+fn news(
+    mut commands: Commands,
+    mut menu: ResMut<Menu>,
+    (set, fonts): (Res<Settings>, Res<Fonts>),
+    mut from: Local<Option<(bool, Updates)>>,
+    corners: Query<(Entity, Ref<Corner>)>,
+    buttons: Query<&Order>,
+) {
+    let was = std::mem::discriminant(&menu.update);
+    if !menu.photo {
+        // Le réglage a changé : on lâche la recherche en cours, ce qui l'arrête, pour en lancer une autre ou aucune.
+        if from.as_ref().is_none_or(|f| f.0 != set.updates) {
+            *from = Some((set.updates, net::update(VERSION, set.updates)));
+        }
+        let now = from.as_ref().map(|f| f.1.borrow().clone()).unwrap_or_default();
+        if now != menu.update {
+            menu.update = now;
+        }
+    }
+    let turned = was != std::mem::discriminant(&menu.update);
+    for (corner, _) in corners.iter().filter(|c| turned || c.1.is_added()) {
+        let mut m = Maker { f: &fonts, n: buttons.iter().map(|b| b.0 + 1).max().unwrap_or(0) };
+        commands.entity(corner).despawn_related::<Children>().with_children(|p| corner_text(p, &mut m, &menu.update));
+    }
 }
 
 /// Le double du joueur porte sa tenue, et réagit quand il en change.
@@ -584,6 +630,35 @@ fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
     });
 }
 
+/// La version du jeu, et la suivante s'il y en a une.
+fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
+    let f = m.f;
+    p.spawn(f.text(VERSION, 22.0, PAPER));
+    let (text, act) = match update {
+        Update::None => return,
+        Update::Coming { .. } => {
+            let live = |m: &Menu, _: &Settings, _: f32| match &m.update {
+                Update::Coming { version, part } => format!("La version {version} arrive… {part} %"),
+                _ => String::new(),
+            };
+            p.spawn((f.text("", 22.0, PAPER), Live(live)));
+            return;
+        }
+        Update::Ready { version } => (format!("La version {version} est prête !"), "Relancer le jeu"),
+        Update::Manual { version } => (format!("La version {version} est sortie !"), "La télécharger"),
+    };
+    let node = Node { padding: UiRect::axes(px(28), px(20)), align_items: AlignItems::Center, ..column(14.0) };
+    p.spawn((plank(node, PAPER, 28.0), Motion::new(0, vec2(700.0, 0.0), 0.8), UiTransform::IDENTITY)).with_children(|p| {
+        p.spawn(f.text(&text, 27.0, PLUM));
+        // Il entre avec sa planche : une entrée à lui le laisserait seul au milieu de l'écran.
+        let node = Node { padding: UiRect::axes(px(26), px(7)), ..default() };
+        p.spawn(button(node, Face(GOLD, 0xffdc6e), 26.0, m.n, Motion::settled(0.0), Act::Renew)).with_children(|p| {
+            p.spawn(f.big(act, 32.0, PLUM));
+        });
+        m.n += 1;
+    });
+}
+
 fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
@@ -618,10 +693,14 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                         m.line(p, "Quitter", Act::Quit);
                     });
                     hints(p, f, &[("Flèches", "choisir"), ("Entrée", "valider")]);
-                    let corner = Node { position_type: PositionType::Absolute, right: px(28), top: px(20), ..default() };
-                    p.spawn((corner, Pickable::IGNORE)).with_children(|p| {
-                        p.spawn(f.text(VERSION, 22.0, PAPER));
-                    });
+                    let corner = Node {
+                        position_type: PositionType::Absolute,
+                        right: px(28),
+                        top: px(20),
+                        align_items: AlignItems::FlexEnd,
+                        ..column(14.0)
+                    };
+                    p.spawn((corner, Corner, Pickable::IGNORE));
                 });
         }
         Page::Join => {
@@ -663,6 +742,7 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                     m.stepper(p, "Bruitages", |_, s, _| s.sounds.to_string(), Act::Sounds);
                     m.stepper(p, "Vitesse de la souris", |_, s, _| s.mouse.to_string(), Act::Mouse);
                     toggle(p, &mut m, "Regard inversé", |_, s, _| yes(s.invert), Act::Invert);
+                    toggle(p, &mut m, "Mise à jour automatique", |_, s, _| yes(s.updates), Act::Updates);
                     p.spawn(Node { height: px(8), ..default() });
                     m.small(p, "Retour", Act::Back);
                 });

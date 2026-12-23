@@ -6,6 +6,7 @@
 mod code;
 mod guest;
 mod host;
+mod update;
 mod wire;
 
 use std::{sync::Arc, time::Duration};
@@ -21,6 +22,7 @@ use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, ch
 
 pub use code::{Code, LEN as CODE_LEN};
 pub use iroh::{EndpointAddr, RelayUrl};
+pub use update::{Update, Updates, browse, relaunch, update};
 use world::Island;
 
 /// Ne change jamais : c'est le premier message qui compare les versions, pour pouvoir l'expliquer aux joueurs.

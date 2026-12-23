@@ -457,7 +457,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn text(self) -> &'static str {
         match self {
-            Refusal::Version => "Vous n'avez pas la même version du jeu.",
+            Refusal::Version => "Vous n'avez pas la même version du jeu : relancez-le chacun, il se met à jour tout seul.",
             Refusal::Full => "La partie est complète : huit sacripants, c'est déjà beaucoup.",
             Refusal::HostLeft => "L'hôte a quitté la partie.",
         }

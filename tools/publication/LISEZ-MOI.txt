@@ -8,6 +8,7 @@ SACRIPANTS !
    - une personne choisit « Jouer » et donne le code affiché en haut de l'écran ;
    - les autres choisissent « Rejoindre un ami » et tapent ce code.
    Tout le monde doit avoir la même version, écrite en haut à droite du menu.
+   Le jeu se met à jour tout seul : au besoin, relancez-le.
 
 3. Si la personne qui a créé la partie s'en va, la partie s'arrête.
 

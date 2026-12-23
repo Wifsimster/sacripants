@@ -24,7 +24,11 @@ Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en fr
 3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus.
 
 Il n'y a pas de serveur : les ordinateurs se parlent directement, avec l'aide de relais publics quand une box bloque.
-Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même version, écrite en haut à droite du menu.
+Si l'hôte s'en va, la partie s'arrête.
+
+Le jeu se met à jour tout seul : il télécharge la nouvelle version pendant qu'on joue, vérifie son empreinte, et la lance
+la fois suivante, ou tout de suite avec **Relancer le jeu** dans le menu. Tout le monde a ainsi la même version, ce qu'il faut
+pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0.1 ne savent pas encore le faire : à remplacer à la main.
 
 | Touche | Pour |
 | --- | --- |
@@ -56,7 +60,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/world` | l'île : relief, décor, collisions, déplacement |
 | `crates/game` | la partie, côté hôte, sans fenêtre : règles, villageois, bêtises, score |
 | `crates/riddles` | énigmes fabriquées et banque de questions |
-| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)) |
+| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), et la mise à jour |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
 | `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 

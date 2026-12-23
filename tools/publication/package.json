@@ -1,0 +1,8 @@
+{
+  "name": "publication",
+  "private": true,
+  "description": "Ce qui publie les versions du jeu. Figé par package-lock.json : ces paquets ont le droit d'écrire dans le dépôt, et chaque joueur installe ce qu'ils publient.",
+  "devDependencies": {
+    "semantic-release": "26.0.3"
+  }
+}
