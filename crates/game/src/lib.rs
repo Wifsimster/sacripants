@@ -10,6 +10,7 @@ mod ceremony;
 pub mod fish;
 pub mod flash;
 pub mod folk;
+mod holidays;
 pub mod item;
 pub mod offers;
 pub mod play;
@@ -26,8 +27,9 @@ use world::glam::{Quat, Vec3, vec3};
 
 pub use angling::LURED;
 pub use fish::{FISH, Fight, Fish, Outcome, Rank, Water};
-pub use flash::{Flash, FlashInfo, FlashKind, REHEARSAL};
+pub use flash::{Flash, FlashInfo, FlashKind, Herald, REHEARSAL};
 pub use folk::Who;
+pub use holidays::{Castle, Find, Heat, STASH, sandy};
 pub use item::{Item, Make};
 pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
@@ -36,7 +38,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -125,6 +127,12 @@ numbered! {
         Blow,
         /// Arc-bouté sur la canne : ça tire fort.
         Reel,
+        /// Assis pour de bon, les mains sur les genoux.
+        Rest,
+        /// Allongé au soleil, les mains sous la tête.
+        Bask,
+        /// Un coup de pelle.
+        Dig,
     }
 }
 
@@ -295,6 +303,8 @@ pub enum Seat {
     Slide,
     Sled,
     Roundabout,
+    /// Un banc, une chaise, une serviette : son numéro dans `Island::rests`.
+    Rest(u8),
 }
 
 /// Un état passager.
@@ -306,6 +316,14 @@ pub enum Fx {
     Giant,
     /// Plus rapide que le vent.
     Fast,
+    /// En pleine forme : on court plus vite et on saute plus haut.
+    Pep,
+    /// Léger comme sur la Lune.
+    Moon,
+    /// Haut comme trois pommes.
+    Tiny,
+    /// Le sol tangue. Il n'aurait pas fallu.
+    Woozy,
 }
 
 /// L'anneau : fermé, en train de composer, ou ouvert. Les instants sont des `tick` de l'hôte.
@@ -361,6 +379,8 @@ pub enum Place {
     Hoard,
     /// La stèle des ruines, qui lance le jeu des quatre disques.
     Ruins,
+    /// Des baies ou un champignon, par leur numéro dans `Island::wild`.
+    Wild(u16),
 }
 
 /// Ce que demande un joueur.
@@ -427,11 +447,19 @@ pub enum Act {
     Land(bool),
     /// Une gifle, avec le poisson que l'on tient.
     Slap(BodyId),
+    /// Un coup de pelle, juste devant soi.
+    Dig,
+    /// Bâtit un château de sable, ou continue celui qui est là.
+    Sculpt,
+    /// Saute à pieds joints sur un château.
+    Trample,
     Looks(String, Looks),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
-    /// Réservé à l'hôte : passe à la suite.
-    Skip,
+    /// Réservé à l'hôte : passe à la suite de cette journée-là. Demandé deux fois trop vite, n'agit qu'une fois.
+    Skip(u16),
+    /// Réservé à l'hôte : arrête d'enchaîner les journées et retrouve tout le monde avant le départ.
+    Lobby,
 }
 
 /// Ce qu'un invité envoie.
@@ -524,6 +552,12 @@ pub struct PlayerInfo {
     pub bait: Option<Item>,
     /// Un bit par espèce pêchée aujourd'hui.
     pub fish: u64,
+    /// Vers de terre en poche : autant d'appâts.
+    pub worms: u8,
+    /// De 0, tout pâle, à 3, doré à point. 4 : une écrevisse.
+    pub tan: u8,
+    /// Journées gagnées depuis le départ.
+    pub crowns: u8,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -584,6 +618,9 @@ pub struct Fixtures {
     pub shoals: [[i16; 2]; 4],
     /// Ce que Firmin a écrit sur son ardoise.
     pub order: u8,
+    /// Baies et champignons déjà mangés, par leur numéro dans `Island::wild`.
+    pub eaten: Vec<u16>,
+    pub castles: Vec<Castle>,
 }
 
 impl Default for Fixtures {
@@ -610,6 +647,8 @@ impl Default for Fixtures {
             iris: [false; 2],
             shoals: [[0; 2]; 4],
             order: 0,
+            eaten: vec![],
+            castles: vec![],
         }
     }
 }
@@ -629,6 +668,8 @@ pub struct Ceremony {
     /// Du premier au dernier.
     pub ranking: Vec<(PlayerId, u32)>,
     pub awards: Vec<Award>,
+    /// Le `tick` de l'hôte où elle a commencé : tout le monde voit la même chose, même arrivé en retard.
+    pub since: u32,
 }
 
 /// Un prix farfelu.
@@ -647,6 +688,10 @@ pub struct State {
     pub folk: Vec<FolkInfo>,
     pub props: Vec<PropInfo>,
     pub fixtures: Fixtures,
+    /// Le numéro de la journée, depuis le départ.
+    pub day: u16,
+    /// Le défi qui arrive, et le `tick` de l'hôte où il commence.
+    pub herald: Option<Herald>,
     pub flash: Option<FlashInfo>,
     /// Meilleur temps de la course du jour.
     pub race: Option<(PlayerId, f32)>,
@@ -949,8 +994,23 @@ pub enum Event {
     Pet {
         at: [f32; 3],
     },
+    /// Un coup de pelle, ce qu'il a sorti de terre, et si un coffre est loin.
     Dig {
+        player: PlayerId,
         at: [f32; 3],
+        find: Find,
+        heat: Heat,
+    },
+    /// Quelqu'un a mangé des baies ou un champignon.
+    Forage {
+        player: PlayerId,
+        k: u16,
+    },
+    /// Une poignée de sable de plus sur un château, ou plus de château du tout.
+    Sand {
+        player: PlayerId,
+        at: [f32; 3],
+        crushed: bool,
     },
     Joined(PlayerId),
     Left(PlayerId),

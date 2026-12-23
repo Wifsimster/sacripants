@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use game::{BodyId, Event, FOLK, GATES, Item, Rank, Shot};
+use game::{BodyId, Event, FOLK, Find, Fx, GATES, Item, Rank, Shot};
 use world::island::DEEP;
+use world::{Growth, Island, Soil};
 
 use crate::cast::Shown;
 use crate::eye::Eye;
@@ -62,6 +63,15 @@ fn juice(item: Item) -> u32 {
         Item::Carrot => 0xf59a3a,
         Item::Cheese => 0xf5c84a,
         _ => 0xd8c8a8,
+    }
+}
+
+/// La couleur de ce que l'on retourne à cet endroit.
+fn earth(island: &Island, at: Vec3) -> u32 {
+    match island.soil(at.x, at.z) {
+        _ if game::sandy(island, at) => 0xe9d29a,
+        Some(Soil::Snow) => 0xffffff,
+        _ => 0x9a6a3e,
     }
 }
 
@@ -235,10 +245,37 @@ fn listen(
                     specks.ring(*at, 0.2, 3.0, 0.3, 0xffe9a0);
                 }
             }
-            Event::Dig { at } => {
-                specks.bits(Vec3::from(*at), 30, 0.13, 4.6, 0x9a6a3e);
-                specks.dust(Vec3::from(*at), 14, 2.0);
-                specks.stars(Vec3::from(*at) + Vec3::Y * 0.8, 8, 0xffd84a);
+            Event::Dig { at, find: Find::Stone, .. } => specks.sparks(Vec3::from(*at) + Vec3::Y * 0.1, 12, 3.4, 0xffd08a),
+            Event::Dig { at, find, .. } => {
+                let at = Vec3::from(*at);
+                specks.bits(at, 26, 0.12, 4.6, earth(island, at));
+                specks.dust(at, 8, 1.8);
+                match find {
+                    Find::Chest | Find::Hoard => {
+                        specks.confetti(at + Vec3::Y, 90);
+                        specks.sparks(at + Vec3::Y * 0.8, 50, 7.0, 0xffd84a);
+                        jolt(at, 0.5);
+                    }
+                    Find::Worm | Find::Button | Find::Junk(_) => specks.stars(at + Vec3::Y * 0.6, 7, 0xffd84a),
+                    Find::Stone | Find::Nothing => {}
+                }
+            }
+            Event::Forage { k, .. } => {
+                if let Some(w) = island.wild.get(*k as usize) {
+                    let color = match w.kind {
+                        Growth::Berries => 0xc8325a,
+                        Growth::Shroom(s) => [0xe2382e, 0x4a86d8, 0xf0b83a, 0x9a5ac8, 0xa9713f][s as usize % 5],
+                    };
+                    specks.bits(w.at + Vec3::Y * 0.5, 16, 0.07, 2.6, color);
+                }
+            }
+            Event::Sand { at, crushed, .. } => {
+                let at = Vec3::from(*at) + Vec3::Y * 0.15;
+                specks.bits(at, if *crushed { 60 } else { 14 }, 0.08, if *crushed { 5.0 } else { 2.2 }, 0xe9d29a);
+                if *crushed {
+                    specks.cloud(at, 12, 0.5, Vec3::Y, 2.2, 0xf0dfb4);
+                    jolt(at, 0.4);
+                }
             }
             Event::Pet { at } => {
                 let at = Vec3::from(*at) + Vec3::Y * 0.7;
@@ -395,6 +432,24 @@ fn fly(
             specks.add(s);
         }
     }
+    // On reconnaît de loin qui a mangé quoi.
+    for p in state.players.iter().filter(|p| p.online) {
+        let (sort, color, up) = match p.fx {
+            Some(Fx::Pep) => (Sort::Spark, 0xffe07a, 0.3),
+            Some(Fx::Moon) => (Sort::Star, 0xfff4c0, 0.1),
+            Some(Fx::Woozy) => (Sort::Petal, 0xc08aff, 1.5),
+            Some(Fx::Tiny) => (Sort::Star, 0x8ac8ff, 0.4),
+            _ => continue,
+        };
+        if let Some(at) = shown.0.get(&(p.id as BodyId))
+            && specks.dice.next() < dt * 13.0
+        {
+            let (x, z) = (specks.dice.range(-0.35, 0.35), specks.dice.range(-0.35, 0.35));
+            let mut s = Speck::new(sort, *at + vec3(x, up, z), 0.1, 0.8, color);
+            (s.vel, s.spin) = (vec3(x, 0.9, z), x * 9.0);
+            specks.add(s);
+        }
+    }
     // Le point d'exclamation de ceux qui sont fâchés.
     for f in state.folk.iter().filter(|f| f.angry) {
         if let Some(at) = shown.0.get(&(FOLK + f.who as BodyId)) {
@@ -437,7 +492,6 @@ fn snowfall(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use world::Island;
 
     #[test]
     fn every_squashy_item_has_its_juice() {

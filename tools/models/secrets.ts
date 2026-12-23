@@ -100,11 +100,9 @@ const sandbox = (): MeshData => {
   const b = new Builder(905);
   for (let k = 0; k < 4; k++) b.turn((k * Math.PI) / 2, () => box(b, ['#e4572e', '#4f86c6', '#76b041', '#f5c63c'][k], 0, 0.14, 1.55, 3.3, 0.3, 0.24));
   b.use('#ecd08c', { vary: 0.03 }).move(0, 0.12, 0, () => b.box(3.0, 0.12, 3.0, { bevel: 0.02, middle: true }));
-  // A sand castle, already a little proud.
-  b.use('#dfc07a', { vary: 0.04 });
-  for (const [x, z, h] of [[-0.5, -0.4, 0.6], [0.3, -0.5, 0.75], [-0.1, 0.2, 0.5]] as const) b.move(x, 0.15, z, () => b.lathe([[0.24, 0], [0.2, h], [0.26, h + 0.02], [0.24, h + 0.12], [0, h + 0.12]], 10));
-  b.use('#e4482e', still).move(0.3, 1.02, -0.5, () => { b.tube([[0, 0, 0], [0, 0.36, 0]], 0.012, 5); b.move(0.1, 0.27, 0, () => b.box(0.2, 0.14, 0.012, { bevel: 0, middle: true })); });
-  b.use('#4f86c6', still).move(0.95, 0.2, 0.7, () => b.lathe([[0.14, 0], [0.2, 0.3], [0.17, 0.3], [0, 0.05]], 12));
+  // The castles are for whoever comes: only the tools are left here, along the edge.
+  b.use('#4f86c6', still).move(1.18, 0.18, 1.12, () => b.lathe([[0.14, 0], [0.2, 0.3], [0.17, 0.3], [0, 0.05]], 12));
+  b.use('#e4482e', still).move(-1.2, 0.2, 1.1, () => b.turn(0.7, () => { b.tube([[0, 0, -0.24], [0, 0, 0.1]], 0.022, 6); b.move(0, 0, 0.2, () => b.box(0.15, 0.03, 0.22, { bevel: 0.01, middle: true })); }));
   return b.build(0.5);
 };
 

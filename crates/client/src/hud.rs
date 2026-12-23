@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use game::play::{EVENING, MORNING};
-use game::{Act, Ask, BodyId, Event, FlashKind, Fx, Item, Offer, Place, Places, PlayerId, PlayerInfo, Stage, View, Who, secrets};
+use game::{
+    Act, Ask, BodyId, Event, Find, FlashKind, Fx, Heat, Item, Offer, Place, Places, PlayerId, PlayerInfo, Stage, View, Who, secrets,
+};
 use net::Status;
 
 use crate::look::Land;
@@ -28,6 +30,10 @@ pub enum Slot {
     Fight,
     Prize,
     Flash,
+    /// Le compte à rebours avant un défi.
+    Herald,
+    /// Ce que dit la pelle.
+    Spade,
     Over,
     Notice,
     Offers,
@@ -39,6 +45,8 @@ pub enum Slot {
     Stuck,
     Sheet,
     Gala,
+    /// Combien de secondes avant la prochaine journée.
+    Next,
 }
 
 /// Ce qui est à l'écran, et de quoi savoir si c'est encore juste.
@@ -90,15 +98,24 @@ pub struct Hud {
     notice: Option<(String, f32)>,
     over: Option<(Vec<(PlayerId, u32)>, String, f32, Option<FlashKind>)>,
     chased: Vec<Who>,
-    offers: [Option<Offer>; 2],
+    /// E, F, et le clic gauche.
+    offers: [Option<Offer>; 3],
     zone: (&'static str, f32),
+    spade: Option<Spade>,
+}
+
+/// Le dernier coup de pelle : chaud ou froid, ce qui est sorti, et jusqu'à quand le dire.
+struct Spade {
+    heat: Heat,
+    find: String,
+    until: f32,
 }
 
 impl FromWorld for Hud {
     fn from_world(world: &mut World) -> Self {
         Self {
             places: Places::new(&world.resource::<Land>().0),
-            minutes: 12,
+            minutes: LENGTHS[1],
             sheet: None,
             ask: None,
             told: None,
@@ -106,11 +123,15 @@ impl FromWorld for Hud {
             notice: None,
             over: None,
             chased: vec![],
-            offers: [None, None],
+            offers: [const { None }; 3],
             zone: ("", -9.0),
+            spade: None,
         }
     }
 }
+
+/// Durées proposées pour une journée ; 0 pour jouer sans fin.
+const LENGTHS: [u8; 4] = [15, 25, 40, 0];
 
 impl Hud {
     /// Quelqu'un nous court après.
@@ -129,7 +150,7 @@ impl Hud {
     /// Tout oublier, sauf la durée choisie.
     fn clear(&mut self) {
         (self.sheet, self.ask, self.told, self.read, self.notice, self.over) = (None, None, None, None, None, None);
-        (self.offers, self.zone) = ([None, None], ("", -9.0));
+        (self.offers, self.zone, self.spade) = ([const { None }; 3], ("", -9.0), None);
         self.chased.clear();
     }
 }
@@ -336,6 +357,18 @@ fn hear(
                     hud.chased.push(*by);
                 }
             }
+            Event::Dig { player, find, heat, .. } if *player == me => {
+                let find = match find {
+                    Find::Stone => "Trop dur ! Dans l'herbe, le sable ou la neige, ça ira mieux.".into(),
+                    Find::Worm => "Un ver ! Il servira d'appât.".into(),
+                    Find::Button => "Un bouton !".into(),
+                    Find::Junk(item) => format!("Tiens, {} !", item.name()),
+                    Find::Nothing if *heat == Heat::Cold => "Pas de coffre par ici.".into(),
+                    Find::Nothing => String::new(),
+                    Find::Chest | Find::Hoard => "Un coffre !".into(),
+                };
+                hud.spade = Some(Spade { heat: *heat, find, until: now + 2.2 });
+            }
             Event::Caught { player, by } if *player == me => {
                 hud.chased.clear();
                 toast(&format!("{} vous tient !", by.sheet().name), "", 0, RED, true);
@@ -353,6 +386,7 @@ fn hear(
         hud.zone = (zone, now);
     }
     hud.notice.take_if(|n| now > n.1);
+    hud.spade.take_if(|s| now > s.until);
     hud.read.take_if(|r| now > r.2);
     hud.told.take_if(|t| now > t.until);
     hud.over.take_if(|o| now > o.2);
@@ -385,10 +419,15 @@ pub fn decide(
     let on = shown(&menu, &party);
     let gala = matches!(party.stage(), Some(Stage::Ceremony(_)));
     if !on || gala {
-        (hud.sheet, hud.offers) = (None, [None, None]);
+        (hud.sheet, hud.offers) = (None, [const { None }; 3]);
     }
-    if on && gala && party.host && keys.just_pressed(KeyCode::Enter) {
-        party.act(Act::Skip);
+    if on
+        && gala
+        && party.host
+        && keys.just_pressed(KeyCode::Enter)
+        && let Some(day) = party.state.as_ref().map(|s| s.day)
+    {
+        party.act(Act::Skip(day));
     }
     if on && !gala {
         let hit = |k: KeyCode| keys.just_pressed(k);
@@ -411,8 +450,7 @@ pub fn decide(
                 party.act(Act::Start(hud.minutes));
             }
             if hit(KeyCode::KeyL) {
-                const ALL: [u8; 4] = [8, 12, 20, 0];
-                hud.minutes = ALL[(ALL.iter().position(|m| *m == hud.minutes).unwrap_or(0) + 1) % ALL.len()];
+                hud.minutes = LENGTHS[(LENGTHS.iter().position(|m| *m == hud.minutes).unwrap_or(0) + 1) % LENGTHS.len()];
             }
         }
         if let Some(q) = &mut hud.ask {
@@ -481,7 +519,7 @@ fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
         View { island: &land.0, places: &hud.places, state, me: party.me, at: hero.walker.at, yaw: hero.walker.yaw, bodies: &bodies };
     let mut all = if hero.stun > 0.0 { vec![] } else { game::offers(&view) };
     let mut first = |k: game::Key| all.iter().position(|o| o.key == k).map(|n| all.remove(n));
-    hud.offers = [first(game::Key::Use), first(game::Key::More)];
+    hud.offers = [first(game::Key::Use), first(game::Key::More), first(game::Key::Tool)];
 }
 
 // ------------------------------------------------------------ les coins
@@ -506,13 +544,17 @@ fn corners(
         s => format!("La fête dans {} min", s.unwrap_or(0).div_ceil(60)),
     });
     let sun = (along * 60.0) as u32;
-    regions.keep(&mut commands, Slot::Clock, clock.as_ref().map(|c| format!("{c}{sun}")), |commands, fresh| {
+    let nth = state.map_or(0, |s| s.day);
+    regions.keep(&mut commands, Slot::Clock, clock.as_ref().map(|c| format!("{c}{sun}{nth}")), |commands, fresh| {
         let hurry = left.is_some_and(|s| s < 60) && day != Some(0);
         let node = Node { left: px(34), top: px(30), padding: UiRect::axes(px(22), px(12)), width: px(320), ..column(9.0) };
         commands
             .spawn((panel(pinned(node), if hurry { RED } else { PAPER }, 24.0), slide(fresh, vec2(-420.0, 0.0), -1.0)))
             .with_children(|p| {
                 p.spawn(f.label(clock.as_deref().unwrap_or(""), 29.0, if hurry { 0xffffff } else { PLUM }));
+                if nth > 1 {
+                    p.spawn(f.text(&format!("Journée {nth}"), 20.0, if hurry { 0xffffff } else { 0x7a5c80 }));
+                }
                 p.spawn((
                     Node { width: percent(100), height: px(12), border_radius: BorderRadius::all(px(6)), ..default() },
                     BackgroundGradient::from(LinearGradient::to_right(vec![
@@ -544,7 +586,7 @@ fn corners(
     // Les scores, du plus sacripant au plus sage.
     let mut list: Vec<&PlayerInfo> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).collect();
     list.sort_by_key(|p| std::cmp::Reverse(p.score));
-    let text = day.map(|_| list.iter().map(|p| format!("{}{}{}{};", p.id, p.name, p.score, p.looks.cloth)).collect::<String>());
+    let text = day.map(|_| list.iter().map(|p| format!("{}{}{}{}{};", p.id, p.name, p.score, p.looks.cloth, p.crowns)).collect::<String>());
     regions.keep(&mut commands, Slot::Score, text, |commands, fresh| {
         let node = Node { right: px(34), top: px(30), padding: UiRect::axes(px(14), px(12)), min_width: px(270), ..column(5.0) };
         commands
@@ -565,6 +607,8 @@ fn corners(
                         p.spawn(row(10.0)).with_children(|p| {
                             dot(p, paint(i), 20.0);
                             p.spawn(f.label(&i.name, 25.0, PLUM));
+                            // Une pièce d'or par journée gagnée.
+                            p.spawn(row(3.0)).with_children(|p| (0..i.crowns.min(6)).for_each(|_| dot(p, GOLD, 13.0)));
                         });
                         p.spawn(f.big(&spaced(i.score), 27.0, if mine { RED } else { PLUM }));
                     });
@@ -575,20 +619,21 @@ fn corners(
 
     // Ce que l'on a en poche.
     let me = party.me().filter(|_| on && day.is_some());
-    let pockets = me.filter(|m| m.purse > 0 || m.snow > 0).map(|m| (m.purse, m.snow));
+    let pockets = me.filter(|m| m.purse > 0 || m.snow > 0 || m.worms > 0).map(|m| (m.purse, m.snow, m.worms));
     regions.keep(&mut commands, Slot::Pockets, pockets.map(|p| format!("{p:?}")), |commands, fresh| {
         let node = Node { right: px(38), bottom: px(34), ..row(16.0) };
         commands
             .spawn((pinned(node), slide(fresh, vec2(0.0, 200.0), 0.0), Pickable::IGNORE))
             .with_children(|p| {
-                let (purse, snow) = pockets.unwrap_or_default();
-                let (gold, balls) = (format!("bouton{}", plural(purse.into())), format!("boule{} de neige", plural(snow.into())));
-                for (n, color, name) in [(purse, GOLD, gold.as_str()), (snow, 0xffffff, balls.as_str())] {
-                    if n == 0 {
-                        continue;
-                    }
+                let (purse, snow, worms) = pockets.unwrap_or_default();
+                let all = [
+                    (worms, 0xe58f86, format!("ver{} de terre", plural(worms.into()))),
+                    (purse, GOLD, format!("bouton{}", plural(purse.into()))),
+                    (snow, 0xffffff, format!("boule{} de neige", plural(snow.into()))),
+                ];
+                for (n, color, name) in all.iter().filter(|a| a.0 > 0) {
                     p.spawn(panel(Node { padding: UiRect::axes(px(16), px(8)), ..row(10.0) }, PAPER, 20.0)).with_children(|p| {
-                        dot(p, color, 28.0);
+                        dot(p, *color, 28.0);
                         p.spawn(f.big(&n.to_string(), 34.0, PLUM));
                         p.spawn(f.text(name, 19.0, PLUM));
                     });
@@ -677,7 +722,15 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, minutes: u8, fresh
             } else {
                 p.spawn(f.label("L'hôte donnera le départ.", 28.0, RED));
             }
-            p.spawn(f.text("En attendant, l'île est à vous : balançoire, toboggan, et tout le reste.", 22.0, 0x7a5c80));
+            p.spawn(f.text(
+                if minutes == 0 && party.host {
+                    "Pas de podium : on joue tant qu'on veut."
+                } else {
+                    "Podium tous les soirs, puis une nouvelle journée commence. En attendant, l'île est à vous."
+                },
+                22.0,
+                0x7a5c80,
+            ));
         })
         .id()
 }
@@ -741,7 +794,59 @@ fn middle(
             .id()
     });
 
-    let over = hud.over.as_ref().filter(|_| clear && flash.is_none());
+    // Un défi arrive : son nom, et de quoi s'y préparer.
+    let herald = state.and_then(|s| s.herald).filter(|_| clear && flash.is_none());
+    let left = herald.map_or(0, |h| (-party.since(h.at)).ceil().max(0.0) as u32);
+    regions.keep(&mut commands, Slot::Herald, herald.map(|h| format!("{:?}{left}", h.kind)), |commands, fresh| {
+        let Some(h) = herald else { return commands.spawn_empty().id() };
+        let last = left <= 3;
+        commands
+            .spawn(strip(Node { top: px(24), ..default() }))
+            .with_children(|p| {
+                let node = Node { padding: UiRect::axes(px(26), px(14)), align_items: AlignItems::Center, ..row(24.0) };
+                p.spawn((panel(node, if last { RED } else { GOLD }, 28.0), slide(fresh, vec2(0.0, -300.0), 0.0))).with_children(|p| {
+                    let ink = if last { 0xffffff } else { PLUM };
+                    p.spawn(Node { width: px(84), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
+                        p.spawn(f.big(&left.to_string(), 78.0, ink));
+                    });
+                    p.spawn(Node { align_items: AlignItems::Center, ..column(4.0) }).with_children(|p| {
+                        p.spawn(f.text("Le prochain défi commence dans un instant", 22.0, ink));
+                        p.spawn(f.big(h.kind.title(), 40.0, ink));
+                        p.spawn(f.text(h.kind.advice(), 24.0, ink));
+                    });
+                });
+            })
+            .id()
+    });
+
+    // Tiède, chaud, brûlant.
+    let spade = hud.spade.as_ref().filter(|_| clear);
+    regions.keep(&mut commands, Slot::Spade, spade.map(|s| format!("{:?}{}{}", s.heat, s.find, s.until)), |commands, _| {
+        let Some(s) = spade else { return commands.spawn_empty().id() };
+        let (face, ink, size) = match s.heat {
+            Heat::Cold => (0x9fd2f2, PLUM, 34.0),
+            Heat::Warm => (0xffe08a, PLUM, 42.0),
+            Heat::Hot => (0xff9a3a, 0xffffff, 52.0),
+            Heat::Burning => (RED, 0xffffff, 66.0),
+        };
+        commands
+            .spawn(strip(Node { bottom: px(150), ..default() }))
+            .with_children(|p| {
+                let node = Node { padding: UiRect::axes(px(26), px(8)), align_items: AlignItems::Center, ..column(2.0) };
+                p.spawn((panel(node, face, 24.0), slide(true, vec2(0.0, 60.0), 0.0))).with_children(|p| {
+                    let hard = s.find.starts_with("Trop dur");
+                    if !hard {
+                        p.spawn(f.big(s.heat.word(), size, ink));
+                    }
+                    if !s.find.is_empty() {
+                        p.spawn(f.text(&s.find, 24.0, ink));
+                    }
+                });
+            })
+            .id()
+    });
+
+    let over = hud.over.as_ref().filter(|_| clear && flash.is_none() && herald.is_none());
     regions.keep(&mut commands, Slot::Over, over.map(|o| format!("{o:?}")), |commands, _| {
         commands
             .spawn(strip(Node { top: px(24), ..default() }))
@@ -777,18 +882,32 @@ fn middle(
 
     // Ce que l'on peut faire ici.
     let quiet = clear && hud.ask.is_none() && hud.read.is_none();
-    let labels: Vec<(&str, &str)> =
-        hud.offers.iter().zip(["E", "F"]).filter_map(|(o, k)| Some((k, o.as_ref()?.label.as_str()))).filter(|_| quiet).collect();
+    let [first, more, tool] = &hud.offers;
+    // Le clic gauche fait déjà la même chose que F : une bulle suffit.
+    let more = more.as_ref().filter(|m| tool.as_ref().is_none_or(|t| t.act != m.act));
+    let full = party.me().is_some_and(|m| m.hold.is_some() && !m.rod && m.seat.is_none());
+    let throw = match tool {
+        _ if !full => None,
+        Some(_) => Some(("Clic droit", "Lancer")),
+        None => Some(("Clic", "Lancer")),
+    };
+    let what = |k: &'static str, o: Option<&'_ Offer>| o.map(|o| (k, o.label.clone()));
+    let all =
+        [what("E", first.as_ref()), what("F", more), what("Clic gauche", tool.as_ref()), throw.map(|(k, label)| (k, label.to_string()))];
+    let labels: Vec<_> = all.into_iter().flatten().filter(|_| quiet).collect();
     regions.keep(&mut commands, Slot::Offers, (!labels.is_empty()).then(|| format!("{labels:?}")), |commands, _| {
         commands
-            .spawn(strip(Node { bottom: px(62), row_gap: px(12), ..default() }))
+            .spawn(strip(Node { bottom: px(62), ..default() }))
             .with_children(|p| {
-                for (k, label) in &labels {
-                    p.spawn(panel(Node { padding: UiRect::axes(px(20), px(9)), ..row(14.0) }, PAPER, 22.0)).with_children(|p| {
-                        key(p, f, k);
-                        p.spawn(f.label(label, 28.0, PLUM));
-                    });
-                }
+                let line = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: px(12), ..row(18.0) };
+                p.spawn((line, Pickable::IGNORE)).with_children(|p| {
+                    for (k, label) in &labels {
+                        p.spawn(panel(Node { padding: UiRect::axes(px(20), px(9)), ..row(14.0) }, PAPER, 22.0)).with_children(|p| {
+                            key(p, f, k);
+                            p.spawn(f.label(label, 28.0, PLUM));
+                        });
+                    }
+                });
             })
             .id()
     });
@@ -823,7 +942,8 @@ fn middle(
     let fresh = quiet && now - hud.zone.1 < 3.2 && !hud.zone.0.is_empty();
     regions.keep(&mut commands, Slot::Zone, fresh.then(|| hud.zone.0.to_string()), |commands, _| {
         commands
-            .spawn((pinned(Node { left: px(48), bottom: px(40), ..default() }), slide(true, vec2(-600.0, 0.0), -1.5), Pickable::IGNORE))
+            // Au-dessus de la rangée de bulles, qui peut être longue.
+            .spawn((pinned(Node { left: px(48), bottom: px(140), ..default() }), slide(true, vec2(-600.0, 0.0), -1.5), Pickable::IGNORE))
             .with_children(|p| {
                 p.spawn((f.big(hud.zone.0, 58.0, 0xffffff), TextShadow { offset: vec2(0.0, 5.0), color: hex(PLUM) }));
             })
@@ -837,6 +957,7 @@ fn middle(
         _ if m.fx == Some(Fx::Snowman) => Some("Te voilà bonhomme de neige. Patience, ça fond."),
         _ if matches!(m.seat, Some(game::Seat::Swing(_))) => Some("Z et S en rythme pour prendre de l'élan, Espace pour sauter."),
         _ if m.seat == Some(game::Seat::Sled) => Some("Q et D pour tourner, Espace pour bondir."),
+        _ if m.fx == Some(Fx::Woozy) => Some("Tout tangue. Ce champignon n'était pas une bonne idée."),
         _ if rod.fight.is_some() => None,
         _ if rod.bites(m.id) => Some("ÇA MORD ! Clique !"),
         _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => Some("Attends que le bouchon plonge…"),

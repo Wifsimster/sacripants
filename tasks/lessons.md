@@ -24,3 +24,11 @@
   `WGPU_BACKEND=dx12 WGPU_FORCE_FALLBACK_ADAPTER=1` puis `tools/publication/essai.ps1`.
 - **Essayer une version publiée avec un dossier de réglages vide.** Mes essais avaient tous un nom et une tenue : ils
   cachaient ce que voit un nouveau joueur.
+- **Un son ne se juge pas à ses chiffres.** Les bruits de pas et la mer calculés avaient le bon niveau et la bonne durée, et ils
+  étaient horribles. Règle : pour un bruit du monde réel, partir d'un vrai enregistrement libre de droits.
+- **Essayer chaque activité à pied, depuis le sol.** Le toboggan marchait, à condition d'être téléporté en haut : à pied, on
+  restait bloqué à trois marches du sommet. Un essai qui accepte « à 50 cm près » avait caché le même défaut une seconde fois.
+  Règle : le trajet complet, avec des arrêts, de travers, et à plusieurs cadences.
+- **Ce que l'on tient doit dire à quoi il sert.** La pelle et la fusée fonctionnaient, mais rien ne le montrait. Règle : une bulle
+  avec le bouton de la souris pour tout objet utilisable.
+- **Rien ne s'ouvre à l'écran pendant que quelqu'un joue.** Les essais passent par un bureau caché.

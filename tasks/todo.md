@@ -70,16 +70,44 @@ Trouvé en jouant avec le `.zip` publié, sans rien régler, comme quelqu'un qui
 
 ## À suivre, demandé le 23 décembre
 
-Dans cet ordre, chaque lot publié dès qu'il est prêt.
+Chaque lot est publié dès qu'il est prêt.
 
-- [ ] Les bruits de pas et de la mer, jugés horribles : de vrais enregistrements libres de droits
-- [ ] Un compte à rebours qui prévient avant chaque épreuve éclair
-- [ ] S'allonger sur les serviettes de plage, se reposer, bronzer
-- [ ] Manger les baies des arbustes : un coup de fouet
-- [ ] L'autoradio : de vraies radios, on peut l'attraper et le jeter ; y mettre une musique de son choix
-- [ ] Les poissons : des modèles bien plus détaillés
+**Lot « vacances »** (branche `vacances`)
+- [x] Les bruits de pas et de la mer, jugés horribles : de vrais enregistrements libres de droits
+- [x] Un compte à rebours qui prévient avant chaque épreuve éclair
+- [x] S'allonger sur les serviettes de plage, se reposer, bronzer
+- [x] Manger les baies des arbustes et les champignons : un coup de fouet
+- [x] La pelle creuse partout, et déterre des coffres cachés
+- [x] La fusée ramassée doit s'allumer sans chercher la touche : le clic gauche utilise ce que l'on tient
+- [x] Le lac et la place ne se raccordent pas : un problème de niveau
+- [x] Le toboggan : on y monte à pied, et on glisse
+- [x] Des châteaux de sable dans le bac, et sur la plage
+- [x] S'asseoir sur les bancs et les chaises
+- [x] À plusieurs, c'était trop court : les épreuves s'enchaînent, les résultats tombent le soir, et une autre journée se lève
+
+Vérifié dans le vrai jeu, à pied, pour chaque point. Trouvé en jouant : la rampe invisible du toboggan laissait dépasser le nez
+des marches du haut, et l'on y restait bloqué ; le nom des lieux passait sous les bulles ; le repère du trésor passait sous
+le panneau ; un géant disparaissait derrière les arbres. Les sons n'ont pas pu être écoutés ici, seulement regardés.
+
+**Lot « autoradio »** (branche `autoradio`)
+- [ ] De vraies radios, on peut l'attraper et le jeter ; y mettre une musique de son choix
+
+**Lot « modèles »** (branche `poissons`)
+- [ ] Les poissons, bien plus détaillés
+- [ ] L'étal de la marchande de légumes
+
+**Lot « écrans »** (branche `ecrans`)
+- [ ] La borne d'arcade : de vrais jeux, en plein écran
 - [ ] Le Minitel en plein écran : services, jeux, et des sites comme à l'époque
 - [ ] Le Rubik's Cube, jouable pour de vrai
+
+**Lot « commandes »**
 - [ ] La manette Xbox, les touches au choix dans le menu, la sensibilité de la souris
+
+**Lot « transports »**
+- [ ] Le vélo, qu'on doit pouvoir enfourcher
+- [ ] Un téléphérique, pour traverser l'île et prendre de la hauteur
 - [ ] Une course de bolides sur une partie de l'île
-- [ ] Le vocal de proximité : entendre les copains proches et leur parler ; une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous
+
+**Lot « vocal »**
+- [ ] Le vocal de proximité : une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous

@@ -3,7 +3,7 @@
 use world::glam::{Vec3, vec2, vec3};
 use world::island::DEEP;
 use world::models::models;
-use world::{Island, secrets};
+use world::{Growth, Island, Repose, secrets};
 
 use crate::folk::Who;
 use crate::*;
@@ -55,13 +55,16 @@ impl Places {
             all.push((Place::Star(k as u8), s(&format!("etoile{k}")).at, 2.0));
         }
         for (k, what) in secrets::SECRETS.iter().enumerate() {
+            // Le banc se découvre en s'y asseyant pour de bon.
             if what.verb.is_empty()
-                || matches!(k, secret::PHONE_BOX | secret::PIPE | secret::HERMIT | secret::FORT | secret::COW | secret::ZODIAC)
+                || matches!(
+                    k,
+                    secret::PHONE_BOX | secret::PIPE | secret::HERMIT | secret::FORT | secret::COW | secret::ZODIAC | secret::BENCH
+                )
             {
                 continue;
             }
             let (at, wide) = match k {
-                secret::BENCH => (s("banc").at, 0.6),
                 secret::WANTED => (s("panneau").at, 0.8),
                 secret::CART => (on(48.0, 9.0), 1.0),
                 _ => {
@@ -84,20 +87,36 @@ impl Places {
         if place == Place::Secret(secret::PHONE_BOX as u8) {
             return Some((island.nth("cabine", phone).at, 2.4));
         }
+        if let Place::Wild(k) = place {
+            return island.wild.get(k as usize).map(|w| (w.at, WILD));
+        }
         self.0.iter().find(|p| p.0 == place).map(|p| (p.1, p.2))
     }
 }
 
-/// Où l'on s'assied, et à quelle distance on peut le faire.
+/// D'où l'on cueille des baies ou un champignon.
+const WILD: f32 = 1.9;
+
+/// Où l'on s'assied, et à quelle distance on peut le faire. Le toboggan y est deux fois : en haut, et au pied de l'échelle.
 pub fn seats(island: &Island) -> Vec<(Seat, Vec3, f32)> {
     let swing = island.spot("balancoire");
-    vec![
+    let mut all = vec![
         (Seat::Swing(0), swing.local(-1.1, 0.0, 0.0), 1.9),
         (Seat::Swing(1), swing.local(1.1, 0.0, 0.0), 1.9),
         (Seat::Slide, island.chute[0], 2.0),
+        (Seat::Slide, island.stairs[0], 1.8),
         (Seat::Sled, island.spot("luge").at, 3.2),
         (Seat::Roundabout, island.spot("tourniquet").at, 2.7),
-    ]
+    ];
+    all.extend(island.rests.iter().enumerate().map(|(k, r)| (Seat::Rest(k as u8), r.at, 1.6)));
+    all
+}
+
+impl Seat {
+    /// Une seule personne à la fois.
+    pub fn single(self) -> bool {
+        matches!(self, Seat::Swing(_) | Seat::Rest(_))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -106,6 +125,8 @@ pub enum Key {
     Use,
     /// F
     More,
+    /// Clic gauche : ce que l'on fait avec l'outil que l'on tient.
+    Tool,
 }
 
 /// Une chose à faire, ici et maintenant.
@@ -170,8 +191,9 @@ pub fn offers(v: &View) -> Vec<Offer> {
         add(use_, 0.0, format!("Poser {name}"), Act::Drop, v.at);
         return all;
     }
-    if me.seat.is_some() {
-        add(use_, 0.0, "Descendre".into(), Act::Sit(None), v.at);
+    if let Some(seat) = me.seat {
+        let label = if matches!(seat, Seat::Rest(_)) { "Se relever" } else { "Descendre" };
+        add(use_, 0.0, label.into(), Act::Sit(None), v.at);
         return all;
     }
     if me.ride.is_some() {
@@ -231,6 +253,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Ruins => {
                 Some(if me.secrets & (1 << secret::ZODIAC) == 0 { "Lire l'inscription du temple" } else { "Réveiller les disques" }.into())
             }
+            Place::Wild(_) => None,
         };
         let Some(label) = label else { continue };
         let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
@@ -246,15 +269,44 @@ pub fn offers(v: &View) -> Vec<Offer> {
     }
     for (seat, at, reach) in seats(v.island) {
         let Some(d) = near(at, reach).filter(|_| free) else { continue };
-        let taken = matches!(seat, Seat::Swing(_)) && v.state.players.iter().any(|p| p.seat == Some(seat));
-        let label = match seat {
-            Seat::Swing(_) => "Faire de la balançoire",
-            Seat::Slide => "Glisser !",
-            Seat::Sled => "Prendre la luge",
-            Seat::Roundabout => "Monter sur le tourniquet",
+        let taken = seat.single() && v.state.players.iter().any(|p| p.seat == Some(seat));
+        let (label, rank) = match seat {
+            Seat::Swing(_) => ("Faire de la balançoire", d - 0.4),
+            Seat::Slide if at.y < v.island.chute[0].y - 1.5 => ("Monter au toboggan", d - 0.4),
+            Seat::Slide => ("Glisser !", d - 0.4),
+            Seat::Sled => ("Prendre la luge", d - 0.4),
+            Seat::Roundabout => ("Monter sur le tourniquet", d - 0.4),
+            Seat::Rest(k) => match v.island.rests[k as usize].kind {
+                Repose::Bench | Repose::Ground => ("S'asseoir", d + 0.3),
+                Repose::Deck | Repose::Towel => ("S'allonger au soleil", d),
+            },
         };
         if !taken {
-            add(use_, d - 0.4, label.into(), Act::Sit(Some(seat)), at);
+            add(use_, rank, label.into(), Act::Sit(Some(seat)), at);
+        }
+    }
+    // Ce qui pousse, et se mange sur place, même les mains prises.
+    let nearest = v.island.wild.iter().enumerate().filter_map(|(k, w)| Some((near(w.at, WILD)?, k as u16, w)));
+    if let Some((d, k, w)) = nearest.filter(|w| !fix.eaten.contains(&w.1)).min_by(|a, b| a.0.total_cmp(&b.0)) {
+        let label = match w.kind {
+            Growth::Berries => "Manger des baies",
+            Growth::Shroom(0) => "Croquer le champignon rouge à pois",
+            Growth::Shroom(1) => "Croquer le champignon bleu",
+            Growth::Shroom(2) => "Croquer la girolle dorée",
+            Growth::Shroom(3) => "Croquer le champignon violet",
+            Growth::Shroom(_) => "Croquer le cèpe",
+        };
+        add(use_, d + 0.6, label.into(), Act::Use(Place::Wild(k)), w.at);
+    }
+    // Du sable sous les pieds, et les mains libres : on bâtit.
+    if free || held == Some(Item::Bucket) {
+        match holidays::castle_near(&fix.castles, holidays::reach(v.at, v.yaw)).map(|c| (c.stage, c.at)) {
+            Some((Castle::DONE, at)) => add(more, 3.0, "Piétiner le château".into(), Act::Trample, at.into()),
+            Some((_, at)) => add(more, 2.0, "Continuer le château".into(), Act::Sculpt, at.into()),
+            None if holidays::room_for_castle(v.island, &fix.castles, v.at, v.yaw) => {
+                add(more, 5.0, "Faire un château de sable".into(), Act::Sculpt, v.at);
+            }
+            None => {}
         }
     }
 
@@ -322,12 +374,13 @@ pub fn offers(v: &View) -> Vec<Offer> {
     // Ce que l'on fait de ce qu'on a en main, faute de mieux.
     if let Some((item, make)) = held.zip(made) {
         add(use_, 9.0, format!("Poser {}", make.name()), Act::Drop, v.at);
-        if make.edible() {
+        if item == Item::Shovel {
+            add(Key::Tool, 9.0, "Creuser".into(), Act::Dig, v.at);
+        } else if make.edible() {
             add(more, 9.0, format!("Manger {}", make.name()), Act::Eat, v.at);
-        } else if item.noisy() {
-            add(more, 9.0, "Faire du bruit".into(), Act::Eat, v.at);
-        } else if item == Item::Rocket {
-            add(more, 9.0, "Allumer la mèche".into(), Act::Eat, v.at);
+        } else if let Some(label) = item.tool() {
+            add(Key::Tool, 9.0, label.into(), Act::Eat, v.at);
+            add(more, 9.0, label.into(), Act::Eat, v.at);
         } else if item.as_hat().is_some() {
             add(more, 9.0, "Mettre sur sa tête".into(), Act::Wear, v.at);
         }

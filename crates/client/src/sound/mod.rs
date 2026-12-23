@@ -1,10 +1,12 @@
-//! Les sons. Rien n'est enregistré : tout est calculé au démarrage, en arrière-plan, pendant que le titre s'affiche.
+//! Les sons. Presque tous sont calculés au démarrage, en arrière-plan, pendant que le titre s'affiche ; les pas et la mer
+//! sont de vrais enregistrements.
 
 mod air;
 mod music;
 mod noises;
 mod react;
 mod synth;
+mod takes;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, mpsc};
@@ -58,9 +60,16 @@ enum Key {
 /// Ce qui est prêt, et ce qui arrive encore des ateliers.
 #[derive(Resource)]
 struct Bank {
-    waits: Mutex<mpsc::Receiver<(Key, Vec<u8>)>>,
-    ready: HashMap<Key, Handle<AudioSource>>,
+    waits: Mutex<mpsc::Receiver<(Key, Vec<Vec<u8>>)>>,
+    /// Une ou plusieurs prises de chaque son : le même pas deux fois de suite sonne faux.
+    ready: HashMap<Key, Vec<Handle<AudioSource>>>,
     since: Instant,
+}
+
+impl Bank {
+    fn one(&self, key: Key) -> Option<&Handle<AudioSource>> {
+        self.ready.get(&key)?.first()
+    }
 }
 
 /// Un bruit en cours, pour ne pas en empiler trop.
@@ -112,8 +121,8 @@ fn bake(mut commands: Commands, menu: Res<Menu>) {
                 let job = jobs.lock().ok().and_then(|mut j| j.pop_front());
                 let Some(key) = job else { return };
                 let bytes = match key {
-                    Key::Noise(n) => n.make(),
-                    Key::Tune(t) => t.make(),
+                    Key::Noise(n) => n.takes(),
+                    Key::Tune(t) => vec![t.make()],
                 };
                 // Plus personne n'écoute : le jeu se ferme.
                 if send.send((key, bytes)).is_err() {
@@ -127,8 +136,8 @@ fn bake(mut commands: Commands, menu: Res<Menu>) {
 /// Range ce qui sort des ateliers.
 fn stock(mut bank: ResMut<Bank>, mut sources: ResMut<Assets<AudioSource>>) {
     let done: Vec<_> = bank.waits.lock().map(|w| w.try_iter().collect()).unwrap_or_default();
-    for (key, bytes) in done {
-        bank.ready.insert(key, sources.add(AudioSource { bytes: bytes.into() }));
+    for (key, takes) in done {
+        bank.ready.insert(key, takes.into_iter().map(|bytes| sources.add(AudioSource { bytes: bytes.into() })).collect());
         if bank.ready.len() == Noise::ALL.len() + Tune::ALL.len() {
             info!("sons prêts en {:.1} s", bank.since.elapsed().as_secs_f32());
         }
@@ -151,7 +160,7 @@ fn emit(
     (bank, set, menu): (Res<Bank>, Res<Settings>, Res<Menu>),
     mut asked: MessageReader<Play>,
     mut later: Local<Vec<(f32, Play)>>,
-    mut last: Local<HashMap<Noise, f32>>,
+    mut last: Local<HashMap<Noise, (f32, usize)>>,
     ears: Query<&GlobalTransform, With<Camera3d>>,
     voices: Query<(), With<Voice>>,
 ) {
@@ -170,11 +179,16 @@ fn emit(
         let reach = p.at.map_or(0.0, |at| at.distance(ear) * far);
         // Trop loin, trop vite ou trop nombreux : personne ne l'aurait distingué.
         let hush = menu.photo || master == 0.0 || reach > 6.5 || room == 0;
-        if hush || last.get(&p.noise).is_some_and(|l| now - l < 0.045) {
+        let (when, take) = last.get(&p.noise).copied().unwrap_or((-1.0, 0));
+        if hush || now - when < 0.045 {
             return false;
         }
-        let Some(source) = bank.ready.get(&Key::Noise(p.noise)) else { return false };
-        last.insert(p.noise, now);
+        let Some(all) = bank.ready.get(&Key::Noise(p.noise)).filter(|a| !a.is_empty()) else { return false };
+        // Jamais deux fois de suite la même prise.
+        let step = 1 + (now * 997.0) as usize % (all.len() - 1).max(1);
+        let take = (take + step) % all.len();
+        let source = &all[take];
+        last.insert(p.noise, (now, take));
         room -= 1;
         debug!("{:?} {:.2}", p.noise, p.loud);
         speak(&mut commands, source.clone(), p.at, p.loud * master, p.speed, far);

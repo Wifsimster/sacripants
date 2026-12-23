@@ -39,6 +39,8 @@ numbered! {
         HeartCube,
         Idol,
         Boulder,
+        /// Reste au fond de la poche, puis au bout de l'hameçon.
+        Worm,
     }
 }
 
@@ -83,6 +85,7 @@ impl Item {
             Item::HeartCube => "le cube de compagnie",
             Item::Idol => "l'idole dorée",
             Item::Boulder => "le rocher",
+            Item::Worm => "le ver de terre",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -119,6 +122,7 @@ impl Item {
             Item::HeartCube => ("heartCrate", 0.75),
             Item::Idol => ("idol", 1.3),
             Item::Boulder => ("boulder", 1.5),
+            Item::Worm => ("worm", 1.0),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -155,6 +159,7 @@ impl Item {
             Item::HeartCube => Form::Box(0.35, 0.35, 0.35),
             Item::Idol => Form::Drum(0.2, 0.32),
             Item::Boulder => Form::Ball(1.5),
+            Item::Worm => Form::Ball(0.08),
         }
     }
     /// Du centre de la forme jusqu'en bas.
@@ -220,6 +225,16 @@ impl Item {
     /// Fait du bruit quand on s'en sert.
     pub fn noisy(self) -> bool {
         matches!(self, Item::Cowbell | Item::Horn)
+    }
+    /// Ce qui sert à quelque chose tant qu'on l'a en main : le clic l'actionne au lieu de le lancer.
+    pub fn tool(self) -> Option<&'static str> {
+        Some(match self {
+            Item::Shovel => "Creuser",
+            Item::Rocket => "Allumer la mèche",
+            Item::Cowbell => "Faire tinter la cloche",
+            Item::Horn => "Souffler dans la corne",
+            _ => return None,
+        })
     }
     pub fn as_hat(self) -> Option<Hat> {
         Some(match self {

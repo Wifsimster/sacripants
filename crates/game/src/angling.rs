@@ -81,6 +81,11 @@ impl Game {
         }
         if let Some(p) = self.player_mut(id) {
             (p.info.rod, p.info.seat) = (true, None);
+            // Faute de mieux, un ver de terre.
+            if p.info.bait.is_none() && p.info.worms > 0 {
+                p.info.worms -= 1;
+                p.info.bait = Some(Item::Worm);
+            }
         }
     }
 

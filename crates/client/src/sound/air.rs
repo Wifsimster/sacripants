@@ -53,8 +53,8 @@ fn level(noise: Noise, island: &Island, at: Vec3, hour: &Hour, party: &Party, he
     let by = |spot: &str, full: f32, none: f32| 1.0 - smooth(full, none, island.spot(spot).at.distance(at));
     let gate = by(if deep { "anneauB" } else { "anneauA" }, 5.0, 26.0);
     match noise {
-        Noise::Sea if !deep => 0.05 + 0.6 * sea(island, at),
-        Noise::Wind if !deep => 0.05 + 0.5 * smooth(9.0, 34.0, at.y) + 0.35 * island.snow_at(at.x, at.z),
+        Noise::Sea if !deep => 0.03 + 0.75 * sea(island, at),
+        Noise::Wind if !deep => 0.02 + 0.5 * smooth(9.0, 34.0, at.y) + 0.35 * island.snow_at(at.x, at.z),
         Noise::Wind => 0.07,
         Noise::Crickets if !deep => 0.55 * darkness(hour.phase) * (1.0 - island.snow_at(at.x, at.z)) * (1.0 - 0.7 * sea(island, at)),
         Noise::Fire if fix.is_none_or(|f| f.fire) => 0.8 * by("campement", 2.0, 17.0),
@@ -89,7 +89,7 @@ fn around(
         return;
     }
     for noise in Noise::LOOPS.iter().filter(|n| !placed.contains(n)).copied().collect::<Vec<_>>() {
-        if let Some(source) = bank.ready.get(&Key::Noise(noise)) {
+        if let Some(source) = bank.one(Key::Noise(noise)) {
             placed.push(noise);
             let how = PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)).paused();
             commands.spawn((Loop { noise, now: 0.0 }, AudioPlayer(source.clone()), how));
@@ -338,7 +338,7 @@ fn conduct(
     if let Some(tune) = want
         && !playing
         && now >= stand.rest
-        && let Some(source) = bank.ready.get(&Key::Tune(tune))
+        && let Some(source) = bank.one(Key::Tune(tune))
     {
         let how = if strolling { PlaybackSettings::DESPAWN } else { PlaybackSettings::LOOP };
         debug!("musique : {tune:?}");

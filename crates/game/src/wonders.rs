@@ -645,6 +645,8 @@ impl Game {
             Later::GiantSleeps => self.fix.giant_awake = false,
             Later::BlockAgain(k) => self.fix.blocks &= !(1 << k),
             Later::DigAgain(k) => self.fix.dug &= !(1 << k),
+            Later::Regrow(k) => self.fix.eaten.retain(|e| *e != k),
+            Later::BuryChest => self.bury_one(),
             Later::StatueBare => self.fix.statue_hat = None,
             Later::StatueShaved => self.fix.moustache = false,
             Later::ScarecrowBare => self.fix.scarecrow_hat = None,

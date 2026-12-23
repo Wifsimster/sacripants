@@ -17,7 +17,7 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
-use game::{Act, FISH, FlashKind, LURED, REHEARSAL};
+use game::{Act, FISH, FlashKind, LURED, REHEARSAL, STASH};
 use world::island::CAVE;
 use world::signs::HOME;
 
@@ -55,6 +55,8 @@ enum Step {
     Reel,
     /// La prochaine touche sera de cette espèce, par son nom de modèle.
     Bait(String),
+    /// Demain matin, un coffre sera enterré là.
+    Bury(Vec2),
     /// Attend que la partie soit prête.
     Ready,
     /// Écrit le code de la partie dans ce fichier, ou l'y lit et le tape sur le Minitel.
@@ -124,6 +126,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "mord" => Step::Bite,
             "ramene" => Step::Reel,
             "appate" => Step::Bait(rest.into()),
+            "coffre" => match numbers(rest)[..] {
+                [x, z] => Step::Bury(vec2(x, z)),
+                _ => return None,
+            },
             "pret" => Step::Ready,
             "dit-le-code" => Step::Tell(rest.into()),
             "tape-le-code" => Step::Type(rest.into()),
@@ -297,6 +303,12 @@ fn play(
                 mouse.release(MouseButton::Left);
             }
             script.spent > 0.4 && pull.is_none()
+        }
+        Step::Bury(at) => {
+            if let Ok(mut next) = STASH.lock() {
+                *next = Some(at);
+            }
+            true
         }
         Step::Bait(name) => {
             if let Ok(mut next) = LURED.lock() {

@@ -1,4 +1,4 @@
-//! Les défis éclairs que lance le crieur, toutes les minutes et demie : tout le monde lâche tout et court.
+//! Les défis éclairs que lance le crieur, à peine le temps de souffler entre deux : tout le monde lâche tout et court.
 
 use std::sync::Mutex;
 
@@ -30,6 +30,8 @@ numbered! {
         Snow,
         /// Le plus gros poisson.
         Fishing,
+        /// Une pelle chacun, et un seul coffre.
+        Treasure,
     }
 }
 
@@ -46,6 +48,23 @@ impl FlashKind {
             FlashKind::Tomato => "Bataille de tomates",
             FlashKind::Snow => "Bataille de neige",
             FlashKind::Fishing => "Concours de pêche",
+            FlashKind::Treasure => "Chasse au trésor",
+        }
+    }
+    /// De quoi se préparer pendant le compte à rebours.
+    pub fn advice(self) -> &'static str {
+        match self {
+            FlashKind::Quiz => "Une question, une seule. Le plus rapide gagne.",
+            FlashKind::Bring => "Il va falloir lui rapporter quelque chose.",
+            FlashKind::GoldHen => "Elle court vite. Échauffez-vous.",
+            FlashKind::Dash => "Une course. Reste à savoir jusqu'où.",
+            FlashKind::Lights => "Tout le monde sera emmené sur la ligne de départ.",
+            FlashKind::High => "Repérez un toit, un arbre, une poule.",
+            FlashKind::Stage => "Rapprochez-vous de l'estrade…",
+            FlashKind::Tomato => "Rendez-vous autour de la fontaine.",
+            FlashKind::Snow => "Tout le monde sera emmené au col. Couvrez-vous.",
+            FlashKind::Fishing => "Tout le monde sera emmené au ponton, canne en main.",
+            FlashKind::Treasure => "Tout le monde sera emmené sur place, pelle en main.",
         }
     }
     fn seconds(self) -> f32 {
@@ -54,6 +73,7 @@ impl FlashKind {
             FlashKind::Bring | FlashKind::Dash | FlashKind::GoldHen => 50.0,
             FlashKind::High | FlashKind::Stage => 40.0,
             FlashKind::Fishing => 80.0,
+            FlashKind::Treasure => 60.0,
             _ => 45.0,
         }
     }
@@ -63,8 +83,18 @@ impl FlashKind {
     }
 }
 
-/// Pour les vérifications dans le vrai jeu : l'épreuve à lancer sans attendre.
+/// Pour les vérifications dans le vrai jeu : l'épreuve à annoncer sans attendre.
 pub static REHEARSAL: Mutex<Option<FlashKind>> = Mutex::new(None);
+
+/// Secondes de préavis avant chaque défi.
+pub const NOTICE: f32 = 10.0;
+
+/// Un défi annoncé : lequel, et à quel `tick` de l'hôte il commence.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Herald {
+    pub kind: FlashKind,
+    pub at: u32,
+}
 
 pub struct Flash {
     pub kind: FlashKind,
@@ -79,6 +109,8 @@ pub struct Flash {
     turn: f32,
     turned: f32,
     done: Vec<PlayerId>,
+    /// Ce que l'on a prêté pour l'occasion, et qu'il faudra rendre.
+    lent: Vec<BodyId>,
 }
 
 /// Ce que tout le monde voit du défi en cours.
@@ -105,7 +137,13 @@ impl Game {
         let Stage::Day { minutes } = self.stage else { return false };
         let left = (EVENING - self.phase) / (EVENING - MORNING) * f32::from(minutes) * 60.0;
         let longest = FlashKind::ALL.iter().map(|k| k.seconds()).fold(0.0, f32::max);
-        minutes == 0 || left > longest + 3.0
+        minutes == 0 || left > NOTICE + longest + 3.0
+    }
+
+    /// Prévient tout le monde : le temps de poser ce que l'on fait, et de venir.
+    fn warn(&mut self, kind: FlashKind) {
+        self.herald = Some((kind, self.now + NOTICE));
+        self.say(Who::Basile.body(), format!("OYEZ, OYEZ ! Dans dix secondes… {}", kind.title()));
     }
 
     pub(crate) fn flash_info(&self, f: &Flash) -> FlashInfo {
@@ -150,6 +188,7 @@ impl Game {
             turn: now + 4.0,
             turned: now,
             done: vec![],
+            lent: vec![],
         };
         let ids = self.online();
         f.text = match kind {
@@ -182,7 +221,7 @@ impl Game {
                 "Une poule dorée court autour de la place. Attrapez-la !".into()
             }
             FlashKind::Dash => {
-                let (name, text) = *self.dice.pick(&[
+                let goals = [
                     ("ponton", "au bout du ponton"),
                     ("enclos", "à l'enclos des moutons"),
                     ("cloche", "au pied du beffroi"),
@@ -191,7 +230,14 @@ impl Game {
                     ("puits", "au puits"),
                     ("clairiere", "dans la clairière aux champignons"),
                     ("potager", "au potager de Rosalie"),
-                ]);
+                ];
+                // Pas là où quelqu'un se tient déjà : la course serait finie avant d'avoir commencé.
+                let clear = |name: &str| {
+                    let s = self.island.spot(name).at;
+                    self.players.iter().all(|p| !p.info.online || flat(p.at - s).length() > 20.0)
+                };
+                let far: Vec<_> = goals.iter().copied().filter(|g| clear(g.0)).collect();
+                let (name, text) = *self.dice.pick(if far.is_empty() { &goals } else { &far });
                 let s = self.island.spot(name).at;
                 let at = if name == "ponton" { s } else { place(self, s.x, s.z) };
                 f.target = Some(at);
@@ -253,17 +299,41 @@ impl Game {
                 f.target = Some(pier);
                 "Toutes les lignes à l'eau ! Le plus gros poisson l'emporte.".into()
             }
+            FlashKind::Treasure => {
+                let middle = self.bury_prize();
+                f.target = Some(middle);
+                let many = ids.len().max(1) as f32;
+                for (k, id) in ids.into_iter().enumerate() {
+                    // En rond, chacun à la même distance du milieu, et tourné vers lui.
+                    let a = k as f32 / many * std::f32::consts::TAU;
+                    let at = place(self, middle.x + a.sin() * 7.0, middle.z + a.cos() * 7.0);
+                    self.let_go(id);
+                    self.teleport(id, at, a + std::f32::consts::PI);
+                    let spade = self.spawn_fleeting(Item::Shovel, at, 0.0);
+                    self.take(id, spade);
+                    f.lent.push(spade);
+                }
+                "Creusez ! Froid, tiède, chaud, brûlant : fiez-vous à la pelle.".into()
+            }
         };
-        self.say(Who::Basile.body(), format!("OYEZ, OYEZ ! {}", kind.title()));
+        self.say(Who::Basile.body(), format!("C'est parti ! {}", kind.title()));
         self.last_flash = Some(kind);
         self.flash = Some(f);
     }
 
+    /// Au hasard, mais chaque défi passe une fois avant qu'un autre ne revienne.
     pub(crate) fn pick_flash(&mut self) -> FlashKind {
         let alone = self.online().len() < 2;
-        let good: Vec<_> =
-            FlashKind::ALL.iter().copied().filter(|k| Some(*k) != self.last_flash && !(alone && *k == FlashKind::Stage)).collect();
-        *self.dice.pick(&good)
+        let fits = |k: &FlashKind| !(alone && *k == FlashKind::Stage);
+        // Ni deux fois de suite le même, quand un tour finit et qu'un autre commence.
+        let fresh = |k: &FlashKind| fits(k) && Some(*k) != self.last_flash;
+        if !self.bag.iter().any(fresh) {
+            self.bag = FlashKind::ALL.to_vec();
+        }
+        let good: Vec<_> = self.bag.iter().copied().filter(fresh).collect();
+        let kind = *self.dice.pick(&good);
+        self.bag.retain(|k| *k != kind);
+        kind
     }
 
     /// Une touche de tomate ou de boule de neige.
@@ -284,8 +354,8 @@ impl Game {
         }
     }
 
-    /// Franchi la ligne, rapporté l'objet, attrapé la poule : l'ordre d'arrivée fait le score.
-    fn arrive(&mut self, id: PlayerId) {
+    /// Franchi la ligne, rapporté l'objet, attrapé la poule, trouvé le coffre : l'ordre d'arrivée fait le score.
+    pub(crate) fn arrive(&mut self, id: PlayerId) {
         let now = self.now;
         let Some(f) = &mut self.flash else { return };
         if f.done.contains(&id) {
@@ -303,17 +373,20 @@ impl Game {
     pub(crate) fn run_flash(&mut self) {
         let now = self.now;
         if !self.scoring() {
-            self.flash = None;
+            self.drop_flash();
             return;
         }
         if let Some(kind) = REHEARSAL.lock().ok().and_then(|mut r| r.take()) {
             self.end_flash();
-            self.begin_flash(kind);
+            self.warn(kind);
         }
         let Some(kind) = self.flash.as_ref().map(|f| f.kind) else {
-            if now > self.next_flash && !self.players.is_empty() && self.time_for_flash() {
-                let kind = self.pick_flash();
+            if let Some((kind, _)) = self.herald.filter(|h| now >= h.1) {
+                self.herald = None;
                 self.begin_flash(kind);
+            } else if self.herald.is_none() && now > self.next_flash && !self.calm && !self.players.is_empty() && self.time_for_flash() {
+                let kind = self.pick_flash();
+                self.warn(kind);
             }
             return;
         };
@@ -354,6 +427,12 @@ impl Game {
                 }
             }
             FlashKind::Lights => self.lights(&ids),
+            FlashKind::Treasure if !self.chests.iter().any(|c| c.prize) => {
+                // Un seul coffre : trouvé, c'est fini.
+                if let Some(f) = &mut self.flash {
+                    f.until = now;
+                }
+            }
             FlashKind::High => {
                 for id in ids.iter().copied() {
                     let Some(p) = self.player(id) else { continue };
@@ -416,13 +495,21 @@ impl Game {
         }
     }
 
-    fn end_flash(&mut self) {
-        let Some(f) = self.flash.take() else { return };
-        self.next_flash = self.now + 72.0 + self.dice.next() * 18.0;
-        let golden: Vec<_> = self.props.iter().filter(|p| p.item == Item::GoldHen).map(|p| p.id).collect();
-        for id in golden {
+    /// Arrête le défi en cours, ou son annonce, et reprend ce qui avait été prêté pour l'occasion.
+    pub(crate) fn drop_flash(&mut self) -> Option<Flash> {
+        self.herald = None;
+        let mut f = self.flash.take()?;
+        let golden = self.props.iter().filter(|p| p.item == Item::GoldHen).map(|p| p.id);
+        for id in golden.chain(f.lent.drain(..)).collect::<Vec<_>>() {
             self.vanish(id, 0.0);
         }
+        self.chests.retain(|c| !c.prize);
+        Some(f)
+    }
+
+    fn end_flash(&mut self) {
+        let Some(f) = self.drop_flash() else { return };
+        self.next_flash = self.now + 30.0 + self.dice.next() * 15.0;
         if f.kind == FlashKind::Quiz {
             // Les retardataires apprennent la réponse.
             for p in &mut self.players {

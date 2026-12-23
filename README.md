@@ -21,7 +21,8 @@ Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en fr
 
 1. Extraire le `.zip`, lancer `Sacripants.exe`. Le jeu n'est pas signé : Windows peut demander confirmation la première fois.
 2. **Jouer** ouvre une partie et affiche un **code**. Les autres choisissent **Rejoindre un ami** et le tapent.
-3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus.
+3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus. Puis une nouvelle
+   journée se lève toute seule, avec une ardoise neuve ; le menu de pause permet d'arrêter là.
 
 Il n'y a pas de serveur : les ordinateurs se parlent directement, avec l'aide de relais publics quand une box bloque.
 Si l'hôte s'en va, la partie s'arrête.
@@ -34,7 +35,8 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | --- | --- |
 | ZQSD, Espace, Maj | courir (deux fois Z pour filer), sauter, marcher sur la pointe des pieds |
 | E, F | prendre, parler, se servir ; l'autre idée |
-| Clic, clic droit | cogner ou lancer ce qu'on porte ; boule de neige |
+| Clic | se servir de ce qu'on tient (creuser, allumer la mèche…), sinon le lancer, ou cogner |
+| Clic droit | lancer ce qu'on tient ; boule de neige |
 | R | sortir la canne à pêche : garder le clic pour viser, ferrer quand le bouchon plonge, mouliner sans casser le fil |
 | 1 à 6 | gestes |
 | Tab, C | carnet, carte |
@@ -46,7 +48,10 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 
 - **Des bêtises**, à deviner dans le carnet : chiper la tarte, coiffer la statue, laver un mouton dans la fontaine…
 - **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
-- **Des défis éclairs** toutes les quelques minutes, pour tout le monde à la fois.
+- **Des défis éclairs** qui s'enchaînent, pour tout le monde à la fois, annoncés dix secondes avant par un compte à rebours.
+- **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
+- **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.
+- **Ne rien faire** : s'asseoir sur un banc, s'allonger sur une serviette, bronzer (pas trop), bâtir des châteaux de sable.
 - **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
 - **La pêche** : 38 prises, du rivage à la grotte et sous la glace, avec appâts, bancs, records et légendes.
   La ligne attrape aussi les chapeaux, et les copains.
@@ -62,7 +67,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/riddles` | énigmes fabriquées et banque de questions |
 | `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), et la mise à jour |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
-| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), jaquette et icône (`tools/affiche/faire.sh`), publication |
+| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 
 ```sh
 cargo run --release                         # jouer

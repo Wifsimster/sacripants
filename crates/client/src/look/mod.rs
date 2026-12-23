@@ -226,26 +226,28 @@ fn mix_paints(mut commands: Commands, land: Res<Land>, mut images: ResMut<Assets
 fn paint_sky(
     time: Res<Time>,
     hour: Res<Hour>,
+    eye: Res<crate::eye::Eye>,
     paints: Res<Paints>,
     mut materials: ResMut<Assets<Paint>>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
     mut cameras: Query<&mut Grade>,
-    mut last: Local<Option<(f32, f32, bool, Vec4)>>,
+    mut last: Local<Option<(f32, f32, bool, Vec4, f32)>>,
 ) {
     let now = time.elapsed_secs();
     let wink = hour.wink > now;
     for mut g in &mut cameras {
         g.lens.w = now;
     }
-    let due = last.is_none_or(|(t, phase, w, ring)| {
-        w != wink || ring != hour.ring || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase)
+    let due = last.is_none_or(|(t, phase, w, ring, wide)| {
+        w != wink || ring != hour.ring || wide != eye.wide || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase)
     });
     if !due {
         return;
     }
-    *last = Some((now, hour.phase, wink, hour.ring));
+    *last = Some((now, hour.phase, wink, hour.ring, eye.wide));
     let (mut sky, grade) = sky::light(hour.phase, wink);
     sky.ring = hour.ring;
+    sky.grass_a.w = eye.wide;
     for handle in paints.all() {
         if let Some(mut m) = materials.get_mut(handle) {
             m.sky = sky;

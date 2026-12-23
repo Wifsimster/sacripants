@@ -419,6 +419,8 @@ pub struct Folk {
     goal: Vec2,
     replan: f32,
     stuck: f32,
+    /// Le dernier endroit où il avançait encore.
+    mark: Vec2,
     moving: bool,
     pose: Stance,
     /// Balaie du regard en attendant : vers où, et jusqu'à quand.
@@ -501,6 +503,7 @@ impl Game {
                 goal: flat(at),
                 replan: 0.0,
                 stuck: 0.0,
+                mark: Vec2::ZERO,
                 moving: false,
                 pose,
                 wander: (yaw, 0.0),
@@ -832,7 +835,11 @@ impl Game {
         let lost = !f.moving && !still && !f.asleep && gap > 3.0;
         let mut jump = false;
         if f.moving {
-            f.stuck = if flat(f.walker.vel).length() < 0.6 { f.stuck + STEP } else { (f.stuck - STEP * 2.0).max(0.0) };
+            // Contre un rebord, la vitesse s'affole : seul le chemin parcouru dit si l'on avance.
+            if flat(here).distance(f.mark) > 0.5 {
+                (f.mark, f.stuck) = (flat(here), 0.0);
+            }
+            f.stuck += STEP;
             jump = f.stuck > 0.7 && (f.stuck * 4.0).fract() < 0.1;
             if f.stuck > 3.0 {
                 f.path.clear();
@@ -855,7 +862,7 @@ impl Game {
         }
         let idle = !f.moving && f.walker.grounded && f.walker.vel.length() < 1.2 && !f.walker.swimming && !f.walker.climbing();
         if !idle {
-            let intent = Intent { dir, run, jump, held: jump, glide: false, speed };
+            let intent = Intent { dir, run, jump, held: jump, glide: false, speed, ..Intent::default() };
             f.walker.step(&self.scene, &self.island, intent, QueryFilter::only_fixed(), STEP, &mut vec![]);
         }
     }

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
-use game::MAX_NAME;
+use game::{MAX_NAME, Stage};
 use net::{Update, Updates};
 use world::Walker;
 use world::noise::Dice;
@@ -66,6 +66,8 @@ enum Act {
     Back,
     Quit,
     Title,
+    /// L'hôte arrête d'enchaîner les journées.
+    Lobby,
     Dial,
     Name,
     Skin(u8),
@@ -171,6 +173,10 @@ fn press(
         Act::Title => {
             *party = Party::default();
             (menu.page, menu.back) = (Page::Title, Page::Title);
+        }
+        Act::Lobby => {
+            party.act(game::Act::Lobby);
+            menu.page = Page::Play;
         }
         Act::Quit => {
             exit.write(AppExit::Success);
@@ -334,7 +340,7 @@ fn turn_page(
     mut commands: Commands,
     menu: Res<Menu>,
     (land, library, paints, fonts, set): (Res<Land>, Res<Library>, Res<Paints>, Res<Fonts>, Res<Settings>),
-    (mut eye, mut hero, mut pick, mut hour): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>),
+    (mut eye, mut hero, mut pick, mut hour, party): (ResMut<Eye>, ResMut<Hero>, ResMut<Pick>, ResMut<Hour>, Res<Party>),
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
@@ -383,7 +389,8 @@ fn turn_page(
         eye.target = hero.walker.at + Vec3::Y * 1.35;
         (eye.fixed, eye.fov) = (None, Eye::default().fov);
     }
-    draw(&mut commands, &fonts, menu.page);
+    let busy = party.host && matches!(party.stage(), Some(Stage::Day { .. } | Stage::Ceremony(_)));
+    draw(&mut commands, &fonts, menu.page, busy);
 }
 
 /// La nouvelle version arrive pendant qu'on joue ; elle s'annonce dans un coin du titre, sans rien déranger d'autre.
@@ -612,8 +619,8 @@ fn keyboard(p: &mut ChildSpawnerCommands, f: &Fonts) {
         ("Maj", "marcher sur la pointe des pieds"),
         ("E", "prendre, parler, se servir"),
         ("F", "l'autre idée : manger, coiffer…"),
-        ("Clic", "cogner, ou lancer ce qu'on porte"),
-        ("Clic droit", "boule de neige"),
+        ("Clic", "cogner, lancer, creuser, allumer"),
+        ("Clic droit", "lancer, ou boule de neige"),
         ("R", "canne à pêche"),
         ("1 à 6", "gestes"),
         ("Tab", "carnet"),
@@ -659,7 +666,8 @@ fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
     });
 }
 
-fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
+/// `busy` : on mène une journée, que l'on peut arrêter.
+fn draw(commands: &mut Commands, f: &Fonts, page: Page, busy: bool) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
         flex_direction: FlexDirection::Column,
@@ -759,6 +767,9 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page) {
                 ));
                 m.line(p, "Reprendre", Act::Go(Page::Play));
                 m.line(p, "Réglages", Act::Go(Page::Settings));
+                if busy {
+                    m.line(p, "Arrêter la journée", Act::Lobby);
+                }
                 m.line(p, "Rentrer au titre", Act::Title);
                 p.spawn((
                     plank(

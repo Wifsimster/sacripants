@@ -14,6 +14,7 @@ use world::{Island, Scene, Walker};
 use crate::angling::{Cast, shoal_spots};
 use crate::flash::Flash;
 use crate::folk::Folk;
+use crate::holidays::Chest;
 use crate::offers::Places;
 use crate::props::Prop;
 use crate::quiz::{Question, Topic};
@@ -25,8 +26,10 @@ use crate::{Pose, *};
 /// L'heure du matin au début de la journée, celle du soir à la fin.
 pub const MORNING: f32 = 0.06;
 pub const EVENING: f32 = 0.70;
-/// Durée de la remise des prix.
+/// Durée de la remise des prix ; ensuite, une nouvelle journée commence.
 pub const CEREMONY: f32 = 48.0;
+/// La première épreuve arrive après ce délai.
+const FIRST_FLASH: f32 = 45.0;
 /// Une place vide reste réservée pendant ce temps, même si une neuvième personne la voudrait.
 const AWAY: f32 = 90.0;
 
@@ -52,6 +55,14 @@ pub struct Tally {
     pub fish: u32,
     /// La plus grosse prise, en centimètres.
     pub biggest: f32,
+    /// Coups de pelle, châteaux finis, et secondes passées à ne rien faire.
+    pub holes: u32,
+    pub castles: u32,
+    /// Châteaux commencés, et finis par un autre.
+    pub begun: u32,
+    pub rested: f32,
+    /// A réussi son bronzage.
+    pub golden: bool,
 }
 
 pub struct Player {
@@ -109,6 +120,11 @@ pub struct Player {
     /// Depuis quand la place est vide, si la personne est partie.
     pub(crate) left: f32,
     pub(crate) ninja: f32,
+    /// Dernier coup de pelle ou de main dans le sable.
+    pub(crate) spade: f32,
+    /// Secondes de soleil sur la peau, et depuis quand on se repose.
+    pub(crate) sun: f32,
+    pub(crate) resting: f32,
     pub(crate) tally: Tally,
     /// Points gagnés par épreuve éclair, remis à zéro à chacune.
     pub(crate) flash: u32,
@@ -164,10 +180,21 @@ pub struct Game {
     pub(crate) next_shot: u16,
     pub(crate) next_prop: BodyId,
     pub fix: Fixtures,
+    /// Les journées s'enchaînent : la combientième, et leur durée en minutes.
+    pub(crate) day: u16,
+    pub(crate) minutes: u8,
     pub(crate) flash: Option<Flash>,
     pub(crate) next_flash: f32,
-    /// Force le prochain défi, pour les essais.
+    /// Le défi annoncé, et quand il commence.
+    pub(crate) herald: Option<(FlashKind, f32)>,
+    /// Le crieur se tait : pour essayer autre chose sans être dérangé.
+    pub calm: bool,
     pub(crate) last_flash: Option<FlashKind>,
+    /// Les défis qui n'ont pas encore eu leur tour.
+    pub(crate) bag: Vec<FlashKind>,
+    /// Les coffres enfouis, et les trous encore frais.
+    pub(crate) chests: Vec<Chest>,
+    pub(crate) holes: Vec<(Vec3, f32)>,
     pub(crate) race_best: Option<(PlayerId, f32)>,
     pub(crate) best_fish: Option<(PlayerId, Fish)>,
     /// Où un banc de poissons peut s'installer, et quand le prochain déménage.
@@ -232,6 +259,8 @@ pub(crate) enum Later {
     ScarecrowBare,
     BlockAgain(u8),
     DigAgain(u8),
+    Regrow(u16),
+    BuryChest,
     Boulder { by: PlayerId },
     TomatoRain { until: f32 },
     SwordBack,
@@ -269,9 +298,16 @@ impl Game {
             next_shot: 0,
             next_prop: PROPS,
             fix: Fixtures::default(),
+            day: 0,
+            minutes: 15,
             flash: None,
-            next_flash: 60.0,
+            next_flash: FIRST_FLASH,
+            herald: None,
+            calm: false,
             last_flash: None,
+            bag: vec![],
+            chests: vec![],
+            holes: vec![],
             race_best: None,
             best_fish: None,
             shoal_spots,
@@ -372,6 +408,9 @@ impl Game {
                 line: None,
                 bait: None,
                 fish: 0,
+                worms: 0,
+                tan: 0,
+                crowns: 0,
             },
             token,
             at,
@@ -413,6 +452,9 @@ impl Game {
             over: None,
             left: 0.0,
             ninja: 0.0,
+            spade: 0.0,
+            sun: 0.0,
+            resting: 0.0,
             tally: Tally::default(),
             flash: 0,
         });
@@ -591,13 +633,27 @@ impl Game {
 
     // -------------------------------------------------------------- temps
 
+    /// La première journée d'une série.
     pub fn start(&mut self, minutes: u8) {
-        self.stage = Stage::Day { minutes };
+        self.day = 0;
+        for p in &mut self.players {
+            p.info.crowns = 0;
+            // Ce que l'on a gagné reste à soi, mais seulement d'une journée à l'autre.
+            p.own = None;
+        }
+        self.minutes = minutes;
+        self.dawn();
+    }
+
+    /// Une nouvelle journée : tout est remis en place, sauf les couronnes et les chapeaux achetés.
+    fn dawn(&mut self) {
+        self.day = self.day.saturating_add(1);
+        self.stage = Stage::Day { minutes: self.minutes };
         self.stage_since = self.now;
         self.phase = MORNING;
-        self.next_flash = self.now + 75.0;
-        self.flash = None;
-        (self.firsts, self.first_secrets, self.ufo_done, self.race_best) = (0, 0, false, None);
+        self.next_flash = self.now + FIRST_FLASH;
+        (self.flash, self.herald) = (None, None);
+        (self.firsts, self.first_secrets, self.ufo_done, self.race_best, self.best_fish) = (0, 0, false, None, None);
         self.later.clear();
         self.fix = Fixtures::default();
         self.shots.clear();
@@ -610,11 +666,13 @@ impl Game {
         self.draw_address();
         self.stock_waters();
         self.set_gate(false);
+        self.bury_chests();
         (self.speech_broken, self.gate_by, self.dialer, self.gnome_steps) = (false, None, None, 0);
         (self.boulder, self.ufo, self.simon) = (None, None, None);
         let ids: Vec<_> = self.players.iter().map(|p| p.info.id).collect();
         for id in ids {
-            if !self.player(id).is_some_and(|p| p.info.online) {
+            // Une coupure au lever du jour n'efface pas les couronnes : la place est gardée un moment.
+            if self.player(id).is_some_and(|p| !p.info.online && self.now - p.left > AWAY) {
                 self.forget(id);
                 continue;
             }
@@ -632,14 +690,16 @@ impl Game {
                 seat: None,
                 snow: 0,
                 fx: None,
-                hat: None,
+                hat: p.own,
                 rod: false,
                 line: None,
                 bait: None,
                 fish: 0,
+                worms: 0,
+                tan: 0,
                 ..p.info.clone()
             };
-            (p.own, p.over, p.riddled) = (None, None, [0.0; 2]);
+            (p.over, p.riddled, p.sun, p.resting) = (None, [0.0; 2], 0.0, 0.0);
             (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
             (p.grace, p.hoard, p.carps) = (0.0, false, 0);
@@ -651,21 +711,32 @@ impl Game {
             // Une question restée ouverte n'attend plus de réponse.
             self.tell(To::One(id), Event::Unask);
         }
-        self.tell(To::All, Event::Notice("Une journée. Un carnet. Pas de témoins.".into()));
+        self.tell(
+            To::All,
+            Event::Notice(match self.day {
+                1 => "Une journée. Un carnet. Pas de témoins.".into(),
+                n => format!("Journée {n}. On efface tout, et on recommence. En pire."),
+            }),
+        );
     }
 
     pub(crate) fn skip(&mut self) {
         match self.stage {
             Stage::Lobby => self.start(15),
             Stage::Day { .. } => self.crown(),
-            Stage::Ceremony(_) => self.back_to_lobby(),
+            Stage::Ceremony(_) => self.dawn(),
         }
     }
 
-    fn back_to_lobby(&mut self) {
+    pub(crate) fn back_to_lobby(&mut self) {
         self.stage = Stage::Lobby;
         self.phase = 0.25;
         self.stage_since = self.now;
+        self.drop_flash();
+        // Rien ne repoussera sans le temps qui passe : tout est là, comme au matin.
+        self.later.retain(|l| !matches!(l.1, Later::Regrow(_) | Later::BuryChest));
+        self.fix.eaten.clear();
+        self.bury_chests();
         let gone: Vec<_> = self.players.iter().filter(|p| !p.info.online).map(|p| p.info.id).collect();
         for id in gone {
             self.forget(id);
@@ -674,7 +745,8 @@ impl Game {
 
     pub fn step(&mut self) {
         self.tick += 1;
-        self.now += STEP;
+        // Recalculé plutôt qu'additionné : des journées entières à la suite finiraient par dériver.
+        self.now = self.tick as f32 * STEP;
         match self.stage {
             Stage::Lobby => {}
             Stage::Day { minutes: 0 } => {
@@ -697,7 +769,7 @@ impl Game {
             Stage::Ceremony(_) => {
                 self.phase = (self.phase + STEP * 0.004).min(0.8);
                 if self.now - self.stage_since > CEREMONY {
-                    self.back_to_lobby();
+                    self.dawn();
                 }
             }
         }
@@ -812,6 +884,7 @@ impl Game {
             if let Some(b) = self.scene.world.bodies.get_mut(body) {
                 b.set_next_kinematic_translation(at + Vec3::Y * TALL / 2.0);
             }
+            self.laze(id);
         }
     }
 
@@ -841,6 +914,8 @@ impl Game {
             folk: self.folk.iter().map(|f| f.info()).collect(),
             props: self.props.iter().filter(|p| p.there()).map(|p| PropInfo { id: p.id, item: p.item, fish: p.fish, hat: p.hat }).collect(),
             fixtures: self.fix.clone(),
+            day: self.day,
+            herald: self.herald.map(|(kind, at)| Herald { kind, at: (at / STEP).round() as u32 }),
             flash: self.flash.as_ref().map(|f| self.flash_info(f)),
             race: self.race_best,
             best_fish: self.best_fish,

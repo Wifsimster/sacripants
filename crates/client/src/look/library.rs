@@ -8,7 +8,7 @@ use bevy::camera::visibility::{NoFrustumCulling, VisibilityRange};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
-use world::island::{CELLS, HALF, LAKE, LAKE_Y};
+use world::island::{CELLS, HALF, LAKE, LAKE_EDGE, LAKE_Y};
 use world::models::{Model, models};
 
 use super::{Land, Paints};
@@ -70,6 +70,11 @@ pub fn tag(a: u32, b: u32) -> MeshTag {
     MeshTag::new(short(a) | short(b) << 16)
 }
 
+/// Change la seconde teinte sans toucher à la première.
+pub fn repaint(what: &mut MeshTag, b: u32) {
+    what.value = what.value & 0xffff | tag(0, b).value;
+}
+
 pub const WHITE: u32 = 0xffffff;
 
 /// Tout ce qu'il faut pour dessiner un modèle.
@@ -77,6 +82,10 @@ pub fn piece(library: &Library, paints: &Paints, name: &str, a: u32, b: u32) -> 
     let shape = library.get(name);
     (Mesh3d(shape.mesh.clone()), MeshMaterial3d(paints.thing.clone()), shape.bounds, tag(a, b))
 }
+
+/// Une baie ou un champignon, par son numéro dans `Island::wild` : une fois mangé, il disparaît le temps de repousser.
+#[derive(Component)]
+pub struct Growing(pub u16);
 
 /// Ce que la partie anime elle-même : inutile de le figer dans le décor.
 fn animated(model: &str) -> bool {
@@ -137,7 +146,7 @@ pub fn raise_island(mut commands: Commands, land: Res<Land>, paints: Res<Paints>
             ),
         )
     };
-    let (sea, lake) = (sheet(Vec2::ZERO, 1400.0, 0.0, 0.0), sheet(LAKE, 20.0, LAKE_Y, 1.0));
+    let (sea, lake) = (sheet(Vec2::ZERO, 1400.0, 0.0, 0.0), sheet(LAKE, LAKE_EDGE, LAKE_Y, 1.0));
     for m in [sea, lake] {
         commands.spawn((m, MeshMaterial3d(paints.water.clone()), NoFrustumCulling, NotShadowCaster));
     }
@@ -145,7 +154,8 @@ pub fn raise_island(mut commands: Commands, land: Res<Land>, paints: Res<Paints>
     // La voûte du ciel, toujours autour de l'œil.
     commands.spawn((Mesh3d(meshes.add(dome())), MeshMaterial3d(paints.dome.clone()), NoFrustumCulling, NotShadowCaster));
 
-    for t in &island.things {
+    let grows: HashMap<usize, u16> = island.wild.iter().enumerate().map(|(k, w)| (w.thing, k as u16)).collect();
+    for (n, t) in island.things.iter().enumerate() {
         if animated(&t.model) {
             continue;
         }
@@ -163,6 +173,9 @@ pub fn raise_island(mut commands: Commands, land: Res<Land>, paints: Res<Paints>
             ));
             if small {
                 e.insert(NotShadowCaster);
+            }
+            if let Some(k) = grows.get(&n) {
+                e.insert(Growing(*k));
             }
         };
         match library.far(&t.model) {
