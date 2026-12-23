@@ -511,6 +511,18 @@ fn plan() -> Plan {
     p.put("buoy", -14.0, 96.0, 0.0, 1.3).solid = Solid::None;
     p.put("buoy", 34.0, 98.0, 0.0, 1.3).solid = Solid::None;
     p.small("signpost", 2.0, 47.0, 0.3, 1.0).solid = Solid::Post(0.12, 3.0);
+    // Le requin n'existe pas : le maire l'a écrit sur la pancarte. Au dos, de quoi comprendre la bouée du large.
+    for (model, x, z, yaw, solid) in [
+        ("interdite", 0.6, 71.4, PI - 0.25, Solid::Post(0.35, 2.6)),
+        ("vigie", 17.0, 71.6, 0.15, Solid::Mesh),
+        ("affiche", 13.2, 50.0, -PI / 2.0 - 0.45, Solid::Mesh),
+    ] {
+        p.put(model, x, z, yaw, 1.0).solid = solid;
+        p.clear.push((vec2(x, z), 2.8));
+        p.flats.push(Flat { at: vec2(x, z), r: 1.8, blend: 2.4, y: None });
+    }
+    p.small("ardoise:requin", 5.0, 100.1, PI - 0.45, 1.0).solid = Solid::None;
+    p.lift(1.3);
     // La plage : un parasol, une barque au sec, ce que la mer a rendu.
     for (model, x, z, yaw) in [
         ("beachNest", -39.5, 58.6, 0.3),
@@ -1013,7 +1025,9 @@ impl Island {
             island.spots.insert(name.clone(), Spot { at: vec3(at.x, y + up, at.y), yaw: *yaw });
         }
         for (mut t, lift) in std::mem::take(&mut plan.things) {
-            t.at.y = if t.model == "pier" || t.model == "buoy" || lift < DEEP { 0.0 } else { island.ground(t.at.x, t.at.z) } + lift;
+            t.at.y =
+                if ["pier", "buoy", "ardoise:requin"].contains(&&*t.model) || lift < DEEP { 0.0 } else { island.ground(t.at.x, t.at.z) }
+                    + lift;
             island.things.push(t);
         }
         island.paths = std::mem::take(&mut plan.paths);

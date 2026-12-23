@@ -58,7 +58,7 @@ impl Egg {
     /// Combien de temps dans la scène : `Scene::step` reste en dessous, même venu d'un hôte trafiqué.
     pub fn steps(self) -> u8 {
         match self {
-            Egg::Shark => 1,
+            Egg::Shark => shark::LASTS.len() as u8,
         }
     }
 
@@ -146,31 +146,110 @@ mod tests {
         g
     }
 
+    /// Au large du ponton, bien au-delà de ce qui est à nous.
+    fn offshore(g: &Game) -> Vec3 {
+        let pier = g.island.spot("ponton").at;
+        (0..200)
+            .map(|k| vec3(pier.x, -0.86, pier.z + k as f32))
+            .find(|p| g.island.inland(p.x, p.z) < -26.0 && p.distance(pier) > 22.0)
+            .unwrap()
+    }
+
+    /// Tout le monde nage sur place, et l'on note les temps qui passent, jusqu'au rideau.
+    fn swim(g: &mut Game, who: &[(PlayerId, Vec3)], seconds: f32) -> Vec<u8> {
+        let mut steps = vec![];
+        for _ in 0..(seconds / STEP) as u32 {
+            let step = g.scene(Egg::Shark).map(|s| s.0.step);
+            if step.is_none_or(|s| s < shark::SPIT) {
+                for (id, at) in who {
+                    let p = g.player_mut(*id).unwrap();
+                    (p.at, p.stance) = (*at, Stance::Swim);
+                }
+            }
+            g.step();
+            match g.scene(Egg::Shark).map(|s| s.0.step) {
+                Some(s) if steps.last() != Some(&s) => steps.push(s),
+                None if !steps.is_empty() => break,
+                _ => {}
+            }
+        }
+        steps
+    }
+
+    fn found(g: &Game, id: PlayerId) -> bool {
+        g.player(id).unwrap().info.secrets & (1 << secret::FIN) != 0
+    }
+
     #[test]
     fn whoever_swims_too_far_meets_him() {
         let mut g = day(1);
-        let pier = g.island.spot("ponton").at;
-        let at = (0..200).map(|k| vec3(pier.x, -0.3, pier.z + k as f32)).find(|p| g.island.inland(p.x, p.z) < -26.0).unwrap();
-        let mut seen = 0;
-        for _ in 0..(20.0 / STEP) as u32 {
-            let p = g.player_mut(0).unwrap();
-            (p.at, p.stance) = (at, Stance::Swim);
-            g.step();
-            seen = seen.max(g.scene(Egg::Shark).map_or(0, |s| (s.1 / STEP) as u32));
-            if seen > 0 && g.scene(Egg::Shark).is_none() {
-                break;
-            }
-        }
-        assert!(seen as f32 * STEP > shark::CIRCLE - 1.0, "il tourne d'abord : {seen}");
+        let (at, pier) = (offshore(&g), g.island.spot("ponton").at);
+        assert_eq!(swim(&mut g, &[(0, at)], 30.0), [shark::FAKE, shark::JOKE], "la première fois, c'est du carton");
+        assert!(!found(&g, 0), "un carton ne compte pas");
+        let real = [shark::RISE, shark::HUSH, shark::GULP, shark::BURP, shark::SPIT];
+        assert_eq!(swim(&mut g, &[(0, at)], 60.0), real, "jamais deux cartons de suite");
+        assert!(found(&g, 0));
         let p = g.player(0).unwrap();
-        assert!(p.info.secrets & (1 << secret::FIN) != 0);
-        assert!(p.at.distance(pier) < 8.0, "recraché sur le ponton, pas en {}", p.at);
+        assert!(p.at.distance(pier) < 14.0, "recraché vers le ponton, pas en {}", p.at);
+        // Il digère : on peut nager tranquille un moment.
+        assert!(swim(&mut g, &[(0, at)], 20.0).is_empty());
+    }
+
+    #[test]
+    fn he_gives_up_near_the_beach_and_picks_among_bathers() {
+        let mut g = day(2);
+        let at = offshore(&g);
+        shark::start(&mut g, 0);
+        shark::start(&mut g, 0);
+        assert_eq!(g.scene(Egg::Shark).unwrap().0.step, shark::RISE);
+        swim(&mut g, &[(0, at)], shark::SEEN + 1.0);
+        let shore = g.island.spot("ponton").at - Vec3::Z * 20.0;
+        assert_eq!(swim(&mut g, &[(0, shore)], 10.0), [shark::AWAY]);
+        assert!(found(&g, 0) && g.scene(Egg::Shark).is_none());
+        // À deux dans l'eau, ce n'est pas toujours celui que l'on suivait.
+        let mut eaten = [0; 2];
+        for _ in 0..12 {
+            g.stage_egg(Egg::Shark, shark::HUSH, 0, at);
+            while g.scene(Egg::Shark).is_some_and(|s| s.0.step == shark::HUSH) {
+                swim(&mut g, &[(0, at), (1, at + Vec3::X * 4.0)], STEP);
+            }
+            eaten[usize::from(g.scene(Egg::Shark).unwrap().0.who)] += 1;
+        }
+        assert!(eaten[0] > 0 && eaten[1] > 0, "{eaten:?}");
+        // Et jamais qui regarde du ponton.
+        let pier = g.island.spot("ponton").at;
+        for _ in 0..12 {
+            g.stage_egg(Egg::Shark, shark::HUSH, 0, at);
+            while g.scene(Egg::Shark).is_some_and(|s| s.0.step == shark::HUSH) {
+                swim(&mut g, &[(0, at), (1, pier)], STEP);
+            }
+            assert_eq!(g.scene(Egg::Shark).unwrap().0.who, 0);
+        }
+    }
+
+    #[test]
+    fn a_rocket_in_his_belly_sends_him_away() {
+        let mut g = day(1);
+        let at = offshore(&g);
+        let rocket = g.spawn_fleeting(Item::Rocket, at + Vec3::Y, 0.0);
+        g.take(0, rocket);
+        g.stage_egg(Egg::Shark, shark::HUSH, 0, at);
+        assert_eq!(swim(&mut g, &[(0, at)], 40.0), [shark::HUSH, shark::GULP, shark::BALLOON]);
+        let p = g.player(0).unwrap();
+        assert!(found(&g, 0) && p.info.hold.is_none() && p.info.score >= 120);
     }
 
     #[test]
     fn no_scene_outlives_its_day_nor_its_player() {
         let mut g = day(3);
         let at = Vec3::ZERO;
+        for step in 0..Egg::Shark.steps() {
+            g.stage_egg(Egg::Shark, step, 1, at);
+            for _ in 0..(20.0 / STEP) as u32 {
+                g.step();
+            }
+            assert!(g.scene(Egg::Shark).is_none(), "le temps {step} ne finit pas");
+        }
         g.stage_egg(Egg::Shark, 0, 2, at);
         g.leave(2);
         assert!(g.scene(Egg::Shark).is_none());

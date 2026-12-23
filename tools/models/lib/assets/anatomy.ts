@@ -630,14 +630,14 @@ const SIGNS: Record<string, ReadonlyArray<readonly Point[]>> = {
   // The currency of the island: a button.
   o: [[[0.3, 0.78], [0.06, 0.6], [0.06, 0.28], [0.3, 0.1], [0.54, 0.28], [0.54, 0.6], [0.3, 0.78]], [[0.2, 0.44], [0.28, 0.44]], [[0.36, 0.44], [0.44, 0.44]]],
 };
-/** Writes on the plane facing +z, centred, `h` high: chalk, ink, a felt pen. */
-export function write(b: Builder, text: string, h: number, thick: number, color: string): void {
+/** Writes on the plane facing +z, centred, `h` high: chalk, ink, a felt pen. `more` adds signs to those above. */
+export function write(b: Builder, text: string, h: number, thick: number, color: string, more: typeof SIGNS = {}): void {
   const wide = (c: string): number => (c === ' ' ? 0.35 : 0.8);
   const total = [...text].reduce((s, c) => s + wide(c), 0) - 0.2;
   let x = (-total / 2) * h;
   b.use(color, still);
   for (const c of text) {
-    for (const path of SIGNS[c] ?? []) for (let k = 1; k < path.length; k++) {
+    for (const path of SIGNS[c] ?? more[c] ?? []) for (let k = 1; k < path.length; k++) {
       const [p, q] = [path[k - 1], path[k]].map(([u, v]) => [x + u * h, (v - 0.5) * h] as const);
       const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
       const [ux, uy] = [((q[0] - p[0]) / l) * thick * 0.5, ((q[1] - p[1]) / l) * thick * 0.5];

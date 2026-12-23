@@ -332,6 +332,7 @@ pub(crate) enum Later {
     TomatoRain { until: f32 },
     SwordBack,
     Say { who: BodyId, text: String },
+    Shout { at: Vec3, text: String },
 }
 
 pub(crate) fn flat(v: Vec3) -> Vec2 {

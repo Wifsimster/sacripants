@@ -19,7 +19,7 @@ pub enum Wave {
 
 impl Wave {
     /// `p` : la phase, de 0 à 1 ; `step` : ce dont elle avance à chaque échantillon.
-    fn at(self, p: f32, step: f32) -> f32 {
+    pub fn at(self, p: f32, step: f32) -> f32 {
         // Arrondit le saut des ondes anguleuses, sinon elles grésillent dans l'aigu.
         let blep = |p: f32| {
             if p < step {
@@ -236,6 +236,7 @@ pub fn string(dice: &mut Dice, note: f32, bright: f32, n: usize, mut out: impl F
 }
 
 /// Une réverbération simple : quatre échos inégaux qui se renvoient le son, un peu différents à gauche et à droite.
+#[derive(Clone)]
 pub struct Room {
     lines: [Vec<f32>; 4],
     at: [usize; 4],

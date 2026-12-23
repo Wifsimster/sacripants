@@ -634,6 +634,7 @@ impl Game {
         let now = self.now;
         match what {
             Later::Say { who, text } => self.say(who, text),
+            Later::Shout { at, text } => self.tell(To::All, Event::Shout { at: at.to_array(), text }),
             Later::Rocket { at, color } => self.tell(To::All, Event::Rocket { at: at.to_array(), color }),
             Later::FireAgain => self.fix.fire = true,
             Later::BoatBack => self.fix.moored = true,

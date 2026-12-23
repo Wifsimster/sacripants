@@ -3,6 +3,7 @@
 
 mod air;
 mod bips;
+mod menace;
 mod music;
 mod noises;
 mod radio;
@@ -19,6 +20,7 @@ use bevy::prelude::*;
 
 pub use air::ground;
 pub use bips::{Beep, Jingle};
+pub use menace::{Menace, Score};
 pub use music::Tune;
 pub use noises::Noise;
 
@@ -98,6 +100,7 @@ impl Plugin for SoundPlugin {
         air::plug(app);
         radio::plug(app);
         bips::plug(app);
+        menace::plug(app);
     }
 }
 
@@ -155,6 +158,7 @@ fn scale(noise: Noise) -> f32 {
     use Noise::*;
     match noise {
         Bell | Cannon | Boom | Rocket | Sneeze | Vortex | Bong | Clunk | Ufo | Vworp | Cheer | Horn | Dragon | Burst => FAR,
+        Jaws | Belch | Barrel | Swell | Fizzle | Nails | Ding | Dong => FAR,
         _ => NEAR,
     }
 }

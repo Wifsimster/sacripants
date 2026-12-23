@@ -187,6 +187,7 @@ pub fn light(phase: f32, wink: bool) -> (Sky, Grade) {
         deep: tone(0x1477b4, 1.0).lerp(tone(0x22405e, 1.0), dark * 0.6).extend(0.0),
         moon: vec3(0.40, 0.52, -0.76).normalize().extend(if wink { 1.0 } else { 0.0 }),
         ring: Vec4::ZERO,
+        beast: Vec4::ZERO,
     };
     let grade = Grade { tint: h.tint.extend(h.exposure), warm: h.warm.extend(1.05 - dark * 0.12), lens: vec4(0.24, 0.0, 0.0, 0.0) };
     (sky, grade)

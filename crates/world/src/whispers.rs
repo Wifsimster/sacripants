@@ -22,7 +22,7 @@ pub struct Whisper {
 pub const WHISPERS: [Whisper; 1] = [Whisper {
     egg: id::FIN,
     word: "BATEAU",
-    hint: "Au large, une bouée sonne. Long, court…",
+    hint: "Au large, une bouée sonne. Long, court… Le code est au dos d'une pancarte, à la plage.",
     answer: "Capitaine Q. au rapport. Vu de près : vingt-cinq pieds, trois tonnes, aucun humour. Il me faut un plus gros bateau. En \
              attendant, voici ce qui était gravé sur sa plus vieille dent.",
 }];

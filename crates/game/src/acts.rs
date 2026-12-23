@@ -689,6 +689,10 @@ impl Game {
                 self.fix.moored = false;
                 self.soon(140.0, Later::BoatBack);
                 self.crime(id, Prank::UntieBoat, spot);
+                if self.player(id).is_some_and(|p| p.info.secrets & (1 << secret::FIN) != 0) {
+                    let text = "Avec ÇA ? Pour ce qui rôde là-bas, il va falloir une plus grosse barque.".into();
+                    self.soon(3.2, Later::Say { who: Who::Firmin.body(), text });
+                }
             }
             Place::Cannon => match held {
                 Some((prop, Item::Sheep)) => {

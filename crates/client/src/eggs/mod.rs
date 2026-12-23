@@ -1,6 +1,7 @@
 //! Les clins d'œil qui se jouent, à l'écran et à l'oreille : un module chacun. L'hôte mène la scène (voir `game::eggs`), et
 //! chaque module lit où elle en est pour faire le décor, le bruit et la lumière.
 
+mod buoy;
 mod shark;
 
 use bevy::prelude::*;
@@ -42,6 +43,7 @@ pub struct EggsPlugin;
 impl Plugin for EggsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Hush>().add_systems(PreUpdate, settle);
+        buoy::plug(app);
         shark::plug(app);
     }
 }

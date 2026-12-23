@@ -8,6 +8,7 @@ import { HOLIDAYS } from './holidays.ts';
 import { KARTS, paddockBody } from './karts.ts';
 import { LIFTS, mastBody, stationBody } from './lifts.ts';
 import { RACERS } from './racers.ts';
+import { REQUIN } from './requin.ts';
 import { LOTS } from './lots.ts';
 import { SECRETS } from './secrets.ts';
 import { WHEELS } from './wheels.ts';
@@ -34,9 +35,9 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|cat:|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever)/;
+const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|cat:|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever|chaussette|farceur|fauxAileron|bouee:feu|bouee:battant)/;
 let models = 0;
-for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS)]) {
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS), ...Object.entries(REQUIN)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;
   put(name, make());
   models++;

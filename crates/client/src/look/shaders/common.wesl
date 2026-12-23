@@ -25,6 +25,7 @@ struct Sky {
     deep: vec4<f32>,
     moon: vec4<f32>,      // vers la lune, clin d'œil
     ring: vec4<f32>,      // le milieu de l'anneau ouvert, sa force
+    beast: vec4<f32>,     // l'ombre sous l'eau : x, z, cap, force (négative : il monte à la verticale)
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;

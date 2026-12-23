@@ -34,7 +34,7 @@ noises! {
     // L'interface.
     Tick, Click, Open, Close, Coin, Points, Prank, Secret, Ask, Right, Wrong, Notice, Flash, FlashOver, Joined, Gate, Countdown,
     // Les clins d'œil.
-    Star, Block, Sign, Clunk, Vortex, Cross, Bong, Iris, Vworp, Pipe, Ufo, Dragon, Fin, Wish, Beam, Burst, PadGood, PadBad, Heart, Modem,
+    Star, Block, Sign, Clunk, Vortex, Cross, Bong, Iris, Vworp, Pipe, Ufo, Dragon, Jaws, Wish, Beam, Burst, PadGood, PadBad, Heart, Modem,
     // La cérémonie.
     Drumroll, Third, Second, First,
     // Ce qui tourne en boucle.
@@ -43,6 +43,8 @@ noises! {
     BirdA, BirdB, BirdC, Gull, Owl,
     // Les chats.
     Chirp, Hiss, Yawn, Kibble, Purr,
+    // Le large : ce que le requin avale, rend et traîne, et la bouée qui en parle.
+    Belch, Clock, Barrel, Swell, Fizzle, Nails, Ding, Dong,
 }
 
 impl Noise {
@@ -594,15 +596,18 @@ impl Noise {
                 .crush(1.8)
                 .room(0.45, 2.6)
                 .wav(0.85),
-            Noise::Fin => {
-                // Deux notes graves, de plus en plus pressées.
-                let mut k = c(3.4);
-                for (n, at) in [0.0, 0.62, 1.2, 1.7, 2.1, 2.42, 2.7].into_iter().enumerate() {
-                    let note = if n % 2 == 0 { 38.0 } else { 40.0 };
-                    k = k.tone(at, 0.42, 0.7 + n as f32 * 0.06, Saw, move |_| hz(note), |u| (u * 22.0).min(1.0) * (1.0 - u));
-                }
-                k.dark(620.0).room(0.25, 1.4).wav(0.6)
-            }
+            // L'eau qui se soulève, les mâchoires à 0,9 s, puis tout ce qui retombe.
+            Noise::Jaws => c(2.8)
+                .hiss(0.0, 0.92, 1.0, |u| (160.0 + 1300.0 * u * u, 0.7), |u| u.powf(1.4))
+                .tone(0.0, 0.92, 0.8, Sine, slide(34.0, 96.0), |u| u)
+                .hiss(0.89, 0.05, 2.4, |_| (2300.0, 0.8), ping)
+                .tone(0.89, 0.12, 2.2, Tri, slide(520.0, 130.0), ping)
+                .tone(0.9, 0.45, 2.0, Sine, slide(130.0, 34.0), ping)
+                .hiss(1.0, 1.4, 1.1, |u| (1500.0 - 1000.0 * u, 0.6), |u| (1.0 - u).powi(2))
+                .grains(1.15, 1.3, 0.8, 60, 0.03, (700.0, 3600.0))
+                .crush(1.5)
+                .room(0.25, 1.4)
+                .wav(0.8),
             Noise::Wish => {
                 let mut k = c(3.0);
                 for n in 0..14 {
@@ -624,6 +629,76 @@ impl Noise {
                 .crush(1.5)
                 .room(0.3, 1.3)
                 .wav(0.8),
+            // Un rot de la profondeur, et les bulles qui remontent après.
+            Noise::Belch => c(2.0)
+                .tone(
+                    0.05,
+                    0.95,
+                    1.3,
+                    Reed,
+                    |u| (92.0 - 34.0 * u) * (1.0 + 0.09 * (u * 74.0).sin()),
+                    |u| swell(u).powf(0.4) * (0.55 + 0.45 * (u * 118.0).sin().abs()),
+                )
+                .hiss(0.05, 0.9, 0.5, |u| (420.0 - 160.0 * u, 1.1), |u| swell(u) * (0.4 + 0.6 * (u * 118.0).sin().abs()))
+                .tone(1.02, 0.09, 0.7, Sine, slide(260.0, 620.0), swell)
+                .tone(1.17, 0.08, 0.6, Sine, slide(340.0, 760.0), swell)
+                .tone(1.29, 0.07, 0.5, Sine, slide(300.0, 820.0), swell)
+                .tone(1.5, 0.06, 0.45, Sine, slide(420.0, 960.0), swell)
+                .crush(1.4)
+                .room(0.35, 1.0)
+                .wav(0.7),
+            // Un réveil, à travers beaucoup d'estomac.
+            Noise::Clock => {
+                let mut k = c(1.9);
+                for n in 0..7 {
+                    let (at, f) = (n as f32 * 0.25, if n % 2 == 0 { 1900.0 } else { 1450.0 });
+                    k = k.hiss(at, 0.03, 1.0, move |_| (f, 3.0), ping).tone(at, 0.05, 0.7, Sine, move |_| f * 0.5, ping);
+                }
+                k.dark(1500.0).room(0.4, 0.5).wav(0.4)
+            }
+            // Un baril vide que l'on cogne.
+            Noise::Barrel => c(1.0)
+                .bell(0.0, 0.9, 0.9, 118.0, &[(1.0, 1.0, 0.5), (1.58, 0.6, 0.35), (2.4, 0.45, 0.22), (3.7, 0.2, 0.12)])
+                .hiss(0.0, 0.05, 0.9, |_| (900.0, 0.8), ping)
+                .hiss(0.08, 0.6, 0.35, |u| (1100.0 - 600.0 * u, 0.7), |u| (1.0 - u).powi(2))
+                .room(0.3, 0.9)
+                .wav(0.55),
+            // Du caoutchouc qui se tend, et qui n'aime pas ça.
+            Noise::Swell => c(1.7)
+                .tone(0.0, 1.6, 0.8, Saw, |u| (180.0 + 460.0 * u * u) * (1.0 + 0.05 * (u * 130.0).sin()), |u| hold(u) * (0.3 + 0.7 * u))
+                .hiss(0.0, 1.6, 0.5, |u| (500.0 + 2400.0 * u, 1.2), |u| u * hold(u))
+                .dark(2600.0)
+                .wav(0.42),
+            // Et un ballon que l'on lâche.
+            Noise::Fizzle => c(4.4)
+                .tone(
+                    0.0,
+                    4.2,
+                    1.0,
+                    Saw,
+                    |u| 190.0 * (1.0 + 0.5 * (u * 21.0).sin()) * (1.0 + 0.22 * (u * 57.0).sin()) * (1.4 - 0.9 * u),
+                    |u| (0.35 + 0.65 * (u * 420.0 * (1.0 - 0.45 * u)).sin().abs()) * (1.0 - u).powf(0.6),
+                )
+                .hiss(0.0, 4.2, 0.6, |u| (1700.0 + 700.0 * (u * 21.0).sin(), 0.9), |u| (1.0 - u).powf(0.8))
+                .crush(1.3)
+                .dark(3400.0)
+                .wav(0.55),
+            // Trois ongles, une ardoise : ils accrochent et lâchent cent fois par seconde.
+            Noise::Nails => {
+                let mut k = c(1.9);
+                for (n, f) in [1.0, 1.07, 1.19].into_iter().enumerate() {
+                    let pitch = move |u: f32| f * (2150.0 + 900.0 * u + 260.0 * (u * 9.0 + n as f32).sin());
+                    k = k.tone(0.04 * n as f32, 1.5, 0.5, Tri, pitch, move |u| {
+                        swell(u).powf(0.5) * (0.35 + 0.65 * (u * (310.0 + 40.0 * n as f32)).sin().powi(2))
+                    });
+                }
+                k.hiss(0.0, 1.55, 0.5, |u| (3000.0 + 1100.0 * u, 2.0), swell).room(0.3, 0.8).wav(0.3)
+            }
+            // La cloche du large : courte et claire, ou longue et grave. Personne ne doit hésiter.
+            Noise::Ding => c(0.7).bell(0.0, 0.65, 0.8, hz(86.0), glock).wav(0.34),
+            Noise::Dong => c(2.0)
+                .bell(0.0, 1.9, 0.8, hz(62.0), &[(1.0, 1.0, 1.0), (2.0, 0.6, 0.7), (2.4, 0.5, 0.5), (3.0, 0.3, 0.4), (5.2, 0.15, 0.15)])
+                .wav(0.5),
             Noise::PadGood => {
                 c(1.0).bell(0.0, 0.9, 0.8, hz(69.0), glock).tone(0.0, 0.8, 0.4, Sine, |_| hz(57.0), ping).room(0.4, 1.4).wav(0.45)
             }

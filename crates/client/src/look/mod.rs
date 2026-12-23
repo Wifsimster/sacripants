@@ -39,6 +39,8 @@ pub struct Sky {
     pub deep: Vec4,
     pub moon: Vec4,
     pub ring: Vec4,
+    /// Ce qui passe sous l'eau : où, vers où, et à quel point on le devine. Négatif, il monte à la verticale.
+    pub beast: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -98,6 +100,11 @@ impl Material for Paint {
             Kind::Speck => AlphaMode::Premultiplied,
             _ => AlphaMode::Opaque,
         }
+    }
+    /// Bevy range les transparences par leur milieu. Celui de la mer est dans le dos de qui regarde le large :
+    /// sans ce coup de pouce, elle se peindrait par-dessus l'écume et les lumières.
+    fn depth_bias(&self) -> f32 {
+        if self.kind == Kind::Speck { 10_000.0 } else { 0.0 }
     }
     fn specialize(
         _: &MaterialPipeline,
@@ -255,7 +262,7 @@ fn paint_sky(
     sky.grass_a.w = eye.wide;
     for handle in paints.all() {
         if let Some(mut m) = materials.get_mut(handle) {
-            m.sky = sky;
+            m.sky = Sky { beast: m.sky.beast, ..sky };
         }
     }
     for (mut at, mut light) in &mut sun {
