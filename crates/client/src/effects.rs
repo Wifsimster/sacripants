@@ -155,6 +155,8 @@ fn listen(
                     jolt(at, 0.6);
                 }
             }
+            // Bien plus que huit joueurs n'en lancent à la fois.
+            Event::Shot { .. } if flying.shots.len() > 200 => {}
             Event::Shot { id, shot, from, vel, .. } => {
                 let (model, size) = if *shot == Shot::Snow { ("snowball", 0.17) } else { ("energy", 0.42) };
                 let at = Transform::from_translation(Vec3::from(*from)).with_scale(Vec3::splat(size));

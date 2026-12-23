@@ -1,0 +1,15 @@
+SACRIPANTS !
+
+1. Extrayez tout le dossier, puis lancez Sacripants.exe.
+   Windows prévient peut-être que l'éditeur est inconnu : le jeu n'est pas signé.
+   Choisissez « Informations complémentaires », puis « Exécuter quand même ».
+
+2. Pour jouer à plusieurs (jusqu'à huit) :
+   - une personne choisit « Jouer » et donne le code affiché en haut de l'écran ;
+   - les autres choisissent « Rejoindre un ami » et tapent ce code.
+   Tout le monde doit avoir la même version, écrite en haut à droite du menu.
+
+3. Si la personne qui a créé la partie s'en va, la partie s'arrête.
+
+Les touches sont rappelées dans le menu Pause (Échap).
+Les réglages sont gardés dans %APPDATA%\sacripants : supprimez ce dossier pour tout effacer.

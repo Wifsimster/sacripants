@@ -1,0 +1,67 @@
+<div align="center">
+
+<img src="presentation/jaquette.jpg" alt="Sacripants !" width="420" />
+
+# Sacripants !
+
+**Le village prépare sa fête. Vous avez jusqu'à la nuit pour remplir votre carnet de bêtises.**
+
+Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en français.
+
+### [Télécharger la dernière version](https://github.com/Wifsimster/sacripants/releases/latest/download/Sacripants-windows.zip)
+
+</div>
+
+| | |
+| :-: | :-: |
+| ![Une fuite au village](presentation/1-fuite.jpg) | ![Bataille de boules de neige au col](presentation/2-neige.jpg) |
+| ![L'anneau s'ouvre](presentation/3-anneau.jpg) | ![Vol de poule](presentation/4-vol.jpg) |
+
+## Jouer
+
+1. Extraire le `.zip`, lancer `Sacripants.exe`. Le jeu n'est pas signé : Windows peut demander confirmation la première fois.
+2. **Jouer** ouvre une partie et affiche un **code**. Les autres choisissent **Rejoindre un ami** et le tapent.
+3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus.
+
+Il n'y a pas de serveur : les ordinateurs se parlent directement, avec l'aide de relais publics quand une box bloque.
+Si l'hôte s'en va, la partie s'arrête. Tout le monde doit avoir la même version, écrite en haut à droite du menu.
+
+| Touche | Pour |
+| --- | --- |
+| ZQSD, Espace, Maj | courir (deux fois Z pour filer), sauter, marcher sur la pointe des pieds |
+| E, F | prendre, parler, se servir ; l'autre idée |
+| Clic, clic droit | cogner ou lancer ce qu'on porte ; boule de neige |
+| 1 à 6 | gestes |
+| Tab, C | carnet, carte |
+| F11, F12 | plein écran, photo |
+
+## Ce que l'on y fait
+
+- **Des bêtises**, à deviner dans le carnet : chiper la tarte, coiffer la statue, laver un mouton dans la fontaine…
+- **Embêter les copains** : les attraper et les lancer, les cogner, les ensevelir sous les boules de neige au col.
+- **Des défis éclairs** toutes les quelques minutes, pour tout le monde à la fois.
+- **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
+- **L'aire de jeux, la luge, la course, la pêche, le canon, la barque**.
+- **Des clins d'œil** à la science-fiction, aux films, aux jeux vidéo, aux mangas et aux années 80 et 90.
+
+## Sous le capot
+
+| Dossier | Rôle |
+| --- | --- |
+| `crates/world` | l'île : relief, décor, collisions, déplacement |
+| `crates/game` | la partie, côté hôte, sans fenêtre : règles, villageois, bêtises, score |
+| `crates/riddles` | énigmes fabriquées et banque de questions |
+| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)) |
+| `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
+| `tools` | modèles 3D (`node tools/models/export.ts`), jaquette et icône (`tools/affiche/faire.sh`), publication |
+
+```sh
+cargo run --release                         # jouer
+cargo test --workspace                      # essais, dont une journée entière avec huit robots
+cargo run -p net --example robots -- CODE 7 300   # sept robots rejoignent la partie pendant 300 s
+```
+
+À chaque fusion sur `main`, [semantic-release](https://semantic-release.gitbook.io) lit les messages de commit
+(`feat:`, `fix:`…), choisit le numéro de version, écrit les notes et y joint le jeu compilé.
+
+Sources et licences : [CREDITS.md](CREDITS.md).

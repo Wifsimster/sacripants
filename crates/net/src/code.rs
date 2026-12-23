@@ -2,6 +2,8 @@
 //!
 //! La clé réseau de l'hôte est dérivée du code par une fonction volontairement lente. Qui connaît le code peut
 //! donc aussi se faire passer pour l'hôte : un code se partage entre amis, et ne sert que le temps d'une soirée.
+//! Limite acceptée pour un jeu entre amis : le milliard de codes possibles se calcule une fois pour toutes en une
+//! dizaine d'années de processeur, et la table obtenue ouvrirait toutes les parties.
 //! L'inverse ne suffit pas : l'identité de l'hôte circule sur le réseau local. On n'entre donc qu'avec un mot de
 //! passe, tiré lui aussi du code.
 

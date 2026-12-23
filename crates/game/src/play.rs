@@ -98,8 +98,9 @@ pub struct Player {
     pub(crate) question: Option<Question>,
     /// Quand Célestine, puis le vieux sage, auront une nouvelle énigme.
     pub(crate) riddled: [f32; 2],
-    /// Le chapeau que l'on possède, sous celui que l'on a chipé.
+    /// Le chapeau que l'on possède, et celui que l'on a chipé et posé par-dessus.
     pub(crate) own: Option<Hat>,
+    pub(crate) over: Option<Hat>,
     /// Depuis quand la place est vide, si la personne est partie.
     pub(crate) left: f32,
     pub(crate) ninja: f32,
@@ -117,7 +118,24 @@ impl Player {
     }
     /// Perd le chapeau du dessus, et retrouve le sien s'il était dessous.
     pub(crate) fn bare(&mut self) -> Option<Hat> {
-        std::mem::replace(&mut self.info.hat, self.own.take())
+        let lost = self.over.take().or_else(|| self.own.take());
+        self.show_hat();
+        lost
+    }
+    /// Remplace le chapeau que l'on possède, et rend l'ancien.
+    pub(crate) fn possess(&mut self, hat: Option<Hat>) -> Option<Hat> {
+        let old = std::mem::replace(&mut self.own, hat);
+        self.show_hat();
+        old
+    }
+    /// Pose un chapeau chipé par-dessus tout le reste, ou l'enlève.
+    pub(crate) fn cover(&mut self, hat: Option<Hat>) -> Option<Hat> {
+        let old = std::mem::replace(&mut self.over, hat);
+        self.show_hat();
+        old
+    }
+    fn show_hat(&mut self) {
+        self.info.hat = self.over.or(self.own);
     }
     /// Le milieu du corps.
     pub fn chest(&self) -> Vec3 {
@@ -358,6 +376,7 @@ impl Game {
             question: None,
             riddled: [0.0; 2],
             own: None,
+            over: None,
             left: 0.0,
             ninja: 0.0,
             tally: Tally::default(),
@@ -413,7 +432,8 @@ impl Game {
         p.at = m.at();
         // Plus vite que le canon, personne ne va.
         p.vel = m.vel().clamp_length_max(45.0);
-        p.yaw = m.yaw;
+        // Un tour, c'est un tour : on ne compte pas les pirouettes de toute la journée.
+        p.yaw = m.yaw.rem_euclid(TAU);
         p.stance = Stance::from_u8(m.stance).unwrap_or_default();
         p.pace = m.pace;
         let step = p.at.distance(was).min(3.0);
@@ -580,7 +600,7 @@ impl Game {
                 hat: None,
                 ..p.info.clone()
             };
-            (p.own, p.riddled) = (None, [0.0; 2]);
+            (p.own, p.over, p.riddled) = (None, None, [0.0; 2]);
             (p.question, p.fishing, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
             (p.grace, p.hoard) = (0.0, false);
@@ -589,6 +609,8 @@ impl Game {
             let a = id as f32 / 8.0 * TAU + 0.6;
             let at = self.on_ground(a.sin() * 7.5, a.cos() * 7.5);
             self.teleport(id, at, a + PI);
+            // Une question restée ouverte n'attend plus de réponse.
+            self.tell(To::One(id), Event::Unask);
         }
         self.tell(To::All, Event::Notice("Une journée. Un carnet. Pas de témoins.".into()));
     }

@@ -80,6 +80,7 @@ impl Event {
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
             Event::Read { title, text } => short(title) && short(text),
             Event::Told { answer, why, .. } => short(answer) && short(why),
+            Event::Secret { k, .. } => (*k as usize) < secrets::SECRETS.len(),
             Event::FlashOver { ranking, text } => ranking.len() <= MAX_PLAYERS && short(text),
             Event::Ask(a) => {
                 let big = a.big.as_deref().is_none_or(short);
@@ -103,6 +104,7 @@ mod tests {
         assert!(!event(Event::Splash { at: [f32::NAN, 2.0, 3.0], force: 0.5 }));
         assert!(!event(Event::Teleport { player: 0, at: [0.0, f32::INFINITY, 0.0], yaw: 0.0 }));
         assert!(!event(Event::Notice("a".repeat(5000))));
+        assert!(!event(Event::Secret { player: 0, k: 250, points: 0 }));
         assert!(!Snap { phase: f32::NAN, ..Snap::default() }.sane());
         assert!(!ServerMsg::Welcome { you: 200, code: "ABC234".into() }.sane());
         let mut state = Game::new(std::sync::Arc::new(world::Island::new()), 1).state();

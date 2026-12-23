@@ -160,3 +160,21 @@ fn knowing_the_address_is_not_enough() {
     let names = expect(&mut host, "deux joueurs", |d| state(d).filter(|s| s.players.len() > 1).map(|s| s.players.len()));
     assert_eq!(names, 2);
 }
+
+#[test]
+fn silent_strangers_do_not_block_the_door() {
+    use iroh::{Endpoint, RelayMode, endpoint::presets};
+    let (_host, (addr, code)) = open_host();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let to = addr.clone();
+    // Ils frappent, n'ont pas le code, et ne disent rien.
+    let _strangers = rt.block_on(async move {
+        let stranger = Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled).bind().await.unwrap();
+        let mut held = vec![];
+        for _ in 0..20 {
+            held.push(stranger.connect(to.clone(), b"sacripants").await.unwrap());
+        }
+        (stranger, held)
+    });
+    expect(&mut join(1, &(addr, code)), "accueil", seat);
+}

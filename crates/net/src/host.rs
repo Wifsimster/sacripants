@@ -1,8 +1,8 @@
 //! L'hôte : fait tourner la partie et relie les joueurs.
 
 use std::{
-    collections::HashMap,
-    sync::Arc,
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -13,7 +13,8 @@ use iroh::{
     endpoint::{Connection, RecvStream, SendStream, VarInt},
 };
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc},
+    sync::{Semaphore, mpsc},
+    task::AbortHandle,
     time::{MissedTickBehavior, interval, sleep, timeout},
 };
 
@@ -222,26 +223,44 @@ async fn probe(reach: &Reach, endpoint: &Endpoint) -> bool {
     false
 }
 
+/// Ceux qui frappent à la porte sans s'être encore présentés, du plus ancien au plus récent.
+#[derive(Clone, Default)]
+struct Porch(Arc<Mutex<VecDeque<(u64, AbortHandle)>>>);
+
+impl Porch {
+    /// S'il y a trop de monde, le plus ancien est congédié : un curieux qui se tait ne bloque pas les amis.
+    fn knock(&self, serial: u64, visit: impl Future<Output = ()> + Send + 'static) {
+        let mut waiting = self.0.lock().expect("jamais empoisonné");
+        // Le verrou retient la visite : elle ne peut pas repartir avant d'être inscrite.
+        waiting.push_back((serial, tokio::spawn(visit).abort_handle()));
+        if waiting.len() > HANDSHAKES
+            && let Some((_, oldest)) = waiting.pop_front()
+        {
+            oldest.abort();
+        }
+    }
+    fn leave(&self, serial: u64) {
+        self.0.lock().expect("jamais empoisonné").retain(|w| w.0 != serial);
+    }
+}
+
 async fn greet(endpoint: Endpoint, pass: [u8; 16], net: mpsc::Sender<Net>) {
-    let (slots, seats) = (Arc::new(Semaphore::new(HANDSHAKES)), Arc::new(Semaphore::new(GUESTS)));
+    let (porch, seats) = (Porch::default(), Arc::new(Semaphore::new(GUESTS)));
     let mut serial = 0u64;
     while let Some(incoming) = endpoint.accept().await {
-        let Ok(slot) = slots.clone().try_acquire_owned() else {
-            incoming.refuse();
-            continue;
-        };
         serial += 1;
-        let (net, seats) = (net.clone(), seats.clone());
-        tokio::spawn(async move {
+        let (net, seats, door) = (net.clone(), seats.clone(), porch.clone());
+        porch.knock(serial, async move {
             let hello = async {
                 let conn = incoming.await?;
                 let (out, input) = conn.accept_bi().await?;
                 anyhow::Ok((conn, out, input))
             };
-            let Ok(Ok((conn, out, input))) = timeout(Duration::from_secs(10), hello).await else { return };
-            if let Err(e) = serve(serial, conn, (out, input), pass, (slot, seats), &net).await {
+            let Ok(Ok((conn, out, input))) = timeout(Duration::from_secs(10), hello).await else { return door.leave(serial) };
+            if let Err(e) = serve(serial, conn, (out, input), pass, (&door, seats), &net).await {
                 tracing::debug!("joueur {serial} : {e:#}");
             }
+            door.leave(serial);
             let _ = net.send(Net::Gone(serial)).await;
         });
     }
@@ -253,22 +272,24 @@ async fn serve(
     conn: Connection,
     (out, mut input): (SendStream, RecvStream),
     pass: [u8; 16],
-    (slot, seats): (OwnedSemaphorePermit, Arc<Semaphore>),
+    (porch, seats): (&Porch, Arc<Semaphore>),
     net: &mpsc::Sender<Net>,
 ) -> Result<()> {
     let first = timeout(Duration::from_secs(5), wire::read(&mut input, MAX_MESSAGE)).await??;
-    // Cette place est tenue jusqu'à la fin de la connexion, acceptée ou non.
-    let _seat = seats.try_acquire_owned()?;
     let (tx, rx) = mpsc::channel::<Frame>(BACKLOG);
     let writer = tokio::spawn(write_all(conn.clone(), out, rx));
-    match decode::<ClientMsg>(&first) {
+    // Cette place est tenue jusqu'à la fin de la connexion ; il faut le code pour l'occuper.
+    let _seat = match decode::<ClientMsg>(&first) {
         // Quelqu'un a trouvé l'adresse sans connaître le code : on ne lui dit même pas bonjour.
         Some(ClientMsg::Hello { version: VERSION, pass: given, .. }) if given != pass => {
             conn.close(VarInt::from_u32(1), b"code");
             bail!("code inconnu");
         }
         Some(ClientMsg::Hello { version: VERSION, name, looks, .. }) => {
+            let seat = seats.try_acquire_owned()?;
+            porch.leave(serial);
             net.send(Net::Hello { serial, name, looks, conn: conn.clone(), out: tx }).await?;
+            seat
         }
         // Un premier message illisible vient d'une autre version du jeu.
         _ => {
@@ -277,8 +298,7 @@ async fn serve(
             writer.await?;
             bail!("version différente");
         }
-    }
-    drop(slot);
+    };
 
     let positions = {
         let (conn, net) = (conn.clone(), net.clone());
