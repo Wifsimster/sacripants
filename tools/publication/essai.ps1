@@ -7,7 +7,7 @@ if ($Version -and $jeu.VersionInfo.ProductVersion -ne $Version) { throw "Le prog
 
 New-Item -ItemType Directory -Force "$Dossier/sacripants" | Out-Null
 $ici = (Resolve-Path $Dossier).Path
-'{"name":"Essai","music":0,"sounds":0}' | Set-Content "$ici/sacripants/reglages.json"
+'{"name":"Essai","music":0,"sounds":0,"image":0}' | Set-Content "$ici/sacripants/reglages.json"
 $env:APPDATA = $ici; $env:USERPROFILE = $ici; $env:RUST_LOG = 'info,wgpu=error,naga=warn,iroh=warn'
 $script = 'attend 4; photo menu; attend 1; tape Entree; pret; journee 12; attend 4; tiens W 2; attend 1; photo village'
 $p = Start-Process $jeu.FullName -PassThru -WorkingDirectory $ici -ArgumentList '--script', "`"$script`"" -RedirectStandardError "$ici/err.txt" -RedirectStandardOutput "$ici/out.txt"

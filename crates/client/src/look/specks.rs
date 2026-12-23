@@ -204,7 +204,8 @@ pub fn draw(time: Res<Time>, mut specks: ResMut<Specks>, mut meshes: ResMut<Asse
     if let Some(eye) = eye.iter().next() {
         // Du plus loin au plus près, pour que la fumée se superpose bien.
         let from = eye.translation();
-        all.retain(|(s, ..)| s.at.distance_squared(from) < 220.0 * 220.0);
+        // Une étincelle ne se voit pas de loin ; le panache d'un volcan, si.
+        all.retain(|(s, ..)| s.at.distance(from) < 220.0 + s.size * 100.0);
         all.sort_by(|a, b| b.0.at.distance_squared(from).total_cmp(&a.0.at.distance_squared(from)));
     }
     let Some(mut mesh) = meshes.get_mut(&specks.mesh) else { return };

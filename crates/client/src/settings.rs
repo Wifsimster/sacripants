@@ -20,6 +20,8 @@ pub struct Settings {
     /// Vitesse de la souris, de 1 à 10.
     pub mouse: u8,
     pub invert: bool,
+    /// Finesse de l'image : 0 légère, 1 belle, 2 grandiose.
+    pub image: u8,
     /// Volumes, de 0 à 10.
     pub music: u8,
     pub sounds: u8,
@@ -41,6 +43,7 @@ impl Default for Settings {
             fullscreen: false,
             mouse: 5,
             invert: false,
+            image: 1,
             music: 6,
             sounds: 8,
             found: BTreeSet::new(),
@@ -60,6 +63,7 @@ impl Settings {
     pub fn load() -> Self {
         let mut s: Self = fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         s.mouse = s.mouse.clamp(1, 10);
+        s.image = s.image.min(2);
         (s.music, s.sounds) = (s.music.min(10), s.sounds.min(10));
         s.name = s.name.chars().take(MAX_NAME).collect();
         if s.token == [0; 16] {

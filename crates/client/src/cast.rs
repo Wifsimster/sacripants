@@ -205,6 +205,7 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
     f.hold = held.map(|h| h.0).or(rod).or(best.then_some("trophy"));
     f.hold_size = held.map_or(1.0, |h| h.1);
     f.cape = p.fx == Some(Fx::Fast);
+    f.pack = true;
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
     let size = if p.fx == Some(Fx::Giant) { 3.2 } else { 1.25 };
     f.size += (size - f.size) * (1.0 - (-5.0 * dt).exp());

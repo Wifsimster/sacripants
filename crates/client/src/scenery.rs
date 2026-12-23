@@ -6,11 +6,21 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use world::Spot;
+use world::island::facing;
 use world::noise::{hash, smooth};
 
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Land, Paints, sky};
+
+/// Ce qui se voit au loin : modèle, position, échelle.
+const HORIZON: [(&str, [f32; 3], f32); 5] = [
+    ("skullIsle", [-270.0, -3.0, 500.0], 1.05),
+    ("volcano", [420.0, -4.0, 640.0], 1.4),
+    ("archIsle", [760.0, -3.0, -120.0], 1.3),
+    ("archIsle", [-240.0, -3.0, -780.0], 1.1),
+    ("skyIsle", [-590.0, 88.0, 215.0], 1.15),
+];
 
 /// L'état du décor que la partie peut changer.
 #[derive(Resource)]
@@ -43,7 +53,19 @@ enum Moving {
     Gate(f32),
     Lids,
     Buoy(Vec3),
-    Gull { center: Vec2, radius: f32, height: f32, rate: f32, seed: f32 },
+    Gull {
+        center: Vec2,
+        radius: f32,
+        height: f32,
+        rate: f32,
+        seed: f32,
+    },
+    /// Un voilier qui fait le tour de l'île, au large.
+    Yacht {
+        radius: f32,
+        rate: f32,
+        seed: f32,
+    },
     Wing(f32),
     Tube,
     Moustache,
@@ -109,6 +131,26 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
             Transform::from_translation(f + Vec3::Y * y).with_scale(vec3(r, 1.0, r)),
             NotShadowCaster,
             far(140.0),
+        ));
+    }
+
+    // L'horizon : des îles où l'on n'ira pas, mais auxquelles on pense. L'une d'elles a oublié de tomber.
+    for (model, at, scale) in HORIZON {
+        let at = Vec3::from(at);
+        commands.spawn((
+            piece(&library, &paints, model, WHITE, WHITE),
+            Transform::from_translation(at)
+                .with_rotation(Quat::from_rotation_y(facing(at.xz(), Vec2::ZERO)))
+                .with_scale(Vec3::splat(scale)),
+            NotShadowCaster,
+        ));
+    }
+    for (radius, rate, seed) in [(235.0, 0.012, 0.3), (320.0, -0.008, 2.4), (270.0, 0.01, 4.1)] {
+        commands.spawn((
+            piece(&library, &paints, "sailboat", WHITE, WHITE),
+            Transform::from_scale(Vec3::splat(1.5)),
+            Moving::Yacht { radius, rate, seed },
+            NotShadowCaster,
         ));
     }
 
@@ -179,6 +221,12 @@ fn sway(time: Res<Time>, mut fix: ResMut<Fixtures>, mut all: Query<(&mut Transfo
                 at.translation = vec3(center.x + a.sin() * r, height + (a * 1.3).sin() * 2.0, center.y + a.cos() * r);
                 at.rotation = Quat::from_rotation_y(a + PI / 2.0) * Quat::from_rotation_z(-0.35);
             }
+            Moving::Yacht { radius, rate, seed } => {
+                let a = t * rate + seed;
+                at.translation = vec3(a.sin() * radius, (t * 0.9 + seed).sin() * 0.22, a.cos() * radius);
+                let heel = Quat::from_rotation_z(0.1 + (t * 0.7 + seed).sin() * 0.05) * Quat::from_rotation_x((t * 0.9).sin() * 0.03);
+                at.rotation = Quat::from_rotation_y(a + rate.signum() * PI / 2.0) * heel;
+            }
             Moving::Wing(side) => {
                 // Des battements, puis un long vol plané.
                 let flap = smooth(0.2, 0.6, (t * 0.4 + at.translation.x).sin());
@@ -240,6 +288,17 @@ fn breathe(
             s.spin = 0.2;
             specks.add(s);
         }
+    }
+
+    if puff {
+        // Le volcan, au bout de la mer, fume lui aussi.
+        let (_, [x, _, z], scale) = HORIZON[1];
+        let mut s = Speck::new(Sort::Smoke, vec3(x, 62.0 * scale, z), 9.0, 26.0, 0xe9dfe0);
+        s.vel = vec3(1.6, 3.6, 0.6);
+        s.grow = 1.1;
+        s.alpha = 0.2;
+        s.angle = t;
+        specks.add(s);
     }
 
     // Les filets d'eau de la fontaine.

@@ -1,14 +1,19 @@
 //! La caméra, derrière l'épaule.
 
 use bevy::anti_alias::fxaa::Fxaa;
-use bevy::camera::Hdr;
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
-use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
+use bevy::window::PrimaryWindow;
 use world::noise::smooth;
 
+use crate::look::grass::Lawn;
 use crate::look::{Sun, sky};
+use crate::settings::Settings;
 
 /// Où la personne regarde : la direction de l'œil, et ce qu'il suit.
 #[derive(Resource)]
@@ -81,6 +86,7 @@ impl Plugin for EyePlugin {
         app.init_resource::<Eye>()
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(Startup, open)
+            .add_systems(Update, (tune, shrink))
             .add_systems(PostUpdate, place.before(TransformSystems::Propagate));
     }
 }
@@ -108,15 +114,101 @@ fn open(mut commands: Commands) {
             shadow_normal_bias: 1.4,
             ..default()
         },
-        CascadeShadowConfigBuilder {
-            num_cascades: 4,
-            minimum_distance: 0.1,
-            maximum_distance: 150.0,
-            first_cascade_far_bound: 9.0,
-            overlap_proportion: 0.2,
-        }
-        .build(),
+        cascades(4, 150.0),
         Transform::default(),
+    ));
+}
+
+/// Les ombres sont découpées en tranches, de plus en plus grossières avec la distance.
+fn cascades(n: usize, far: f32) -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder {
+        num_cascades: n,
+        minimum_distance: 0.1,
+        maximum_distance: far,
+        first_cascade_far_bound: 9.0,
+        overlap_proportion: 0.2,
+    }
+    .build()
+}
+
+/// La finesse des ombres et de l'herbe, choisie dans les réglages.
+fn tune(
+    set: Res<Settings>,
+    mut lawn: ResMut<Lawn>,
+    mut map: ResMut<DirectionalLightShadowMap>,
+    mut sun: Query<&mut CascadeShadowConfig, With<Sun>>,
+    mut last: Local<Option<u8>>,
+) {
+    if *last == Some(set.image) {
+        return;
+    }
+    let Ok(mut slices) = sun.single_mut() else { return };
+    // Ce que le jeu a déjà en ouvrant.
+    let opening = last.is_none() && set.image == Settings::default().image;
+    *last = Some(set.image);
+    if opening {
+        return;
+    }
+    (*lawn, map.size, *slices) = match set.image {
+        0 => (Lawn { reach: 40.0, dense: 8.0 }, 1024, cascades(2, 60.0)),
+        1 => (Lawn::default(), 2048, cascades(4, 150.0)),
+        _ => (Lawn { reach: 74.0, dense: 13.0 }, 4096, cascades(4, 190.0)),
+    };
+}
+
+/// En image légère, la 3D est calculée aux deux tiers de l'écran puis agrandie : presque tout son prix tient au nombre de points.
+const SMALL: f32 = 2.0 / 3.0;
+
+/// Ce qui montre à l'écran l'image de la 3D calculée en plus petit.
+#[derive(Component)]
+struct Screen;
+
+/// Les textes et les boutons restent nets : ils sont dessinés par-dessus, à la taille de l'écran.
+fn shrink(
+    mut commands: Commands,
+    set: Res<Settings>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut eye: Query<(Entity, &mut Camera, &mut Projection), With<Camera3d>>,
+    screens: Query<Entity, With<Screen>>,
+    mut images: ResMut<Assets<Image>>,
+    mut last: Local<Option<(UVec2, f32)>>,
+) {
+    let (Ok(window), Ok((eye, mut camera, mut lens))) = (window.single(), eye.single_mut()) else { return };
+    let whole = window.physical_size();
+    // Fenêtre réduite dans la barre : plus rien à dessiner.
+    let seen = whole.min_element() > 1;
+    if camera.is_active != seen {
+        camera.is_active = seen;
+    }
+    let small = (set.image == 0).then(|| {
+        let size = (whole.as_vec2() * SMALL).round().as_uvec2();
+        (size, size.y as f32 / window.height())
+    });
+    if !seen || small == *last {
+        return;
+    }
+    *last = small;
+    for e in &screens {
+        commands.entity(e).despawn();
+    }
+    // La caméra ne relit sa cible que si son optique a bougé.
+    lens.set_changed();
+    let Some((size, scale_factor)) = small else {
+        commands.entity(eye).insert((RenderTarget::default(), ShadowFilteringMethod::default()));
+        return;
+    };
+    let handle = images.add(Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None));
+    commands
+        .entity(eye)
+        .insert((RenderTarget::Image(ImageRenderTarget { handle: handle.clone(), scale_factor }), ShadowFilteringMethod::Hardware2x2));
+    // Elle ne voit rien du monde : l'interface, elle, ne connaît pas les calques.
+    commands.spawn((Screen, Camera2d, Camera { order: 1, ..default() }, Msaa::Off, RenderLayers::none()));
+    commands.spawn((
+        Screen,
+        ImageNode::new(handle),
+        Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() },
+        GlobalZIndex(-1),
+        Pickable::IGNORE,
     ));
 }
 

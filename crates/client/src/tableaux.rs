@@ -466,6 +466,7 @@ pub fn stage(commands: &mut Commands, library: &Library, paints: &Paints, t: &Ta
         let mut f = Figure::new(a.looks.child, seed(k));
         (f.stance, f.pace, f.stride, f.gaze) = (a.stance, a.pace, a.stride, a.gaze);
         (f.hat, f.hold, f.talking, f.scarf, f.cape) = (a.hat, a.hold, a.talking, a.scarf, a.cape);
+        f.pack = a.looks.child;
         let at = Transform::from_translation(a.at).with_rotation(yaw(a.yaw) * a.tilt);
         let mut e = commands.spawn((Staged, Wears(a.looks), f, at, Visibility::default()));
         if a.you {

@@ -115,8 +115,9 @@ impl Plugin for StrollPlugin {
 fn arrive(mut commands: Commands, land: Res<Land>) {
     let island = &land.0;
     let at = vec3(3.0, island.ground(3.0, 9.0), 9.0);
-    let body =
-        commands.spawn((Wears(Looks::default()), Figure::new(true, 0.3), Transform::from_translation(at), Visibility::default())).id();
+    let mut figure = Figure::new(true, 0.3);
+    figure.pack = true;
+    let body = commands.spawn((Wears(Looks::default()), figure, Transform::from_translation(at), Visibility::default())).id();
     commands.insert_resource(Solid(Scene::new(island)));
     commands.insert_resource(Hero {
         walker: Walker::new(at, 0.0),

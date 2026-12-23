@@ -175,6 +175,7 @@ fn play(
     (land, party, rod): (Res<Land>, Res<Party>, Res<Rod>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
     buttons: Query<(&Press, &UiGlobalTransform)>,
+    photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = time.delta_secs();
@@ -184,8 +185,8 @@ fn play(
     let begun = std::mem::replace(&mut script.begun, true);
     script.spent += dt;
     let Some(step) = script.left.front().cloned() else {
-        // Laisse aux dernières photos le temps de s'écrire.
-        if script.spent > 1.5 {
+        // Une photo disparaît une fois écrite : sans carte graphique, elle peut prendre une minute.
+        if script.spent > 1.5 && photos.is_empty() {
             exit.write(AppExit::Success);
         }
         return;

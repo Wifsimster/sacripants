@@ -16,3 +16,8 @@
 - **Les événements de l'hôte arrivent avant l'état.** Un client ne suppose jamais l'inverse.
 - **Un nombre reçu du réseau ne sert jamais d'indice sans contrôle** (`game::sane`).
 - **Un essai de non-régression doit d'abord échouer** sans la correction.
+- **Mesurer avant d'alléger.** La première image « légère » coupait ce qui semblait lourd et ne gagnait presque rien.
+  Règle : les temps par passe de la carte graphique d'abord, le réglage ensuite.
+- **Attendre un fait, pas une durée.** « 1,5 s suffisent pour écrire la photo » était vrai ici et faux sur la machine de GitHub.
+- **Simuler la machine de GitHub avant d'y envoyer 45 minutes de compilation** :
+  `WGPU_BACKEND=dx12 WGPU_FORCE_FALLBACK_ADAPTER=1` puis `tools/publication/essai.ps1`.

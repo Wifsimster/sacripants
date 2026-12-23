@@ -1,13 +1,16 @@
 //! Mode de vérification : prend des photos de l'île et s'en va.
 //! `sacripants --shots "place:0,18,180,20,14,0.3; port:..."` : nom, x, z, lacet, tangage, distance, heure.
+//! Une photo nommée `face...` ou `dos...` aligne un enfant par coiffure, pour juger les modèles.
 
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use game::Looks;
 use world::island::CAVE;
 
 use crate::eye::Eye;
 use crate::look::{Hour, Land};
 use crate::menu::{Menu, Page};
+use crate::rig::{Figure, Wears};
 use crate::stroll::Hero;
 
 #[derive(Clone, Debug)]
@@ -34,6 +37,10 @@ pub fn asked() -> Option<Vec<Shot>> {
 
 pub struct ShotsPlugin(pub Vec<Shot>);
 
+/// Un enfant aligné pour la photo.
+#[derive(Component)]
+struct Posing;
+
 #[derive(Resource)]
 struct Todo {
     list: Vec<Shot>,
@@ -57,11 +64,13 @@ fn take(
     mut hour: ResMut<Hour>,
     land: Res<Land>,
     mut hero: ResMut<Hero>,
+    posing: Query<Entity, With<Posing>>,
+    photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(shot) = todo.list.get(todo.k).cloned() else {
         todo.wait += time.delta_secs();
-        if todo.wait > 1.5 {
+        if todo.wait > 1.5 && photos.is_empty() {
             exit.write(AppExit::Success);
         }
         return;
@@ -76,6 +85,23 @@ fn take(
         hero.walker.yaw = shot.yaw + std::f32::consts::PI;
         (eye.yaw, eye.pitch, eye.far, eye.now) = (shot.yaw, shot.pitch, shot.far, shot.far);
         hour.phase = shot.phase;
+        let turned = if shot.name.starts_with("dos") { std::f32::consts::PI } else { 0.0 };
+        let row = turned > 0.0 || shot.name.starts_with("face");
+        commands.entity(hero.body).insert(if row { Visibility::Hidden } else { Visibility::Inherited });
+        for e in &posing {
+            commands.entity(e).despawn();
+        }
+        if row {
+            for k in 0..8u8 {
+                let at = hero.walker.at + Quat::from_rotation_y(shot.yaw) * vec3((k as f32 - 3.5) * 0.95, 0.0, -0.9);
+                let looks = Looks { skin: k % 6, hair: k, hair_color: k, cloth: k, torso: k % 3, beard: false, child: true };
+                let mut f = Figure::new(true, k as f32 / 8.0);
+                f.pack = true;
+                let place =
+                    Transform::from_xyz(at.x, land.0.ground(at.x, at.z), at.z).with_rotation(Quat::from_rotation_y(shot.yaw + turned));
+                commands.spawn((Posing, Wears(looks), f, place, Visibility::default()));
+            }
+        }
         todo.wait = 0.0;
         todo.spent.clear();
         return;
@@ -117,6 +143,7 @@ fn leaf(
     let ready = if *k == 0 { 6.0 } else { 2.4 };
     if *spent > ready && !*shot {
         *shot = true;
+        std::fs::create_dir_all("captures").ok();
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/page{k}-{:?}.png", menu.page)));
     }
     // La page ne tourne qu'une fois la photo prise.
