@@ -34,6 +34,7 @@ impl Game {
                 if let Some(p) = self.player_mut(id) {
                     (p.info.name, p.info.looks) = (name, looks);
                 }
+                self.resign(id);
                 return;
             }
             Act::Answer(k) => return self.answer(id, k),
@@ -55,6 +56,8 @@ impl Game {
                 }
                 return;
             }
+            Act::Score { game, points, tag } => return self.score(id, game, points, &tag),
+            Act::Mail(text) => return self.mail(id, &text),
             Act::Wiggle => return self.wiggle(id),
             Act::Found(k) => {
                 if matches!(k as usize, secret::KONAMI | secret::MOON) {
@@ -727,7 +730,12 @@ impl Game {
             }
             Place::Secret(k) if (k as usize) < SECRETS.len() => {
                 let k = k as usize;
-                self.read(id, k);
+                // Une borne allumée se passe de commentaire : le joueur a déjà l'écran sous les yeux.
+                if records::is_screen(k) {
+                    self.wink(id, k)
+                } else {
+                    self.read(id, k)
+                }
                 match k {
                     secret::PHONE_BOX => self.vworp(Some(id)),
                     secret::RABBIT => {

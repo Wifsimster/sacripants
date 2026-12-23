@@ -101,9 +101,13 @@ main ; la note « ♪ » n'existe pas dans la police.
 - [x] L'étal de la marchande de légumes
 
 **Lot « écrans »** (branche `ecrans`)
-- [ ] La borne d'arcade : de vrais jeux, en plein écran
-- [ ] Le Minitel en plein écran : services, jeux, et des sites comme à l'époque
-- [ ] Le Rubik's Cube, jouable pour de vrai
+- [x] La borne d'arcade : de vrais jeux, en plein écran
+- [x] Le Minitel en plein écran : services, jeux, et des sites comme à l'époque
+- [x] Le Rubik's Cube, jouable pour de vrai
+
+Vérifié dans le vrai jeu : une partie à la borne, le 3615 METEO, le cube, et une épreuve éclair qui prévient puis referme
+l'écran. Trouvé en jouant : un villageois planté devant le Minitel prenait la touche E pour lui. Les bips n'ont pas pu être
+écoutés ici, et la difficulté des sept jeux reste à juger par de vrais joueurs.
 
 **Lot « commandes »**
 - [ ] La manette Xbox, les touches au choix dans le menu, la sensibilité de la souris

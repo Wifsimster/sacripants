@@ -18,6 +18,7 @@ pub mod pranks;
 mod props;
 mod quiz;
 pub mod radio;
+pub mod records;
 pub mod roads;
 pub mod robot;
 mod sane;
@@ -36,11 +37,12 @@ pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
 pub use pranks::{PRANKS, Prank};
 pub use radio::{CASSETTES, STATIONS, Station, program};
+pub use records::Record;
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -458,6 +460,14 @@ pub enum Act {
     /// Règle l'autoradio, en main ou posé là, sur ce programme.
     Tune(BodyId, u8),
     Looks(String, Looks),
+    /// Une partie finie à la borne, au démineur ou au cube.
+    Score {
+        game: u8,
+        points: u32,
+        tag: String,
+    },
+    /// Un mot sur la messagerie du Minitel.
+    Mail(String),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
     /// Réservé à l'hôte : passe à la suite de cette journée-là. Demandé deux fois trop vite, n'agit qu'une fois.
@@ -704,6 +714,8 @@ pub struct State {
     pub race: Option<(PlayerId, f32)>,
     /// Plus grosse prise du jour.
     pub best_fish: Option<(PlayerId, Fish)>,
+    /// Les records des écrans : par jeu, puis du meilleur au moins bon.
+    pub records: Vec<Record>,
 }
 
 impl State {
@@ -1018,6 +1030,17 @@ pub enum Event {
         player: PlayerId,
         at: [f32; 3],
         crushed: bool,
+    },
+    /// Un record de la borne, du démineur ou du cube vient de tomber.
+    Record {
+        player: PlayerId,
+        game: u8,
+        points: u32,
+    },
+    /// Un message sur la messagerie du Minitel.
+    Mail {
+        player: PlayerId,
+        text: String,
     },
     Joined(PlayerId),
     Left(PlayerId),

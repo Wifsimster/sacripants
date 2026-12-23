@@ -10,6 +10,7 @@ use world::Island;
 use world::island::DEEP;
 use world::noise::{Dice, smooth};
 
+use super::bips::screened;
 use super::radio::Boombox;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
@@ -282,6 +283,8 @@ struct Stand {
     playing: bool,
     /// Une pause plus ou moins longue entre deux airs.
     turns: u32,
+    /// De 0 à 1 : un écran allumé la couvre.
+    under: f32,
 }
 
 /// Quel air convient au moment.
@@ -317,8 +320,9 @@ fn conduct(
         let calm = stand.tune.is_some() && strolling;
         (stand.tune, stand.playing, stand.rest) = (want, false, now + if calm { 2.5 } else { 0.0 });
     }
-    // Près de l'autoradio, l'orchestre se tait.
-    let master = gain(set.music) * 0.8 * (1.0 - boombox.over);
+    // Près de l'autoradio, l'orchestre se tait ; devant un écran, il passe à l'arrière-plan.
+    stand.under += (screened(&hud) as u8 as f32 - stand.under) * (1.0 - (-3.0 * dt).exp());
+    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over);
     let mut playing = false;
     for (e, mut song, sink) in &mut all {
         let on = Some(song.tune) == want;

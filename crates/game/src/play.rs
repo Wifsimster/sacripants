@@ -128,6 +128,11 @@ pub struct Player {
     pub(crate) tally: Tally,
     /// Points gagnés par épreuve éclair, remis à zéro à chacune.
     pub(crate) flash: u32,
+    /// Pas de nouveau score, ni de nouveau message, avant ces instants.
+    pub(crate) scored: f32,
+    pub(crate) mailed: f32,
+    /// La borne essayée, puis le cube rangé : un bit chacun.
+    pub(crate) toys: u8,
 }
 
 impl Player {
@@ -199,6 +204,8 @@ pub struct Game {
     pub(crate) holes: Vec<(Vec3, f32)>,
     pub(crate) race_best: Option<(PlayerId, f32)>,
     pub(crate) best_fish: Option<(PlayerId, Fish)>,
+    /// Avec à qui ils sont : un nom, cela se change.
+    pub(crate) records: Vec<([u8; 16], Record)>,
     /// Où un banc de poissons peut s'installer, et quand le prochain déménage.
     pub(crate) shoal_spots: Vec<Vec2>,
     pub(crate) shoal_next: f32,
@@ -313,6 +320,7 @@ impl Game {
             tuned: -9.0,
             race_best: None,
             best_fish: None,
+            records: vec![],
             shoal_spots,
             shoal_next: 0.0,
             firsts: 0,
@@ -368,6 +376,7 @@ impl Game {
             p.info.name = name;
             p.info.looks = looks;
             let (at, yaw) = (p.at, p.yaw);
+            self.resign(id);
             // Un jeu relancé ne sait plus rien du combat en cours.
             self.stow(id);
             self.tell(To::All, Event::Joined(id));
@@ -460,6 +469,9 @@ impl Game {
             resting: 0.0,
             tally: Tally::default(),
             flash: 0,
+            scored: 0.0,
+            mailed: 0.0,
+            toys: 0,
         });
         self.players.sort_by_key(|p| p.info.id);
         self.tell(To::All, Event::Joined(id));
@@ -491,6 +503,7 @@ impl Game {
         self.let_go(id);
         if let Some(k) = self.players.iter().position(|p| p.info.id == id) {
             let p = self.players.remove(k);
+            self.records.retain(|r| r.0 != p.token);
             self.scene.world.remove_body(p.body);
         }
     }
@@ -705,7 +718,7 @@ impl Game {
             (p.over, p.riddled, p.sun, p.resting) = (None, [0.0; 2], 0.0, 0.0);
             (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
-            (p.grace, p.hoard, p.carps) = (0.0, false, 0);
+            (p.grace, p.hoard, p.carps, p.toys) = (0.0, false, 0, 0);
             p.knocks.clear();
             p.tally = Tally::default();
             let a = id as f32 / 8.0 * TAU + 0.6;
@@ -923,6 +936,7 @@ impl Game {
             flash: self.flash.as_ref().map(|f| self.flash_info(f)),
             race: self.race_best,
             best_fish: self.best_fish,
+            records: self.records.iter().map(|r| r.1.clone()).collect(),
         }
     }
 

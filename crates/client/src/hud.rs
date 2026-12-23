@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use arcade::Feat;
 use bevy::prelude::*;
 use game::play::{EVENING, MORNING};
 use game::{
@@ -10,6 +11,7 @@ use game::{
 };
 use net::Status;
 
+use crate::gala::Gala;
 use crate::look::Land;
 use crate::menu::{Menu, Page, escape};
 use crate::pages::{Dial, PAGES, Sheet};
@@ -47,6 +49,11 @@ pub enum Slot {
     Gala,
     /// Combien de secondes avant la prochaine journée.
     Next,
+    /// Les écrans : l'image, son meuble, ce qui bouge autour, et ce qui se passe dehors.
+    Screen,
+    Frame,
+    Dash,
+    Banner,
 }
 
 /// Ce qui est à l'écran, et de quoi savoir si c'est encore juste.
@@ -102,6 +109,8 @@ pub struct Hud {
     offers: [Option<Offer>; 3],
     zone: (&'static str, f32),
     spade: Option<Spade>,
+    /// Devant un écran, Entrée sert à jouer. Quand on nous en arrache, elle ne lance rien avant cet instant.
+    calm: f32,
 }
 
 /// Le dernier coup de pelle : chaud ou froid, ce qui est sorti, et jusqu'à quand le dire.
@@ -126,6 +135,7 @@ impl FromWorld for Hud {
             offers: [const { None }; 3],
             zone: ("", -9.0),
             spade: None,
+            calm: 0.0,
         }
     }
 }
@@ -145,7 +155,12 @@ impl Hud {
             Some(Sheet::Map) => 1,
             Some(Sheet::Dial(_)) => 2,
             Some(Sheet::Book(n)) => 3 + *n as u8,
+            Some(Sheet::Screen(k)) => 100 + *k,
         }
+    }
+    /// Un mot au milieu de l'écran, le temps de le lire.
+    pub fn say(&mut self, text: &str, now: f32) {
+        self.notice = Some((text.into(), now + 2.6 + text.chars().count() as f32 * 0.045));
     }
     /// Tout oublier, sauf la durée choisie.
     fn clear(&mut self) {
@@ -336,7 +351,15 @@ fn hear(
             Event::Joined(id) if *id == me => hud.chased.clear(),
             Event::Joined(id) => toast(&format!("{} arrive !", party.name(*id)), "", 0, PAPER, false),
             Event::Left(id) => toast(&format!("{} s'en va", party.name(*id)), "", 0, PAPER, false),
-            Event::Notice(text) => hud.notice = Some((text.clone(), now + 2.6 + text.chars().count() as f32 * 0.045)),
+            Event::Notice(text) => hud.say(text, now),
+            Event::Record { player, game, points } => {
+                let Some(feat) = Feat::from_u8(*game) else { continue };
+                let who = if *player == me { "Record battu".into() } else { format!("{} bat un record", party.name(*player)) };
+                toast(&format!("{who} : {}", feat.name()), &feat.show(*points), 0, PAPER, false);
+            }
+            Event::Mail { player, .. } if *player != me => {
+                toast(&format!("{} écrit sur le 3615 AMIS", party.name(*player)), "", 0, PAPER, false)
+            }
             Event::Read { title, text } => hud.read = Some((title.clone(), text.clone(), now + 5.0 + text.chars().count() as f32 * 0.05)),
             Event::Ask(ask) => {
                 (hud.ask, hud.told, hud.read) = (Some(Question { ask: ask.clone(), since: now, chosen: None }), None, None);
@@ -411,11 +434,15 @@ fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query
 
 /// Touches de l'interface, et ce qu'on peut faire là où l'on est.
 pub fn decide(
-    keys: Res<ButtonInput<KeyCode>>,
+    (time, keys, podium): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Gala>),
     (party, land, hero): (Res<Party>, Res<Land>, Res<Hero>),
     (mut menu, mut hud, mut focus): (ResMut<Menu>, ResMut<Hud>, ResMut<Focus>),
 ) {
     let hud = &mut *hud;
+    let now = time.elapsed_secs();
+    if matches!(hud.sheet, Some(Sheet::Screen(_))) {
+        hud.calm = now + 1.2;
+    }
     let on = shown(&menu, &party);
     let gala = matches!(party.stage(), Some(Stage::Ceremony(_)));
     if !on || gala {
@@ -424,6 +451,7 @@ pub fn decide(
     if on
         && gala
         && party.host
+        && podium.feast()
         && keys.just_pressed(KeyCode::Enter)
         && let Some(day) = party.state.as_ref().map(|s| s.day)
     {
@@ -434,10 +462,12 @@ pub fn decide(
         if hit(KeyCode::Escape) {
             hud.sheet = None;
         }
-        if hit(KeyCode::Tab) {
+        // Devant un écran, le clavier lui appartient.
+        let screen = matches!(hud.sheet, Some(Sheet::Screen(_)));
+        if hit(KeyCode::Tab) && !screen {
             hud.sheet = if matches!(hud.sheet, Some(Sheet::Book(_))) { None } else { Some(Sheet::Book(0)) };
         }
-        if hit(KeyCode::KeyC) {
+        if hit(KeyCode::KeyC) && !screen {
             hud.sheet = if matches!(hud.sheet, Some(Sheet::Map)) { None } else { Some(Sheet::Map) };
         }
         if let Some(Sheet::Book(page)) = &mut hud.sheet {
@@ -445,7 +475,7 @@ pub fn decide(
                 + (PAGES - 1) * keys.any_just_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) as usize;
             *page = (*page + step) % PAGES;
         }
-        if party.host && party.stage() == Some(&Stage::Lobby) && hud.sheet.is_none() {
+        if party.host && party.stage() == Some(&Stage::Lobby) && hud.sheet.is_none() && now > hud.calm {
             if hit(KeyCode::Enter) {
                 party.act(Act::Start(hud.minutes));
             }
@@ -453,7 +483,7 @@ pub fn decide(
                 hud.minutes = LENGTHS[(LENGTHS.iter().position(|m| *m == hud.minutes).unwrap_or(0) + 1) % LENGTHS.len()];
             }
         }
-        if let Some(q) = &mut hud.ask {
+        if let Some(q) = hud.ask.as_mut().filter(|_| !screen) {
             let digits = [
                 (KeyCode::Digit1, KeyCode::Numpad1),
                 (KeyCode::Digit2, KeyCode::Numpad2),
@@ -484,6 +514,11 @@ pub fn decide(
                             let signs = known.map_or(vec![], |s| s.fixtures.address.iter().copied().chain([0]).collect());
                             hud.sheet = Some(Sheet::Dial(Dial { desk: *k, signs }));
                         }
+                        // L'hôte compte le clin d'œil ; l'écran, lui, s'allume ici.
+                        Act::Use(Place::Secret(k)) if game::records::is_screen(*k as usize) => {
+                            party.act(o.act.clone());
+                            hud.sheet = Some(Sheet::Screen(*k));
+                        }
                         // Tenir E, c'est viser : `rod.rs` s'en occupe.
                         Act::Cast { .. } => {}
                         act => party.act(act.clone()),
@@ -507,7 +542,7 @@ pub fn decide(
     }
     let want = Focus {
         busy: hud.sheet.is_some(),
-        pointer: matches!(hud.sheet, Some(Sheet::Dial(_))),
+        pointer: matches!(hud.sheet, Some(Sheet::Dial(_) | Sheet::Screen(_))),
         asked: hud.ask.as_ref().is_some_and(|q| q.chosen.is_none()),
     };
     if *focus != want {

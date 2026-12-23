@@ -37,6 +37,8 @@ pub enum Sheet {
     Book(usize),
     Map,
     Dial(Dial),
+    /// La borne, le Minitel ou le cube, en plein écran, par leur numéro : `screens` s'en occupe.
+    Screen(u8),
 }
 
 /// Pages du carnet : deux de bêtises, les clins d'œil, et la pêche.
@@ -527,7 +529,7 @@ fn sheets(
     (hud, set): (Res<Hud>, Res<Settings>),
     mut regions: ResMut<Regions>,
 ) {
-    let open = hud.sheet.as_ref().filter(|_| shown(&menu, &party));
+    let open = hud.sheet.as_ref().filter(|s| shown(&menu, &party) && !matches!(s, Sheet::Screen(_)));
     let (state, me) = (party.state.as_ref(), party.me());
     let want = open.map(|s| match s {
         Sheet::Book(k) => format!("carnet{k}{:?}", me.map(|m| (m.pranks, m.secrets, m.fish))),
@@ -537,6 +539,7 @@ fn sheets(
             let more = state.map(|s| (s.fixtures.stars, s.fixtures.signs, s.race, s.flash.as_ref().and_then(|f| f.target)));
             format!("carte{who:?}{more:?}")
         }
+        Sheet::Screen(_) => String::new(),
     });
     regions.keep(&mut commands, Slot::Sheet, want, |commands, _| {
         let node = Node {
@@ -554,6 +557,7 @@ fn sheets(
                     Sheet::Book(k) => book(p, &fonts, *k, me, &set.catches),
                     Sheet::Map => map(p, &fonts, &land, &chart, state, party.me as BodyId),
                     Sheet::Dial(d) => dial(p, &fonts, d, state),
+                    Sheet::Screen(_) => {}
                 }
             })
             .id()

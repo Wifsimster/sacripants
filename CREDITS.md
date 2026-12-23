@@ -10,6 +10,8 @@
 | Le bruit de la mer | [Waves.ogg](https://commons.wikimedia.org/wiki/File:Waves.ogg), enregistré au bord du lac Ontario par Dsw4, domaine public |
 | Radios de l'autoradio | flux publics de [FIP](https://www.radiofrance.fr/fip), une chaîne de Radio France, captés en direct par chaque joueur et jamais enregistrés ; Radio France n'est pas liée au jeu |
 | Décodage du MP3 | [Symphonia](https://github.com/pdeljanov/Symphonia), licence MPL 2.0 |
+
+| Jeux de la borne, Minitel, sites de 1997, polices à points | dessinés et écrits pour le jeu, par le code (`crates/arcade`) ; aucun service ni site réel n'est repris |
 | Questions de culture | faits tirés de [Wikidata](https://www.wikidata.org), licence CC0 |
 | Police des titres | [Lilita One](https://fonts.google.com/specimen/Lilita+One), licence SIL OFL 1.1 (`OFL-LilitaOne.txt`) |
 | Police des textes | [Fredoka](https://fonts.google.com/specimen/Fredoka), licence SIL OFL 1.1 (`OFL-Fredoka.txt`) |

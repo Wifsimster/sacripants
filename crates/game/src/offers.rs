@@ -263,8 +263,12 @@ pub fn offers(v: &View) -> Vec<Offer> {
         };
         let Some(label) = label else { continue };
         let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
-        // Une porte se fait oublier devant tout le reste.
-        let rank = d + if matches!(place, Place::Door(_)) { 1.5 } else { 0.0 };
+        // Une porte se fait oublier devant tout le reste. Un écran, lui, passe avant le villageois qui traîne devant.
+        let rank = d + match place {
+            Place::Door(_) => 1.5,
+            Place::Secret(k) if records::is_screen(k as usize) => -1.0,
+            _ => 0.0,
+        };
         add(key, rank, label, Act::Use(place), at);
     }
     let phone = Place::Secret(secret::PHONE_BOX as u8);
