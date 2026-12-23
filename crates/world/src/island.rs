@@ -201,6 +201,10 @@ const PEAKS: [(f32, f32, f32, f32); 4] =
 pub const DEEP: f32 = -20.0;
 /// La grotte oubliée, sous la montagne. On n'y vient que par l'anneau.
 pub const CAVE: Vec3 = vec3(-68.0, -60.0, -58.0);
+/// Une pièce qui n'est sur aucun plan, encore plus loin. Son milieu, au sol.
+pub const ROOM: Vec3 = vec3(68.0, -60.0, -58.0);
+/// Les trois anneaux : la plage, la grotte, et celui dont personne ne parle.
+pub const RINGS: [&str; 3] = ["anneauA", "anneauB", "anneauC"];
 /// Ses cristaux : x, z, échelle, couleur. Ils éclairent aussi les parois.
 pub const CRYSTALS: [(f32, f32, f32, u32); 8] = [
     (-10.5, -6.0, 1.5, 0x5cd8ff),
@@ -851,6 +855,22 @@ fn plan() -> Plan {
     p.below("caveArt", -12.6, 2.0, -1.0, art, 1.0);
     p.below("caveRope", 9.5, 9.0, -1.5, 0.0, 1.0).solid = Solid::None;
     p.below("chestBase", -3.4, 0.0, 11.2, 2.8, 1.0).solid = Solid::Hull;
+    let slab = facing(vec2(-4.4, -5.2), vec2(-0.6, 0.0));
+    p.below("rapStone", -4.4, 0.0, -5.2, slab, 1.0).solid = Solid::Hull;
+    p.spot("dalle", CAVE.x - 4.4, CAVE.z - 5.2, slab, floor);
+    // La pièce : l'anneau au fond, le mur des noms en face, un point sur un socle, et le livre d'or.
+    for (model, x, z, yaw, solid) in [
+        ("secretRoom", 0.0, 0.0, 0.0, Solid::Mesh),
+        ("ringGate", 0.0, -4.6, 0.0, Solid::Mesh),
+        ("plinth", 0.0, 1.6, 0.0, Solid::Hull),
+        ("lectern", 3.3, 3.4, PI + 0.5, Solid::Hull),
+    ] {
+        p.put(model, ROOM.x + x, ROOM.z + z, yaw, 1.0).solid = solid;
+        p.lift(ROOM.y);
+    }
+    p.spot("anneauC", ROOM.x, ROOM.z - 4.6, 0.0, ROOM.y);
+    p.spot("point", ROOM.x, ROOM.z + 1.6, 0.0, ROOM.y);
+    p.spot("livre", ROOM.x + 3.3, ROOM.z + 3.4, PI + 0.5, ROOM.y);
     p.spot("peintures", CAVE.x - 11.4, CAVE.z - 0.9, art, floor);
     p.spot("corde", CAVE.x + 9.5, CAVE.z - 1.5, 0.0, floor);
     p.spot("coffre", CAVE.x - 3.4, CAVE.z + 11.2, 2.8, floor);
@@ -1016,7 +1036,8 @@ impl Island {
                 Zone { name: "L'Îlot du souvenir", at: vec2(58.0, 136.0), radius: 18.0 },
                 Zone { name: "Le Bois du nord", at: vec2(-8.0, -84.0), radius: 46.0 },
                 Zone { name: "Le Village", at: Vec2::ZERO, radius: 60.0 },
-                // Toujours la dernière : on n'y est que sous terre.
+                // Toujours les deux dernières : on n'y est que sous terre.
+                Zone { name: "Une pièce qui n'existe pas", at: vec2(ROOM.x, ROOM.z), radius: 12.0 },
                 Zone { name: "La Grotte oubliée", at: vec2(CAVE.x, CAVE.z), radius: 17.0 },
             ],
             shape: vec![],
@@ -1188,14 +1209,14 @@ impl Island {
         self.spots.get(&format!("{name}{k}")).copied().unwrap_or(Spot { at: Vec3::ZERO, yaw: 0.0 })
     }
     pub fn zone(&self, at: Vec3) -> Option<&Zone> {
-        if at.y < DEEP {
-            return match () {
-                _ if beyond::in_rush(at) => None,
-                _ if beyond::in_room(at) => Some(&beyond::LATER),
-                _ => self.zones.last(),
-            };
+        if beyond::in_rush(at) {
+            return None;
         }
-        self.zones[..self.zones.len() - 1].iter().find(|z| z.at.distance(vec2(at.x, at.z)) < z.radius)
+        if beyond::in_room(at) {
+            return Some(&beyond::LATER);
+        }
+        let (above, below) = self.zones.split_at(self.zones.len() - 2);
+        if at.y < DEEP { below } else { above }.iter().find(|z| z.at.distance(vec2(at.x, at.z)) < z.radius)
     }
     /// Distance au bord du chemin le plus proche ; négative dessus.
     pub fn path_distance(&self, p: Vec2) -> f32 {

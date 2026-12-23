@@ -5,15 +5,16 @@ use std::f32::consts::{PI, TAU};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorOptions, PrimaryWindow};
-use game::{Act, BodyId, Event, FOLK, FlashKind, Fx, Hat, Item, Motion, Ring, Seat, Shot, Stage, secret, secrets};
+use game::{Act, BodyId, Event, FOLK, FlashKind, Fx, Hat, Item, Motion, Seat, Shot, Stage, secret, secrets};
 use world::drive::{Drive, Steer};
-use world::island::DEEP;
+use world::island::{DEEP, RINGS};
 use world::phys::RUN;
 use world::rapier::prelude::QueryFilter;
 use world::{Did, Intent, Island, Repose, Scene, Walker};
 
 use crate::circuit::{self, Start};
 use crate::controls::{Controls, Deed};
+use crate::eggs::ring::{Voyage, short_of_a_veil};
 use crate::eye::Eye;
 use crate::hud::decide;
 use crate::karts::Tow;
@@ -453,7 +454,7 @@ fn steer(
     (time, keys, controls): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Controls>),
     (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
     (mut hero, mut eye, mut specks, mut toys): (ResMut<Hero>, ResMut<Eye>, ResMut<Specks>, ResMut<Toys>),
-    (mut hour, rod, mut play): (ResMut<Hour>, Res<Rod>, MessageWriter<Play>),
+    (mut hour, rod, mut voyage, mut play): (ResMut<Hour>, Res<Rod>, ResMut<Voyage>, MessageWriter<Play>),
     mut bodies: Query<(&mut Transform, &mut Figure)>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.1));
@@ -492,7 +493,7 @@ fn steer(
     let by = me.as_ref().and_then(|m| m.by);
     // Une poule au-dessus de la tête, ou un parapluie : on plane.
     let hen = item.is_some_and(Item::lifts);
-    let frozen = fx == Some(Fx::Snowman);
+    let frozen = fx == Some(Fx::Snowman) || voyage.away();
 
     // S'installer et se relever : l'hôte décide du début, on décide de la fin.
     match (me.as_ref().and_then(|m| m.seat), hero.seat) {
@@ -779,8 +780,9 @@ fn steer(
     if let Some(k) = through(&land.0, &party, w.at) {
         if !std::mem::replace(&mut hero.crossed, true) {
             party.act(Act::Cross(k));
+            *voyage = Voyage::Away(now);
         }
-    } else if ["anneauA", "anneauB"].iter().all(|n| land.0.spot(n).at.distance(w.at) > 1.9) {
+    } else if RINGS.iter().all(|n| land.0.spot(n).at.distance(w.at) > 1.9) {
         hero.crossed = false;
     }
     stare(&eye, &mut hour, &party, &mut hero.moon, now, dt);
@@ -883,6 +885,8 @@ fn steer(
     // Canne en main, on regarde par-dessus l'épaule : sa propre tête cacherait le bouchon.
     let aside = if me.as_ref().is_some_and(|m| m.rod) { vec3(-eye.ahead().y, 0.35, eye.ahead().x) * 1.15 } else { Vec3::ZERO };
     follow(&mut eye, &land.0, &solid.0, w.at + Vec3::Y * up + aside, far, sliding || rolling, dt);
+    // Le voile d'un anneau arrête l'œil comme un mur : d'un coup.
+    eye.now = short_of_a_veil(&land.0, party.state.as_ref().map(|s| &s.fixtures), &eye, eye.now);
 }
 
 /// L'œil suit avec souplesse, sans jamais passer à travers un mur.
@@ -911,15 +915,12 @@ fn follow(eye: &mut Eye, island: &Island, scene: &Scene, goal: Vec3, far: f32, f
 /// Dans le voile de quel anneau ouvert se trouve-t-on ?
 fn through(island: &Island, party: &Party, at: Vec3) -> Option<u8> {
     let fix = &party.state.as_ref()?.fixtures;
-    if !matches!(fix.ring, Ring::Open { .. }) {
-        return None;
-    }
-    let k = ["anneauA", "anneauB"].iter().position(|name| {
+    let k = RINGS.iter().position(|name| {
         let ring = island.spot(name);
         let gap = at - ring.at;
         gap.length() < 1.7 && gap.dot(ring.ahead()).abs() < 0.4
-    })?;
-    (!fix.iris[k]).then_some(k as u8)
+    })? as u8;
+    (fix.leads(k).is_some() && !fix.shut(k)).then_some(k)
 }
 
 /// À force de fixer la lune, elle cligne de l'œil.
@@ -972,7 +973,7 @@ fn aim(party: &Party, from: Vec3, look: Vec3, shot: Shot) -> Vec3 {
 fn hands(
     time: Res<Time>,
     controls: Res<Controls>,
-    (party, focus): (Res<Party>, Res<Focus>),
+    (party, focus, voyage): (Res<Party>, Res<Focus>, Res<Voyage>),
     eye: Res<Eye>,
     mut hero: ResMut<Hero>,
     mut specks: ResMut<Specks>,
@@ -993,7 +994,8 @@ fn hands(
         && me.ride.is_none()
         && hero.seat.is_none()
         && !me.rod
-        && me.fx != Some(Fx::Snowman);
+        && me.fx != Some(Fx::Snowman)
+        && !voyage.away();
     if !free {
         (hero.power, hero.glow, hero.spade) = (None, 0.0, None);
         return;

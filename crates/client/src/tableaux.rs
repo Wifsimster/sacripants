@@ -254,6 +254,7 @@ fn ring(island: &Island) -> Tableau {
     let y0 = gate.yaw;
     let middle = gate.at + Vec3::Y * 2.15;
     let mut props = vec![prop("ringPool", middle, yaw(y0), 1.0), prop("ringTrack", middle, yaw(y0) * Quat::from_rotation_z(0.35), 1.0)];
+    props.extend((0..9).map(|k| prop("ringJaw", middle, yaw(y0) * Quat::from_rotation_z(k as f32 * PI * 2.0 / 9.0), 1.0)));
     // Sept chevrons allumés sur neuf : les deux du bas restent éteints.
     for k in [0, 1, 2, 3, 6, 7, 8] {
         props.push(prop("ringLight", middle, yaw(y0) * Quat::from_rotation_z(k as f32 * PI * 2.0 / 9.0), 1.0));

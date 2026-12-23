@@ -188,7 +188,6 @@ impl Game {
     pub(crate) fn wonder(&mut self) {
         self.mind_questions();
         self.mind_eggs();
-        self.mind_ring();
         self.mind_angling();
         self.mind_simon();
         self.mind_boulder();
@@ -201,98 +200,6 @@ impl Game {
         }
         if self.tick % 40 == 0 {
             self.mind_unseen();
-        }
-    }
-
-    fn mind_ring(&mut self) {
-        let since = |t: u32| (self.tick - t) as f32 * STEP;
-        match self.fix.ring {
-            Ring::Dialing { since: t, good } if since(t) >= Ring::DIAL => {
-                if !good {
-                    self.fix.ring = Ring::Shut;
-                    if let Some(id) = self.dialer {
-                        self.tell(
-                            To::One(id),
-                            Event::Notice("Le septième chevron ne s'enclenche pas. Mauvaise adresse, ou mauvais ordre.".into()),
-                        );
-                    }
-                    return;
-                }
-                self.fix.ring = Ring::Open { since: self.tick };
-                let first = !std::mem::replace(&mut self.fix.known, true);
-                self.tell(To::All, Event::Vortex);
-                if first && let Some(id) = self.dialer {
-                    self.reward(id, 400, "L'anneau est ouvert");
-                    for p in self.online().into_iter().filter(|p| *p != id) {
-                        self.reward(p, 120, "L'anneau est ouvert");
-                    }
-                    self.tell(To::All, Event::Notice("Chevron sept, enclenché ! L'anneau est ouvert.".into()));
-                }
-                // Personne ne reste planté devant un vortex.
-                for (k, name) in ["anneauA", "anneauB"].into_iter().enumerate() {
-                    let ring = self.island.spot(name);
-                    if self.fix.iris[k] {
-                        continue;
-                    }
-                    let blown: Vec<_> = self
-                        .players
-                        .iter()
-                        .filter(|p| p.info.online && p.info.by.is_none())
-                        .filter(|p| {
-                            let gap = p.at - ring.at;
-                            let along = gap.dot(ring.ahead());
-                            (0.0..5.5).contains(&along) && (gap - ring.ahead() * along).with_y(0.0).length() < 2.2 && gap.y.abs() < 4.0
-                        })
-                        .map(|p| p.info.id)
-                        .collect();
-                    for id in blown {
-                        let out = ring.ahead();
-                        self.fling(id, vec3(out.x * 16.0, 8.0, out.z * 16.0), 1.4, None);
-                    }
-                }
-            }
-            Ring::Open { since: t } => {
-                if since(t) >= Ring::OPEN {
-                    self.fix.ring = Ring::Shut;
-                    return;
-                }
-                self.props_through();
-            }
-            _ => {}
-        }
-    }
-
-    /// Les moutons, citrouilles et autres voyageurs sans bagages.
-    fn props_through(&mut self) {
-        let names = ["anneauA", "anneauB"];
-        for k in 0..2 {
-            let (here, there) = (self.island.spot(names[k]), self.island.spot(names[1 - k]));
-            let ahead = here.ahead();
-            let through: Vec<_> = self
-                .props
-                .iter()
-                .filter(|p| p.there() && p.holder.is_none() && !p.pinned && !p.ridden)
-                .filter(|p| {
-                    let (a, b) = ((p.was - here.at).dot(ahead), (p.at - here.at).dot(ahead));
-                    let side = (p.at - here.at - ahead * b).with_y(0.0).length();
-                    a * b <= 0.0 && a != b && side < 1.9 && (p.at.y - here.at.y - 2.15).abs() < 2.3 && p.was.distance(p.at) < 3.0
-                })
-                .map(|p| (p.id, p.body))
-                .collect();
-            for (id, body) in through {
-                let speed = flat(self.scene.world.bodies[body].linvel()).length().max(3.0);
-                self.tell(To::All, Event::Cross { at: (here.at + Vec3::Y * 1.4).to_array() });
-                if self.fix.iris[1 - k] {
-                    self.tell(To::All, Event::Bong { ring: 1 - k as u8 });
-                    self.vanish(id, 20.0);
-                    continue;
-                }
-                let out = there.ahead();
-                let at = there.local(0.0, 1.0, 0.9);
-                let by = self.prop(id).and_then(|p| p.last).map(|l| l.0);
-                self.release_at(id, at, vec3(out.x * speed, 1.5, out.z * speed), there.yaw, by);
-                self.tell(To::All, Event::Cross { at: at.to_array() });
-            }
         }
     }
 
@@ -575,12 +482,8 @@ impl Game {
         if v.length() < 2.0 {
             return;
         }
-        let hit: Vec<_> = self
-            .players
-            .iter()
-            .filter(|p| p.info.online && p.info.by.is_none() && now > p.stun && p.chest().distance(at) < 1.95)
-            .map(|p| p.info.id)
-            .collect();
+        let hit: Vec<_> =
+            self.players.iter().filter(|p| p.there() && now > p.stun && p.chest().distance(at) < 1.95).map(|p| p.info.id).collect();
         for id in hit {
             let out = flat(v).normalize_or(Vec2::Y);
             self.fling(id, vec3(out.x * 12.0, 8.0, out.y * 12.0), 1.0, None);

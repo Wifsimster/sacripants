@@ -301,6 +301,7 @@ impl Game {
             self.pin();
         }
         self.spawn(Item::Idol, s("idole").at, 0.8);
+        self.spawn(Item::Dot, s("point").at + Vec3::Y * 0.95, 0.0);
         // Les bêtes.
         let pen = s("enclos").at;
         for k in 0..6 {
@@ -705,6 +706,9 @@ impl Game {
                 p.top = p.at.y;
                 // Une bête que l'on monte suit son cavalier : elle ne tombe pas à chaque pas.
                 let ridden = self.players.iter().any(|q| q.info.ride == Some(id));
+                if flying.is_some() {
+                    self.knock_on_iris(at);
+                }
                 if jolt > 5.0 && !item.squashy() && !item.cat() && !ridden {
                     self.tell(To::All, Event::Thud { at: at.to_array(), force: (jolt / 14.0).min(1.0) });
                 }

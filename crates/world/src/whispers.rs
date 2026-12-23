@@ -19,7 +19,7 @@ pub struct Whisper {
     pub answer: &'static str,
 }
 
-pub const WHISPERS: [Whisper; 2] = [
+pub const WHISPERS: [Whisper; 3] = [
     Whisper {
         egg: id::FIN,
         word: "BATEAU",
@@ -34,6 +34,13 @@ pub const WHISPERS: [Whisper; 2] = [
         answer: "Grand duc de son état. Soixante ans de garde de nuit, un seul œil ouvert, et pas une plume de travers. Merci de \
                  l'avoir appelé par son nom. Il vous confie ce qu'il a lu dans les étoiles. Hou.",
     },
+    Whisper {
+        egg: id::RING_A,
+        word: "FACTEUR",
+        hint: "Anneau ouvert, iris fermé : quelqu'un frappe. La dalle de la grotte sait compter.",
+        answer: "Un recommandé pour l'anneau, à remettre en main propre. Trente ans que je frappe. Trente ans que personne n'ouvre. \
+                 Signez ici, ici, et là. Au dos du pli, il y avait ceci.",
+    },
 ];
 
 /// Le nom que s'est donné le gardien de la chambre blanche : lettre par lettre, un cran avant le vrai.
@@ -43,6 +50,27 @@ pub const ALIAS: &str = "GHANT";
 pub fn share(k: usize) -> Range<usize> {
     let part = |k: usize| (k * ADDRESS).div_ceil(WHISPERS.len());
     part(k)..part(k + 1)
+}
+
+/// Les lettres telles qu'on les frappe contre un mur : la ligne d'abord, la colonne ensuite. Le W est en congé.
+/// Le même fichier sert à graver la dalle de la grotte dans `tools/models`.
+const GRID: &str = include_str!("../assets/grille.txt");
+
+/// La place d'une lettre dans la grille, à partir de 1.
+fn cell(letter: char) -> Option<(usize, usize)> {
+    GRID.lines().enumerate().find_map(|(row, line)| Some((row + 1, line.find(letter)? + 1)))
+}
+
+/// Ce mot, frappé : l'instant de chaque coup, en secondes. Un souffle entre la ligne et la colonne, un plus long entre deux lettres.
+pub fn raps(word: &str) -> Vec<f32> {
+    let (mut t, mut out) = (0.0, vec![]);
+    for (row, column) in word.chars().filter_map(cell) {
+        for (n, rest) in [(row, 0.66), (column, 1.2)] {
+            out.extend((0..n).map(|k| t + k as f32 * 0.25));
+            t += (n - 1) as f32 * 0.25 + rest;
+        }
+    }
+    out
 }
 
 /// Un signe de morse : son ou lumière si vrai, et combien de temps, en points.
@@ -102,6 +130,29 @@ mod tests {
     fn the_keeper_is_one_letter_away_from_his_name() {
         let true_name: String = ALIAS.bytes().map(|c| char::from(c + 1)).collect();
         assert!(WHISPERS.iter().any(|w| w.egg == id::MONOLITH && w.word == true_name), "{true_name}");
+    }
+
+    #[test]
+    fn whoever_counts_the_raps_reads_the_word() {
+        // On n'a que ses oreilles : des paquets de coups, et des silences courts ou longs.
+        let grid: Vec<&str> = GRID.lines().collect();
+        let word = WHISPERS.iter().find(|w| w.egg == id::RING_A).unwrap().word;
+        let times = raps(word);
+        let (mut heard, mut packs) = (String::new(), vec![1]);
+        for gap in times.windows(2).map(|t| t[1] - t[0]).chain([9.0]) {
+            if gap < 0.4 {
+                *packs.last_mut().unwrap() += 1;
+            } else if gap < 0.9 {
+                packs.push(1);
+            } else {
+                let [row, column] = packs[..] else { panic!("{packs:?}") };
+                heard.push(grid[row - 1].as_bytes()[column - 1] as char);
+                packs = vec![1];
+            }
+        }
+        assert_eq!(heard, word);
+        assert!(*times.last().unwrap() < 19.0, "l'anneau se referme avant la fin : {:?}", times.last());
+        assert_eq!(grid.concat().len(), 25);
     }
 
     #[test]

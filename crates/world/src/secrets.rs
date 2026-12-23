@@ -150,7 +150,7 @@ pub const SECRETS: [Secret; 60] = [
         SciFi,
         "Septième chevron",
         "",
-        &["Chevron sept… enclenché ! Personne n'était descendu là depuis des siècles."],
+        &["Sept chevrons sur sept ! Personne n'était descendu là depuis des siècles."],
         "ringGate",
         -53.0,
         60.0,

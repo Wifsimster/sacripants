@@ -430,6 +430,12 @@ pub(crate) enum Mood {
     Dizzy {
         until: f32,
     },
+    /// Attendu quelque part : il y court, puis regarde par là.
+    Duty {
+        at: Vec3,
+        to: Vec3,
+        until: f32,
+    },
 }
 
 pub struct Folk {
@@ -575,7 +581,7 @@ impl Game {
 
     /// Ce villageois voit-il ce joueur ? `wide` : il est aux aguets, et voit tout autour.
     fn sees(&self, f: &Folk, p: &Player, wide: bool) -> bool {
-        if p.hidden || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() {
+        if p.hidden || f.asleep || matches!(f.mood, Mood::Dizzy { .. }) || f.who.rooted() || p.info.fx == Some(Fx::Afar) {
             return false;
         }
         let eye = f.walker.at + Vec3::Y * 1.45;
@@ -774,6 +780,13 @@ impl Game {
                     f.mood = Mood::Routine;
                 }
             }
+            Mood::Duty { at, to, until } => {
+                (goal, speed, run) = (flat(at), f.who.legs(), true);
+                (face, f.pose) = (facing(flat(here), flat(to)), Stance::Stand);
+                if now > until {
+                    f.mood = Mood::Routine;
+                }
+            }
             Mood::Chase { who, since, mut seen, mut last } => {
                 (run, speed) = (true, f.who.legs());
                 match self.player(who).filter(|p| p.info.online) {
@@ -784,7 +797,7 @@ impl Game {
                             (seen, last) = (now, p.at);
                         }
                         f.mood = Mood::Chase { who, since, seen, last };
-                        let away = p.info.by.is_some() || p.at.y < world::island::DEEP;
+                        let away = p.info.by.is_some() || p.at.y < world::island::DEEP || p.info.fx == Some(Fx::Afar);
                         let hidden = p.hidden && now - seen > 1.8;
                         // La surprise laisse le temps de détaler, ou de recommencer.
                         let startled = now - since < 1.1;
@@ -1110,9 +1123,15 @@ impl Game {
         if matches!(f.mood, Mood::Chase { .. } | Mood::Dizzy { .. }) {
             return;
         }
+        if matches!(f.mood, Mood::Duty { .. }) {
+            return self.say(who.body(), "Chut ! Je compte.");
+        }
         f.mood = Mood::Look { at, until: now + 4.5 };
         (f.hush, f.chat, f.line) = (now + 6.0, now + 25.0, f.line + 1);
         let (line, idle) = (f.line, who.sheet().idle);
+        if self.show_dot(id, who) {
+            return;
+        }
         match who {
             Who::Celestine | Who::Sage => {
                 let sage = who == Who::Sage;

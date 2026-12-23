@@ -3,6 +3,7 @@
 
 mod buoy;
 mod monolith;
+pub mod ring;
 mod shark;
 
 use bevy::prelude::*;
@@ -47,5 +48,6 @@ impl Plugin for EggsPlugin {
         buoy::plug(app);
         shark::plug(app);
         monolith::plug(app);
+        ring::plug(app);
     }
 }

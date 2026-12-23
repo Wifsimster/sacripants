@@ -21,7 +21,7 @@ impl Make {
             && !self.item.cat()
             && !matches!(
                 self.item,
-                Item::GoldHen | Item::HeartCube | Item::Idol | Item::Boombox | Item::Gnome | Item::Teddy | Item::BigButton
+                Item::GoldHen | Item::HeartCube | Item::Idol | Item::Boombox | Item::Gnome | Item::Teddy | Item::BigButton | Item::Dot
             )
     }
     /// Gagné ou acheté au casino : cela ne disparaît pas parce qu'on l'a posé un instant.

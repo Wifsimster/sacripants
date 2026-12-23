@@ -12,6 +12,7 @@ use world::rapier::prelude::{ColliderHandle, Pose as Place};
 
 use crate::cat;
 use crate::effects::Dazed;
+use crate::eggs::ring::Voyage;
 use crate::eye::Eye;
 use crate::labels::Bubbles;
 use crate::lift;
@@ -251,6 +252,7 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
     f.cape = p.fx == Some(Fx::Fast);
     // Dans un baquet, pas de place pour le sac.
     f.pack = f.stance != Stance::Drive;
+    f.frost = p.fx == Some(Fx::Frost);
     f.scarf = at.y > 0.0 && island.snow_at(at.x, at.z) > 0.35;
     let bed = lounging(island, p.seat);
     (f.shades, f.recline, f.tan) = (bed.is_some(), bed.unwrap_or(f.recline), p.tan);
@@ -265,7 +267,7 @@ fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Ve
 
 fn show(
     time: Res<Time>,
-    (party, land, hero, eye): (Res<Party>, Res<Land>, Res<Hero>, Res<Eye>),
+    (party, land, hero, eye, voyage): (Res<Party>, Res<Land>, Res<Hero>, Res<Eye>, Res<Voyage>),
     (toys, bubbles, dazed, gobbled): (Res<Toys>, Res<Bubbles>, Res<Dazed>, Res<Gobbled>),
     (mut shown, mut specks): (ResMut<Shown>, ResMut<Specks>),
     mut bodies: Query<(&Body, &mut Transform, &mut Visibility, Option<&mut Figure>), Without<Extra>>,
@@ -281,6 +283,11 @@ fn show(
         if id == me { Some((hero.walker.at, hero.walker.yaw)) } else { party.at(id).map(|p| (p.at, p.yaw())) }
     };
     let rider = |id: BodyId| wheels::driver(state, id);
+    // Entre deux anneaux, on n'est nulle part.
+    let afar = |id: BodyId| {
+        let on_the_way = state.player(id as PlayerId).filter(|_| id < game::FOLK).is_some_and(|p| p.fx == Some(Fx::Afar));
+        on_the_way || id == me && voyage.away()
+    };
     for (b, mut at, mut seen, figure) in &mut bodies {
         // Ce que quelqu'un conduit est, à défaut de nouvelles, là où est son conducteur.
         let Some(p) = party.at(b.id).or_else(|| party.at(rider(b.id)?)) else { continue };
@@ -300,7 +307,7 @@ fn show(
                     at.translation.y += 0.62;
                 }
                 attire(&mut f, info, state, island, p.at, &toys, dt);
-                show = info.fx != Some(Fx::Snowman) && gobbled.0 != Some(info.id);
+                show = info.fx != Some(Fx::Snowman) && gobbled.0 != Some(info.id) && !afar(b.id);
                 if p.stance == Stance::Charge {
                     glow(&mut specks, at.translation, p.yaw(), t);
                 }
@@ -340,8 +347,14 @@ fn show(
             at.translation = to - turn * Vec3::Y * prop.make().look().2;
             at.rotation = turn;
             at.scale = Vec3::splat(scale);
+            show = !rider(b.id).is_some_and(afar);
         }
-        shown.0.insert(b.id, at.translation);
+        // Ni étiquette ni bulle pour qui n'est pas là.
+        if b.id < game::FOLK && afar(b.id) {
+            shown.0.remove(&b.id);
+        } else {
+            shown.0.insert(b.id, at.translation);
+        }
         seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     }
     if let Ok((at, mut f, mut seen)) = mine.get_mut(hero.body)
@@ -350,7 +363,8 @@ fn show(
         attire(&mut f, info, state, island, hero.walker.at, &toys, dt);
         shown.0.insert(me, at.translation);
         // De trop près, on ne verrait que sa propre nuque.
-        let gone = info.fx == Some(Fx::Snowman) || gobbled.0 == Some(info.id) || (eye.fixed.is_none() && eye.now < 1.25);
+        let cold = info.fx == Some(Fx::Snowman);
+        let gone = cold || gobbled.0 == Some(info.id) || afar(me) || (eye.fixed.is_none() && eye.now < 1.25);
         seen.set_if_neq(if gone { Visibility::Hidden } else { Visibility::Inherited });
     }
     for (e, mut at) in &mut extras {

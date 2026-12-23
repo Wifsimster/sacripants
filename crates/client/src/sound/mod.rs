@@ -23,7 +23,7 @@ pub use air::ground;
 pub use bips::{Beep, Jingle};
 pub use menace::{Menace, Score};
 pub use music::Tune;
-pub use noises::Noise;
+pub use noises::{MOTIF, Noise};
 
 use crate::menu::Menu;
 use crate::settings::Settings;
@@ -171,7 +171,7 @@ fn stock(mut bank: ResMut<Bank>, mut sources: ResMut<Assets<AudioSource>>) {
 fn scale(noise: Noise) -> f32 {
     use Noise::*;
     match noise {
-        Bell | Cannon | Boom | Rocket | Sneeze | Vortex | Bong | Clunk | Ufo | Vworp | Cheer | Horn | Dragon | Burst => FAR,
+        Bell | Cannon | Boom | Rocket | Sneeze | Vortex | Bong | Clunk | Rise | Motif | Ufo | Vworp | Cheer | Horn | Dragon | Burst => FAR,
         Jaws | Belch | Barrel | Swell | Fizzle | Nails | Ding | Dong | Dawn => FAR,
         _ => NEAR,
     }

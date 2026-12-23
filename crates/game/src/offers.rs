@@ -43,6 +43,7 @@ impl Places {
             (Place::Beyond(1), beyond::ROOM + beyond::DOOR - Vec3::Z * 0.6, 2.2),
             (Place::Beyond(2), beyond::ROOM + beyond::MEMORY - Vec3::Z * 0.6, 1.6),
             (Place::Beyond(3), beyond::chair(0).at.with_y(beyond::ROOM.y), 1.9),
+            (Place::Ledger, s("livre").at, 2.2),
         ];
         for k in 0..MACHINES.len() {
             all.push((Place::Slot(k as u8), s(&format!("machine{k}")).local(0.0, 0.0, 0.9), 1.7));
@@ -192,7 +193,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
     let more = Key::More;
 
     // Occupé : une seule chose à faire.
-    if me.by.is_some() || me.fx == Some(Fx::Snowman) {
+    if me.by.is_some() || matches!(me.fx, Some(Fx::Snowman | Fx::Afar)) {
         return vec![];
     }
     if me.rod {
@@ -288,6 +289,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
                 _ => None,
             },
             Place::Secret(k) => Some(secrets::SECRETS[k as usize].verb.into()),
+            Place::Desk(k) if fix.barred(k).is_some() => Some("Envoyer le code de l'iris".into()),
             Place::Desk(_) => (fix.ring == Ring::Shut).then(|| "Composer une adresse".into()),
             Place::Iris(k) => Some(if fix.iris[k as usize % 2] { "Ouvrir l'iris" } else { "Fermer l'iris" }.into()),
             Place::Sign(k) => (fix.signs & (1 << k) == 0).then(|| "Relever le signe".into()),
@@ -301,6 +303,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Table => Some("Jouer à la roulette".into()),
             Place::Slot(k) => MACHINES.get(k as usize).map(|m| format!("Jouer à « {} »", m.name)),
             Place::Window => Some("Regarder les lots".into()),
+            Place::Ledger => Some("Ouvrir le livre d'or".into()),
             Place::Wild(_) => None,
         };
         let Some(label) = label else { continue };
@@ -407,7 +410,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             add(more, d, slap.clone(), Act::Slap(f.who.body()), at);
         }
     }
-    for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none()) {
+    for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none() && p.fx != Some(Fx::Afar)) {
         let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
         if free {
             let last = if casino { 4.0 } else { 0.2 };

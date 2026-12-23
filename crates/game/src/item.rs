@@ -62,6 +62,8 @@ numbered! {
         /// Celui du port, et celui de la ferme. `Cat` est le roux de la place.
         BlackCat,
         GreyCat,
+        /// Rien qu'un point, tout petit et tout gris. Il n'y en a qu'un.
+        Dot,
     }
 }
 
@@ -124,6 +126,7 @@ impl Item {
             Item::Disco => "la boule à facettes",
             Item::Wand => "la baguette farceuse",
             Item::BigButton => "le Gros Bouton d'or",
+            Item::Dot => "le point gris",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -177,6 +180,7 @@ impl Item {
             Item::Disco => ("discoBall", 1.0),
             Item::Wand => ("wand", 1.0),
             Item::BigButton => ("bigButton", 1.0),
+            Item::Dot => ("dot", 0.18),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -225,6 +229,7 @@ impl Item {
             Item::Teddy => Form::Ball(0.5),
             Item::Disco => Form::Ball(0.22),
             Item::BigButton => Form::Box(0.42, 0.42, 0.09),
+            Item::Dot => Form::Box(0.09, 0.09, 0.09),
         }
     }
     /// Du centre de la forme jusqu'en bas.

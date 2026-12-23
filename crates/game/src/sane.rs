@@ -44,8 +44,18 @@ impl State {
             let lists = f.scores.len() <= MAX_PLAYERS && f.order.len() <= 2 * MAX_PLAYERS;
             short(&f.title) && short(&f.text) && lists && f.target.as_ref().is_none_or(point)
         });
+        let f = &self.fixtures;
+        let drawn = |s: &u8| (*s as usize) < signs().len();
+        let far = |to: Call| !matches!(to, Call::Ring(3..));
+        let ring = match f.ring {
+            Ring::Shut => true,
+            Ring::Dialing { from, to, signs, .. } => from < 2 && far(to) && signs.iter().all(drawn),
+            Ring::Open { from, to, .. } => from < 2 && far(to),
+        };
         stage
             && flash
+            && ring
+            && f.address.iter().chain(&f.far).chain(f.codes.as_flattened()).all(drawn)
             && self.players.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name) && p.line.is_none_or(|l| point(&l.at)))
             && self.players.iter().all(|p| p.bag.len() <= BAG && p.trunk <= prizes::ALL)
@@ -57,7 +67,6 @@ impl State {
             && self.players.iter().flat_map(|p| &p.bag).filter_map(|m| m.fish).all(Fish::sane)
             && self.fixtures.wheel.sane()
             && (self.fixtures.order as usize) < FISH.len()
-            && self.fixtures.address.iter().chain(&self.fixtures.far).all(|s| (*s as usize) < signs().len())
             && self.fixtures.scenes.len() <= eggs::Egg::ALL.len()
             && self.fixtures.scenes.iter().all(|s| point(&s.at) && (s.who as usize) < MAX_PLAYERS && s.step < s.egg.steps())
             && self.fixtures.eaten.len() < 1000
@@ -95,6 +104,7 @@ impl Event {
             Event::Launch { vel, loose, .. } => point(vel) && within(*loose, 60.0),
             Event::Stun { seconds, .. } => within(*seconds, 60.0),
             Event::Lap { time, .. } => within(*time, 600.0),
+            Event::Bong { ring, .. } | Event::Vortex { ring } => *ring < 3,
             Event::Teleport { at, yaw, .. } => point(at) && yaw.is_finite() && yaw.abs() < 100.0,
             Event::Say { text, .. } | Event::Notice(text) | Event::Points { why: text, .. } => short(text),
             Event::Record { game, points, .. } => arcade::Feat::from_u8(*game).is_some_and(|f| f.sane(*points)),
@@ -152,6 +162,16 @@ mod tests {
         assert!(!rigged.sane());
         assert!(!event(Event::Record { player: 0, game: 200, points: 10 }));
         assert!(!event(Event::Mail { player: 0, text: "a".repeat(200) }));
+        assert!(!event(Event::Bong { ring: 7, flesh: true }));
+        for ring in [
+            Ring::Open { since: 0, from: 0, to: Call::Ring(9) },
+            Ring::Open { since: 0, from: 2, to: Call::Nobody },
+            Ring::Dialing { since: 0, from: 0, to: Call::Nobody, signs: [99; 7] },
+        ] {
+            let mut rigged = state.clone();
+            rigged.fixtures.ring = ring;
+            assert!(!rigged.sane(), "{ring:?}");
+        }
         state.fixtures.address[0] = 200;
         assert!(!state.sane());
     }

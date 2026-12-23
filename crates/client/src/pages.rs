@@ -8,13 +8,13 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Activate;
-use game::{Act, BodyId, FISH, Fish, Fixtures, PRANKS, PRIZES, PlayerInfo, State, secrets};
+use game::{Act, BodyId, CODE, FISH, Fish, Fixtures, PRANKS, PRIZES, PlayerInfo, State, secrets};
 use world::Island;
-use world::island::DEEP as BELOW;
+use world::island::{CAVE, DEEP as BELOW, ROOM};
 use world::lift::STATIONS;
 use world::noise::smooth;
 use world::secrets::Kind;
-use world::signs::{HOME, signs};
+use world::signs::{ADDRESS, HOME, signs};
 use world::whispers::{self, WHISPERS};
 
 use crate::caps::cap;
@@ -35,6 +35,26 @@ use crate::ui::{DEEP, Face, Fonts, GOLD, Motion, PAPER, PLUM, RED, SHADE, button
 pub struct Dial {
     pub desk: u8,
     pub signs: Vec<u8>,
+    /// L'anneau est ouvert, mais l'iris d'en face est fermé : on envoie un code, plus court.
+    pub code: bool,
+}
+
+impl Dial {
+    /// Une adresse qui a déjà servi se recompose toute seule. Celle que l'on n'a pas encore trouvée ne se montre pas.
+    pub fn open(desk: u8, fix: &Fixtures) -> Self {
+        let code = fix.barred(desk).is_some();
+        let signs = [false, true].into_iter().filter(|far| !code && fix.known[usize::from(*far)]).map(|far| address(fix, far)).next();
+        Self { desk, signs: signs.unwrap_or_default(), code }
+    }
+    /// Combien de signes attend le dôme.
+    fn whole(&self) -> usize {
+        if self.code { CODE } else { ADDRESS + 1 }
+    }
+}
+
+/// Les sept signes de l'adresse des stèles, ou de celle des murmures.
+fn address(fix: &Fixtures, far: bool) -> Vec<u8> {
+    if far { fix.far } else { fix.address }.into_iter().chain([HOME]).collect()
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -68,6 +88,8 @@ pub enum Press {
     Sign(u8),
     Rub,
     Dome,
+    /// Reprend une adresse qui a déjà servi : la seconde, si vrai.
+    Known(bool),
 }
 
 /// Le nom du signe que l'on survole.
@@ -107,7 +129,7 @@ fn press(e: On<Activate>, all: Query<&Press>, party: Res<Party>, mut hud: ResMut
                 Some(n) => {
                     d.signs.remove(n);
                 }
-                None if d.signs.len() < 7 => d.signs.push(k),
+                None if d.signs.len() < d.whole() => d.signs.push(k),
                 None => {}
             }
         }
@@ -115,9 +137,20 @@ fn press(e: On<Activate>, all: Query<&Press>, party: Res<Party>, mut hud: ResMut
             d.signs.pop();
         }
         Press::Dome => {
-            if let Ok(signs) = <[u8; 7]>::try_from(d.signs.as_slice()) {
-                party.act(Act::Dial { desk: d.desk, signs });
+            let (desk, signs) = (d.desk, d.signs.as_slice());
+            let act = if d.code {
+                signs.try_into().ok().map(|signs| Act::Code { desk, signs })
+            } else {
+                signs.try_into().ok().map(|signs| Act::Dial { desk, signs })
+            };
+            if let Some(act) = act {
+                party.act(act);
                 hud.sheet = None;
+            }
+        }
+        Press::Known(far) => {
+            if let Some(s) = &party.state {
+                d.signs = address(&s.fixtures, far);
             }
         }
     }
@@ -177,8 +210,9 @@ fn dial(p: &mut ChildSpawnerCommands, f: &Fonts, d: &Dial, state: &State) {
             p.spawn(button(node, face, 22.0, k as usize, Motion::settled(0.0), Press::Sign(k)))
                 .with_children(|p| glyph(p, k, 54.0, if chosen { PLUM } else { 0xf4ecd8 }));
         }
-        // Le dôme rouge, qui ne s'allume qu'avec sept signes.
-        let full = d.signs.len() == 7;
+        // Le dôme rouge, qui ne s'allume qu'avec tous ses signes.
+        let (n, whole) = (d.signs.len(), d.whole());
+        let full = n == whole;
         let size = 270.0;
         let node = Node {
             position_type: PositionType::Absolute,
@@ -190,16 +224,31 @@ fn dial(p: &mut ChildSpawnerCommands, f: &Fonts, d: &Dial, state: &State) {
         };
         let face = if full { Face(0xff4a2e, 0xff7a4a) } else { Face(0x7a2a2a, 0x7a2a2a) };
         p.spawn(button(node, face, size / 2.0, 39, Motion::settled(0.0), Press::Dome)).with_children(|p| {
-            let text = if full { "ACTIVER".to_string() } else { format!("{} / 7", d.signs.len()) };
+            let text = if !full { format!("{n} / {whole}") } else { if d.code { "ENVOYER" } else { "ACTIVER" }.into() };
             p.spawn(f.big(&text, 46.0, if full { 0xffffff } else { 0xe0a8a0 }));
         });
     });
     p.spawn(panel(Node { width: px(640), padding: px(32).all(), ..column(18.0) }, PAPER, 34.0)).with_children(|p| {
-        p.spawn(f.label("Le cadran de l'anneau", 44.0, RED));
-        p.spawn(f.text("Six signes dans l'ordre, puis le point d'origine : l'île elle-même. Six stèles sont cachées dehors, et leurs points donnent le rang.", 23.0, PLUM));
-        p.spawn(f.label("L'adresse", 29.0, PLUM));
+        let (title, help, line) = if d.code {
+            (
+                "Le code de l'iris",
+                "L'anneau est ouvert, mais en face, quelqu'un a fermé l'iris. Trois signes le rouvrent. Ils flottent au-dessus du \
+                 pupitre de là-bas : demandez-les gentiment, ou criez.",
+                "Le code",
+            )
+        } else {
+            (
+                "Le cadran de l'anneau",
+                "Six signes dans l'ordre, puis le point d'origine : l'île elle-même. Six stèles sont cachées dehors, et leurs points \
+                 donnent le rang.",
+                "L'adresse",
+            )
+        };
+        p.spawn(f.label(title, 44.0, RED));
+        p.spawn(f.text(help, 23.0, PLUM));
+        p.spawn(f.label(line, 29.0, PLUM));
         p.spawn(row(8.0)).with_children(|p| {
-            for k in 0..7 {
+            for k in 0..d.whole() {
                 let node = Node { width: px(74), height: px(82), justify_content: JustifyContent::Center, ..row(0.0) };
                 p.spawn(panel(node, if k < d.signs.len() { GOLD } else { SHADE }, 14.0)).with_children(|p| {
                     if let Some(s) = d.signs.get(k) {
@@ -208,27 +257,9 @@ fn dial(p: &mut ChildSpawnerCommands, f: &Fonts, d: &Dial, state: &State) {
                 });
             }
         });
-        let known = fix.signs.count_ones();
-        p.spawn(f.label(&format!("Signes relevés : {known} sur 6"), 29.0, PLUM));
-        p.spawn(row(8.0)).with_children(|p| {
-            for k in 0..6 {
-                let node = Node { width: px(74), height: px(104), align_items: AlignItems::Center, padding: px(4).all(), ..column(4.0) };
-                let got = fix.signs & (1 << k) != 0;
-                p.spawn(panel(node, if got { 0xbfe6f5 } else { SHADE }, 14.0)).with_children(|p| {
-                    if got {
-                        glyph(p, fix.address[k], 46.0, PLUM);
-                    } else {
-                        p.spawn(f.big("?", 40.0, 0xb79f7a));
-                    }
-                    p.spawn(f.big(&format!("n° {}", k + 1), 18.0, PLUM));
-                });
-            }
-            let node = Node { width: px(74), height: px(104), align_items: AlignItems::Center, padding: px(4).all(), ..column(4.0) };
-            p.spawn(panel(node, 0xffe0b0, 14.0)).with_children(|p| {
-                glyph(p, HOME, 46.0, RED);
-                p.spawn(f.big("l'île", 18.0, RED));
-            });
-        });
+        if !d.code {
+            stones(p, f, fix);
+        }
         p.spawn(Node { height: px(36), ..default() }).with_children(|p| {
             p.spawn((f.label("", 28.0, 0x7a5c80), Named));
         });
@@ -240,6 +271,39 @@ fn dial(p: &mut ChildSpawnerCommands, f: &Fonts, d: &Dial, state: &State) {
             cap(p, Cap::Of(Deed::Close));
             p.spawn(f.text("refermer", 23.0, PLUM));
         });
+    });
+}
+
+/// Ce que l'on sait déjà : les signes relevés sur les stèles, et les adresses qui ont servi.
+fn stones(p: &mut ChildSpawnerCommands, f: &Fonts, fix: &Fixtures) {
+    p.spawn(f.label(&format!("Signes relevés : {} sur 6", fix.signs.count_ones()), 29.0, PLUM));
+    p.spawn(row(8.0)).with_children(|p| {
+        for k in 0..6 {
+            let node = Node { width: px(74), height: px(104), align_items: AlignItems::Center, padding: px(4).all(), ..column(4.0) };
+            let got = fix.signs & (1 << k) != 0;
+            p.spawn(panel(node, if got { 0xbfe6f5 } else { SHADE }, 14.0)).with_children(|p| {
+                if got {
+                    glyph(p, fix.address[k], 46.0, PLUM);
+                } else {
+                    p.spawn(f.big("?", 40.0, 0xb79f7a));
+                }
+                p.spawn(f.big(&format!("n° {}", k + 1), 18.0, PLUM));
+            });
+        }
+        let node = Node { width: px(74), height: px(104), align_items: AlignItems::Center, padding: px(4).all(), ..column(4.0) };
+        p.spawn(panel(node, 0xffe0b0, 14.0)).with_children(|p| {
+            glyph(p, HOME, 46.0, RED);
+            p.spawn(f.big("l'île", 18.0, RED));
+        });
+    });
+    let again = [(false, "Adresse des stèles"), (true, "Adresse murmurée")];
+    p.spawn(row(12.0)).with_children(|p| {
+        for (k, (far, name)) in again.into_iter().enumerate().filter(|(k, _)| fix.known[*k]) {
+            let node = Node { padding: UiRect::axes(px(20), px(6)), ..default() };
+            p.spawn(button(node, Face(SHADE, GOLD), 18.0, 41 + k, Motion::settled(0.0), Press::Known(far))).with_children(|p| {
+                p.spawn(f.big(name, 23.0, PLUM));
+            });
+        }
     });
 }
 
@@ -553,7 +617,7 @@ fn map(p: &mut ChildSpawnerCommands, f: &Fonts, land: &Land, chart: &Chart, stat
         let side = Node { width: px(PAPER_SIDE), height: px(PAPER_SIDE), border_radius: BorderRadius::all(px(24)), ..default() };
         p.spawn((ImageNode::new(chart.0.clone()), side)).with_children(|p| {
             // Les grands coins seulement : le reste se découvre à pied.
-            for z in land.0.zones.iter().filter(|z| z.radius < 40.0 && !z.name.contains("Grotte")) {
+            for z in land.0.zones.iter().filter(|z| z.radius < 40.0 && ![CAVE.xz(), ROOM.xz()].contains(&z.at)) {
                 let v = on_map(vec3(z.at.x, 0.0, z.at.y));
                 let node = Node { width: px(200), justify_content: JustifyContent::Center, ..at(v, vec2(100.0, 14.0)) };
                 p.spawn(node).with_children(|p| {
@@ -653,7 +717,7 @@ fn sheets(
             let heard = state.map(|s| s.fixtures.whispers);
             format!("carnet{k}{:?}{}{heard:?}", me.map(|m| (m.pranks, m.secrets, m.fish)), set.won.len())
         }
-        Sheet::Dial(d) => format!("cadran{:?}{:?}", d.signs, state.map(|s| s.fixtures.signs)),
+        Sheet::Dial(d) => format!("cadran{:?}{}{:?}", d.signs, d.code, state.map(|s| (s.fixtures.signs, s.fixtures.known))),
         Sheet::Map => {
             let who: Vec<_> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).map(|p| (p.id, &p.name)).collect();
             let more = state.map(|s| (s.fixtures.stars, s.fixtures.signs, s.race, s.lap, s.flash.as_ref().and_then(|f| f.target)));

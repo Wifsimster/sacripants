@@ -77,6 +77,8 @@ pub struct Figure {
     /// Le sac des garnements, avec le carnet qui dépasse.
     pub pack: bool,
     pub shades: bool,
+    /// Du givre sur les épaules.
+    pub frost: bool,
     /// Ce que le soleil a fait de la peau : 0 rien, 3 doré, 4 écrevisse.
     pub tan: u8,
     /// Allongé, de combien le dos est relevé.
@@ -111,6 +113,7 @@ impl Figure {
             cape: false,
             pack: false,
             shades: false,
+            frost: false,
             tan: 0,
             recline: 0.0,
             mount: Mount::default(),

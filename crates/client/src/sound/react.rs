@@ -3,12 +3,12 @@
 use bevy::audio::Volume;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use game::{BodyId, Emote, Event, FOLK, Find, GATES, Item, Rank, Shot, secret};
-use world::island::DEEP;
+use game::{BodyId, Call, Emote, Event, FOLK, Find, GATES, Item, Rank, Ring, Shot, secret};
+use world::island::RINGS;
 
 use super::{NEAR, Noise, Play, Voice, gain, noises, scale, speak};
 use crate::cast::Shown;
-use crate::decor::Clunk;
+use crate::eggs::ring::nearest;
 use crate::eye::Eye;
 use crate::hud::Hud;
 use crate::karts::FLAIRS;
@@ -92,18 +92,13 @@ fn speech(
 fn listen(
     (land, party, shown, eye): (Res<Land>, Res<Party>, Res<Shown>, Res<Eye>),
     mut heard: MessageReader<Heard>,
-    mut clunks: MessageReader<Clunk>,
     mut play: MessageWriter<Play>,
 ) {
     let island = &*land.0;
     let me = party.me;
     let body = |id: BodyId| shown.0.get(&id).copied().unwrap_or(eye.target);
     let player = |id: u8| body(id as BodyId);
-    // L'anneau que l'on a sous les yeux : la plage ou la grotte.
-    let ring = island.spot(if eye.target.y < DEEP { "anneauB" } else { "anneauA" }).at + Vec3::Y * 2.0;
-    for _ in clunks.read() {
-        play.write(Play::at(Noise::Clunk, ring));
-    }
+    let ring = |k: u8| island.spot(RINGS[usize::from(k) % RINGS.len()]).at + Vec3::Y * 2.0;
     for Heard(e) in heard.read() {
         // Un bruit au loin pour les autres, un air de fête pour soi.
         let own = |id: u8, noise: Noise| if id == me { Play::new(noise) } else { Play::at(noise, player(id)).loud(0.55) };
@@ -174,8 +169,16 @@ fn listen(
             Event::Star { .. } => Play::new(Noise::Star),
             Event::Block { k } => Play::at(Noise::Block, island.nth("bloc", *k).at),
             Event::Sign { .. } => Play::new(Noise::Sign),
-            Event::Bong { ring } => Play::at(Noise::Bong, island.spot(["anneauA", "anneauB"][*ring as usize % 2]).at),
-            Event::Vortex => Play::at(Noise::Vortex, ring),
+            // Un mouton sonne plus clair que quelqu'un.
+            Event::Bong { ring: k, flesh } => Play::at(Noise::Bong, ring(*k)).speed(if *flesh { 1.0 } else { 1.45 }),
+            Event::Vortex { ring: k } if usize::from(*k) == nearest(eye.target) => {
+                // Quatre notes, quand la gerbe se ravale. Un faux numéro n'y a pas droit.
+                let ring_now = party.state.as_ref().map(|s| s.fixtures.ring);
+                if !matches!(ring_now, Some(Ring::Dialing { to: Call::Wrong(_), .. } | Ring::Open { to: Call::Wrong(_), .. })) {
+                    play.write(Play::at(Noise::Motif, ring(*k)).after(1.05));
+                }
+                Play::at(Noise::Vortex, ring(*k))
+            }
             Event::Cross { at } => Play::at(Noise::Cross, Vec3::from(*at)),
             Event::Ufo { at } => Play::at(Noise::Ufo, Vec3::from(*at) + Vec3::Y * 8.0),
             Event::Dragon { on } => Play::new(Noise::Dragon).speed(if *on { 1.0 } else { 1.25 }).loud(if *on { 1.0 } else { 0.5 }),
@@ -306,9 +309,9 @@ fn changes((party, land, eye): (Res<Party>, Res<Land>, Res<Eye>), mut was: Local
     if is.flash && is.left < old.left && (1..=5).contains(&is.left) {
         play.write(Play::new(Noise::Countdown).speed(if is.left == 1 { 1.5 } else { 1.0 }));
     }
-    for (k, name) in ["anneauA", "anneauB"].iter().enumerate() {
+    for (k, name) in RINGS[..2].iter().enumerate() {
         if is.iris[k] != old.iris[k] {
-            play.write(Play::at(Noise::Iris, land.0.spot(name).at + Vec3::Y * 2.0).speed(if is.iris[k] { 1.0 } else { 0.9 }));
+            play.write(Play::at(if is.iris[k] { Noise::Iris } else { Noise::Unfold }, land.0.spot(name).at + Vec3::Y * 2.0));
         }
     }
     if is.gate != old.gate {

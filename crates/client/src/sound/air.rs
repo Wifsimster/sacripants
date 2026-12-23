@@ -6,9 +6,9 @@ use std::f32::consts::{PI, TAU};
 use bevy::audio::Volume;
 use bevy::prelude::*;
 use game::eggs::{Egg, monolith::OPEN};
-use game::{BodyId, Ring, Seat, Stage, Stance, kart};
+use game::{BodyId, Seat, Stage, Stance, kart};
 use world::Island;
-use world::island::DEEP;
+use world::island::{DEEP, RINGS};
 use world::noise::{Dice, smooth};
 
 use super::bips::screened;
@@ -17,6 +17,7 @@ use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::cat::Purring;
 use crate::eggs::Hush;
+use crate::eggs::ring::{Works, nearest};
 use crate::eye::Eye;
 use crate::gala::Gala;
 use crate::hud::Hud;
@@ -53,27 +54,23 @@ fn sea(island: &Island, at: Vec3) -> f32 {
 }
 
 /// La force de chaque boucle, ici et maintenant.
-fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party, (hero, motors): (&Hero, &Motors)) -> f32 {
+fn level(noise: Noise, (island, at): (&Island, Vec3), hour: &Hour, party: &Party, (hero, motors, works): (&Hero, &Motors, &Works)) -> f32 {
     let deep = at.y < DEEP;
     let fix = party.state.as_ref().map(|s| &s.fixtures);
-    let ring = fix.map_or(Ring::Shut, |f| f.ring);
     let by = |spot: &str, full: f32, none: f32| 1.0 - smooth(full, none, island.spot(spot).at.distance(at));
-    let gate = by(if deep { "anneauB" } else { "anneauA" }, 5.0, 26.0);
+    let ring = nearest(at);
+    let gate = by(RINGS[ring], 5.0, 26.0);
     match noise {
         Noise::Sea if !deep => 0.03 + 0.75 * sea(island, at),
         Noise::Wind if !deep => 0.02 + 0.5 * smooth(9.0, 34.0, at.y) + 0.35 * island.snow_at(at.x, at.z),
         Noise::Wind => 0.07,
         Noise::Crickets if !deep => 0.55 * darkness(hour.phase) * (1.0 - island.snow_at(at.x, at.z)) * (1.0 - 0.7 * sea(island, at)),
         Noise::Fire if fix.is_none_or(|f| f.fire) => 0.8 * by("campement", 2.0, 17.0),
-        Noise::Ring if matches!(ring, Ring::Open { .. }) => 0.8 * gate,
-        // L'anneau intérieur marque un temps à chaque chevron.
-        Noise::Track => match ring {
-            Ring::Dialing { since, .. } => {
-                let turn = (party.since(since) / (Ring::DIAL / 7.0)).fract();
-                0.9 * gate * (1.0 - smooth(0.6, 0.74, turn))
-            }
-            _ => 0.0,
-        },
+        // Derrière un iris, l'eau ne fait plus que murmurer.
+        Noise::Ring if ring == 2 || fix.is_some_and(|f| f.ring.open(ring as u8).is_some()) => {
+            0.8 * gate * (1.0 - 0.7 * works.iris.get(ring).copied().unwrap_or(0.0))
+        }
+        Noise::Track => 0.95 * gate * works.pace.sqrt(),
         Noise::Sled => {
             let slides = matches!(hero.seat, Some(Seat::Sled | Seat::Slide));
             if slides { (hero.walker.vel.length() / 15.0).min(1.0) } else { 0.0 }
@@ -100,7 +97,7 @@ fn around(
     time: Res<Time>,
     (land, eye, hour, purring): (Res<Land>, Res<Eye>, Res<Hour>, Res<Purring>),
     (party, hero, motors, menu, set): (Res<Party>, Res<Hero>, Res<Motors>, Res<Menu>, Res<Settings>),
-    (bank, hush): (Res<Bank>, Res<Hush>),
+    (bank, hush, works): (Res<Bank>, Res<Hush>, Res<Works>),
     mut all: Query<(&mut Loop, &mut AudioSink)>,
     mut placed: Local<Vec<Noise>>,
 ) {
@@ -123,11 +120,12 @@ fn around(
         let want = match l.noise {
             _ if still => 0.0,
             Noise::Purr => purring.0,
-            _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors)),
+            _ => level(l.noise, (&land.0, eye.target), &hour, &party, (&hero, &motors, &works)),
         };
-        l.now += (want - l.now) * (1.0 - (if l.noise == Noise::Skid { -14.0 } else { -4.0 } * dt).exp());
+        let brisk = matches!(l.noise, Noise::Skid | Noise::Track);
+        l.now += (want - l.now) * (1.0 - (if brisk { -14.0 } else { -4.0 } * dt).exp());
         // Une scène fait taire l'île, mais pas l'anneau, qui en est une à lui seul, ni ce qui vient de la pierre.
-        let stays = matches!(l.noise, Noise::Ring | Noise::Choir | Noise::Later);
+        let stays = matches!(l.noise, Noise::Ring | Noise::Track | Noise::Choir | Noise::Later);
         let loud = l.now * master * if stays { 1.0 } else { hush.left() };
         // Une boucle muette ne coûte rien.
         if loud < 0.002 {
@@ -136,8 +134,11 @@ fn around(
             sink.play();
             sink.set_volume(Volume::Linear(loud));
         }
-        if l.noise == Noise::Glow {
-            sink.set_speed(0.7 + l.now);
+        match l.noise {
+            Noise::Glow => sink.set_speed(0.7 + l.now),
+            // La pierre gronde plus haut quand elle prend de l'élan.
+            Noise::Track => sink.set_speed(0.6 + 0.65 * works.pace),
+            _ => {}
         }
     }
 }

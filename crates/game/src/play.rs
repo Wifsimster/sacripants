@@ -167,8 +167,12 @@ impl Player {
     pub fn airborne(&self) -> bool {
         matches!(self.stance, Stance::Air | Stance::Fall | Stance::Glide)
     }
+    /// On peut le frapper, l'attraper, lui voler son chapeau. Porté par quelqu'un ou entre deux anneaux, non.
+    pub(crate) fn there(&self) -> bool {
+        self.info.online && self.info.by.is_none() && self.info.fx != Some(Fx::Afar)
+    }
     pub fn free(&self, now: f32) -> bool {
-        self.info.online && now >= self.stun && self.info.by.is_none() && self.info.fx != Some(Fx::Snowman)
+        self.info.online && now >= self.stun && self.info.by.is_none() && !matches!(self.info.fx, Some(Fx::Snowman | Fx::Afar))
     }
     /// Perd le chapeau du dessus, et retrouve le sien s'il était dessous.
     pub(crate) fn bare(&mut self) -> Option<Hat> {
@@ -285,8 +289,9 @@ pub struct Game {
     /// Les buissons où l'on se cache.
     pub(crate) bushes: Vec<Vec3>,
     pub(crate) speech_broken: bool,
-    /// Le collisionneur du portail quand il est fermé, et qui y a touché en dernier.
+    /// Le collisionneur du portail quand il est fermé, et qui y a touché en dernier. Ceux des deux iris.
     pub(crate) gate: Option<ColliderHandle>,
+    pub(crate) iris: [Option<ColliderHandle>; 2],
     pub(crate) gate_by: Option<PlayerId>,
     pub(crate) dialer: Option<PlayerId>,
     pub(crate) phone_next: f32,
@@ -403,6 +408,7 @@ impl Game {
             bushes,
             speech_broken: false,
             gate: None,
+            iris: [None; 2],
             gate_by: None,
             dialer: None,
             phone_next: 0.0,
@@ -577,6 +583,7 @@ impl Game {
         if p.question.take().is_some_and(|q| q.topic == Topic::Wish) {
             self.wish(id, 0);
         }
+        self.recall(id);
         self.fix.scenes.retain(|s| s.who != id);
         self.tell(To::All, Event::Left(id));
         // En attendant le départ, une place abandonnée se libère tout de suite.
@@ -590,6 +597,8 @@ impl Game {
         self.walk_out(id);
         if let Some(k) = self.players.iter().position(|p| p.info.id == id) {
             let p = self.players.remove(k);
+            // Qui reprendra ce numéro n'est jamais venu dans la pièce qui n'existe pas.
+            self.eggs.ring.forget(id);
             self.records.retain(|r| r.0 != p.token);
             self.scene.world.remove_body(p.body);
         }
@@ -634,6 +643,7 @@ impl Game {
     }
 
     pub(crate) fn teleport(&mut self, id: PlayerId, at: Vec3, yaw: f32) {
+        self.recall(id);
         let now = self.now;
         if let Some(p) = self.player_mut(id) {
             (p.at, p.yaw, p.vel, p.mute, p.top) = (at, yaw, Vec3::ZERO, now + 0.35, at.y);

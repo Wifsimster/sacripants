@@ -202,21 +202,6 @@ fn listen(
                 }
                 specks.sparks(at + Vec3::Y * 1.6, 24, 3.0, 0xbcd8ff);
             }
-            Event::Cross { at } => {
-                let at = Vec3::from(*at);
-                specks.ring(at, 0.4, 6.0, 0.4, 0x9ae6ff);
-                specks.bits(at, 18, 0.08, 3.6, 0xc8f4ff);
-                specks.sparks(at, 14, 4.0, 0x7ad8ff);
-            }
-            Event::Vortex => jolt(island.spot(if here.y < DEEP { "anneauB" } else { "anneauA" }).at, 1.0),
-            Event::Bong { ring } => {
-                let spot = island.spot(if *ring == 0 { "anneauA" } else { "anneauB" });
-                let at = spot.at + Vec3::Y * 1.6 + spot.ahead() * 0.3;
-                specks.sparks(at, 40, 6.5, 0xffc04a);
-                specks.ring(at, 0.5, 9.0, 0.35, 0xffe0a0);
-                specks.stars(at, 8, 0xffd84a);
-                jolt(at, 0.9);
-            }
             Event::Cannon => {
                 let (yaw, pitch) = fix.cannon;
                 let dir = vec3(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos());

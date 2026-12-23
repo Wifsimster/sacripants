@@ -4,6 +4,7 @@
 //! lumière (voir `eggs` côté client). Un clin d'œil de plus, c'est une ligne dans `Egg`, une dans `script`, et son module.
 
 pub mod monolith;
+pub mod ring;
 pub mod shark;
 
 use std::sync::Mutex;
@@ -20,6 +21,7 @@ numbered! {
     pub enum Egg {
         Shark,
         Monolith,
+        Ring,
     }
 }
 
@@ -40,6 +42,7 @@ pub struct Scene {
 pub(crate) struct Nest {
     pub shark: shark::Shark,
     pub monolith: monolith::Monolith,
+    pub ring: ring::Gate,
 }
 
 /// Pour les vérifications dans le vrai jeu : la scène à lancer sans attendre.
@@ -56,6 +59,7 @@ impl Egg {
         match self {
             Egg::Shark => Script { start: shark::start, mind: shark::mind },
             Egg::Monolith => Script { start: monolith::start, mind: monolith::mind },
+            Egg::Ring => Script { start: ring::start, mind: ring::mind },
         }
     }
 
@@ -64,6 +68,7 @@ impl Egg {
         match self {
             Egg::Shark => shark::LASTS.len() as u8,
             Egg::Monolith => monolith::CONVINCED + 1,
+            Egg::Ring => 4,
         }
     }
 
@@ -72,7 +77,7 @@ impl Egg {
         match self {
             Egg::Shark => shark::swallowed(step, age),
             // Ceux du voyage sont loin sous la terre, et se chamaillent entre eux tant qu'ils veulent.
-            Egg::Monolith => false,
+            Egg::Monolith | Egg::Ring => false,
         }
     }
 
@@ -80,7 +85,7 @@ impl Egg {
     /// ailleurs, il attend qu'elle finisse, et s'il était déjà annoncé il la coupe.
     fn afar(self, step: u8) -> bool {
         match self {
-            Egg::Shark => false,
+            Egg::Shark | Egg::Ring => false,
             Egg::Monolith => step >= monolith::TRIP,
         }
     }
@@ -90,6 +95,7 @@ impl Egg {
         match self {
             Egg::Shark => "requin",
             Egg::Monolith => "monolithe",
+            Egg::Ring => "anneau",
         }
     }
 }
@@ -148,20 +154,25 @@ impl Game {
         self.players.iter().filter(|p| p.info.online && !monolith::beyond(p.at)).map(|p| p.info.id).collect()
     }
 
-    /// Une scène garde cette personne pour elle.
+    /// Une scène garde cette personne pour elle, ou elle est entre deux anneaux.
     pub(crate) fn hidden(&self, id: PlayerId) -> bool {
-        Egg::ALL.iter().filter_map(|e| self.scene(*e)).any(|(s, age)| s.who == id && s.egg.hides(s.step, age))
+        let gone = self.player(id).is_some_and(|p| p.info.fx == Some(Fx::Afar));
+        gone || Egg::ALL.iter().filter_map(|e| self.scene(*e)).any(|(s, age)| s.who == id && s.egg.hides(s.step, age))
     }
 
     /// Peut-on la soulever, la pêcher ou la viser ?
     pub(crate) fn in_reach(&self, p: &Player) -> bool {
-        p.info.online && p.info.by.is_none() && !self.hidden(p.info.id)
+        p.there() && !self.hidden(p.info.id)
     }
 
     /// Le soir, le matin ou au salon : plus rien ne se joue, et ce que `Nest` retenait de la journée s'oublie.
     pub(crate) fn clear_eggs(&mut self) {
         self.fix.scenes.clear();
         self.eggs = Nest::default();
+        self.fix.ring = Ring::Shut;
+        for p in self.players.iter_mut().filter(|p| p.info.fx == Some(Fx::Afar)) {
+            p.info.fx = None;
+        }
     }
 
     /// Quelqu'un a tapé le bon mot sur le Minitel : ses signes sont à tout le monde. Cela ne rapporte que si le clin d'œil a

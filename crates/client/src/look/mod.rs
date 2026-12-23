@@ -17,7 +17,7 @@ use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, Shade
 use bevy::shader::ShaderRef;
 use world::Island;
 use world::beyond::{ROOM, RUSH};
-use world::island::{CASINO, CAVE, CRYSTALS};
+use world::island::{CASINO, CAVE, CRYSTALS, ROOM as NOWHERE};
 
 pub use sky::Hour;
 
@@ -42,6 +42,7 @@ pub struct Sky {
     pub ring: Vec4,
     /// Ce qui passe sous l'eau : où, vers où, et à quel point on le devine. Négatif, il monte à la verticale.
     pub beast: Vec4,
+    pub gate: Vec4,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -136,6 +137,7 @@ pub struct Grade {
     pub tint: Vec4,
     pub warm: Vec4,
     pub lens: Vec4,
+    pub trip: Vec4,
 }
 
 impl FullscreenMaterial for Grade {
@@ -187,10 +189,11 @@ impl Plugin for LookPlugin {
             format!("vec3<f32>({:?}, {:?}, {:?})", c.red, c.green, c.blue)
         });
         let n = CRYSTALS.len();
-        // De quoi savoir où l'on est de l'autre côté de la pierre noire, et où elle se dresse.
+        // De quoi savoir où l'on est de l'autre côté de la pierre noire, où elle se dresse, et où est la pièce qui n'existe pas.
         let point = |name: &str, p: Vec3| format!("const {name} = vec3<f32>({:?}, {:?}, {:?});\n", p.x, p.y, p.z);
         let stone = &world::secrets::SECRETS[game::secret::MONOLITH];
-        let beyond = [point("RUSH", RUSH), point("ROOM", ROOM), point("STONE", vec3(stone.x, 0.0, stone.z))].concat();
+        let stone = point("STONE", vec3(stone.x, 0.0, stone.z));
+        let beyond = [point("RUSH", RUSH), point("ROOM", ROOM), stone, point("NOWHERE", NOWHERE)].concat();
         let common = format!(
             "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\nconst HALL = vec2<f32>({:?}, {:?});\n{beyond}const RUSH_FLOW = {RUSH_FLOW:?};\nconst RUSH_BEAT = {RUSH_BEAT:?};\n",
             include_str!("shaders/common.wesl"),
@@ -211,7 +214,7 @@ impl Plugin for LookPlugin {
             let shader = Shader::from_wesl(format!("{common}{own}"), format!("embedded://sacripants/{name}.wesl"));
             let _ = shaders.insert(&shader_of(kind), shader);
         }
-        app.insert_resource(Hour { phase: 0.22, wink: 0.0, ring: Vec4::ZERO, staged: None })
+        app.insert_resource(Hour { phase: 0.22, wink: 0.0, ring: Vec4::ZERO, gate: Vec4::ZERO, staged: None })
             .init_resource::<library::Library>()
             .init_resource::<grass::Lawn>()
             .add_systems(PreStartup, mix_paints)
@@ -258,7 +261,7 @@ fn paint_sky(
     mut materials: ResMut<Assets<Paint>>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
     mut cameras: Query<&mut Grade>,
-    mut last: Local<Option<(f32, f32, bool, Vec4, f32)>>,
+    mut last: Local<Option<(f32, f32, bool, [Vec4; 2], f32)>>,
 ) {
     let now = time.elapsed_secs();
     let wink = hour.wink > now;
@@ -266,14 +269,18 @@ fn paint_sky(
         g.lens.w = now;
     }
     let due = last.is_none_or(|(t, phase, w, ring, wide)| {
-        w != wink || ring != hour.ring || wide != eye.wide || (hour.phase - phase).abs() > 0.01 || (now - t > 0.5 && hour.phase != phase)
+        w != wink
+            || ring != [hour.ring, hour.gate]
+            || wide != eye.wide
+            || (hour.phase - phase).abs() > 0.01
+            || (now - t > 0.5 && hour.phase != phase)
     });
     if !due {
         return;
     }
-    *last = Some((now, hour.phase, wink, hour.ring, eye.wide));
+    *last = Some((now, hour.phase, wink, [hour.ring, hour.gate], eye.wide));
     let (mut sky, grade) = sky::light(hour.phase, wink);
-    sky.ring = hour.ring;
+    (sky.ring, sky.gate) = (hour.ring, hour.gate);
     sky.grass_a.w = eye.wide;
     for handle in paints.all() {
         if let Some(mut m) = materials.get_mut(handle) {

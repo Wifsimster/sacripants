@@ -602,9 +602,7 @@ pub fn decide(
                         Act::Use(Place::Window) => hud.sheet = Some(Sheet::Window),
                         // Le cadran s'ouvre ici ; l'hôte ne s'en mêle qu'une fois l'adresse composée.
                         Act::Use(Place::Desk(k)) => {
-                            let known = party.state.as_ref().filter(|s| s.fixtures.known);
-                            let signs = known.map_or(vec![], |s| s.fixtures.address.iter().copied().chain([0]).collect());
-                            hud.sheet = Some(Sheet::Dial(Dial { desk: *k, signs }));
+                            hud.sheet = party.state.as_ref().map(|s| Sheet::Dial(Dial::open(*k, &s.fixtures)));
                         }
                         // L'hôte compte le clin d'œil ; l'écran, lui, s'allume ici.
                         Act::Use(Place::Secret(k)) if game::records::is_screen(*k as usize) => {
@@ -648,7 +646,8 @@ pub fn decide(
         }
         // On ne compose rien à distance, ni une fois l'anneau en marche.
         if let Some(Sheet::Dial(d)) = &hud.sheet
-            && !hud.offers[0].as_ref().is_some_and(|o| o.act == Act::Use(Place::Desk(d.desk)))
+            && (!hud.offers[0].as_ref().is_some_and(|o| o.act == Act::Use(Place::Desk(d.desk)))
+                || party.state.as_ref().is_some_and(|s| s.fixtures.barred(d.desk).is_some() != d.code))
         {
             hud.sheet = None;
         }
