@@ -605,7 +605,7 @@ fn banner(
     let flash = party.state.as_ref().and_then(|s| s.flash.as_ref());
     let soon = party.state.as_ref().and_then(|s| s.herald).map(|h| (h.kind.title(), (-party.since(h.at)).ceil().max(0.0) as i32));
     let news = match (flash, &screens.word) {
-        _ if screens.open.is_none() => None,
+        _ if screens.open.is_none() && !hud.plays() => None,
         _ if hud.hunted() => Some(("On vous court après !".to_string(), "Lâchez tout !".to_string(), true)),
         (Some(x), _) => Some(("Défi éclair !".into(), x.title.clone(), true)),
         _ if soon.is_some() => soon.map(|(title, left)| (format!("Dans {left} s"), title.to_string(), true)),

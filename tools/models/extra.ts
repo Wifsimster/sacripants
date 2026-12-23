@@ -651,8 +651,8 @@ const pack = (): MeshData => {
   }
   return b.build(0.35);
 };
-/** A cape for the children, tied at the neck, in three panels hung one from the other. */
-const cape = (panel: 0 | 1 | 2): MeshData => {
+/** A cape for the children, tied at the neck, in three panels hung one from the other. The hero's has a golden lining. */
+const cape = (panel: 0 | 1 | 2, hero = false): MeshData => {
   const b = new Builder(890);
   b.use('#ffffff', { tint: 1, vary: 0, snow: 0 });
   const hem = [0.25, 0.11, -0.02, -0.16];
@@ -678,7 +678,8 @@ const cape = (panel: 0 | 1 | 2): MeshData => {
     return [v[0] - foot[0], v[1] - foot[1], v[2] - foot[2]];
   }));
   b.skin(rows.map((r) => [...r].reverse()), () => '#ffffff');
-  b.skin(rows, () => '#cfc4c8');
+  if (hero) b.use('#ffc83c', still);
+  b.skin(rows, () => (hero ? '#ffc83c' : '#cfc4c8'));
   if (!panel) b.use('#f5c63c', still).move(0, 0.225, 0.075, () => b.ball(0.022));
   return b.build(0);
 };
@@ -710,5 +711,6 @@ export const EXTRA: Record<string, () => MeshData> = {
   goose, duck, cat, cow, gnome,
   pie, cheese, fish, oldBoot, tomato, apple, carrot, pumpkin, bucket, crate, keg, underpants, topHat, kepi, crown, trophy, cowbell, button, rocket, shovel, horn, lantern, moustache,
   medal0: () => medal(0), medal1: () => medal(1), medal2: () => medal(2),
-  pack, cape: () => cape(0), 'cape:mid': () => cape(1), 'cape:low': () => cape(2), mask, disc, orb, block,
+  pack, cape: () => cape(0), 'cape:mid': () => cape(1), 'cape:low': () => cape(2),
+  cape7: () => cape(0, true), 'cape7:mid': () => cape(1, true), 'cape7:low': () => cape(2, true), mask, disc, orb, block,
 };

@@ -106,13 +106,19 @@ impl Robot {
         }
         let deep = self.walker.at.y < DEEP;
         for _ in 0..12 {
-            let at = match self.dice.index(4) {
-                0 => {
+            let at = match self.dice.index(9) {
+                // Les lumières du casino, ça attire.
+                8 => {
+                    let place =
+                        *self.dice.pick(&[Place::Table, Place::Table, Place::Slot(0), Place::Slot(1), Place::Slot(2), Place::Window]);
+                    g.places.at(place, &g.island, state.fixtures.phone).map(|p| p.0)
+                }
+                0 | 4 => {
                     let p = self.dice.pick(&state.props);
                     self.bodies.get(&p.id).copied()
                 }
-                1 => self.bodies.get(&(FOLK + self.dice.index(16) as BodyId)).copied(),
-                2 => self.bodies.get(&(self.dice.index(8) as BodyId)).copied().filter(|a| a.distance(self.walker.at) > 1.0),
+                1 | 5 => self.bodies.get(&(FOLK + self.dice.index(Who::ALL.len()) as BodyId)).copied(),
+                2 | 6 => self.bodies.get(&(self.dice.index(8) as BodyId)).copied().filter(|a| a.distance(self.walker.at) > 1.0),
                 _ => {
                     let all: Vec<_> = Place::sample().into_iter().filter_map(|p| g.places.at(p, &g.island, state.fixtures.phone)).collect();
                     Some(self.dice.pick(&all).0)
@@ -228,8 +234,34 @@ impl Robot {
                             let a = state.fixtures.address;
                             acts.push(Act::Dial { desk: k, signs: [a[0], a[1], a[2], a[3], a[4], a[5], 0] });
                         }
+                        // La roulette, les machines et la vitrine aussi.
+                        Act::Use(Place::Table) => {
+                            for _ in 0..1 + self.dice.index(3) {
+                                let on = match self.dice.index(4) {
+                                    0 => On::Number(self.dice.index(37) as u8),
+                                    1 => On::Dozen(self.dice.index(3) as u8),
+                                    _ => *self.dice.pick(&[On::Red, On::Black, On::Even, On::Odd, On::Low, On::High]),
+                                };
+                                let chips = 1 + self.dice.index(4) as u8;
+                                acts.push(Act::Bet { on, wager: self.wager(info, chips) });
+                            }
+                            acts.push(if self.dice.next() < 0.1 { Act::Unbet } else { Act::Roll });
+                            self.wait = 1.5;
+                        }
+                        Act::Use(Place::Slot(k)) => {
+                            acts.push(Act::Pull { k, wager: self.wager(info, MACHINES[k as usize].cost) });
+                            self.wait = 1.5;
+                        }
+                        Act::Use(Place::Window) => {
+                            let k = self.dice.index(5) as u8;
+                            acts.push(Act::Shop { k, prize: state.fixtures.window[k as usize] });
+                        }
                         act => acts.push(act),
                     }
+                }
+                if !info.bag.is_empty() && self.dice.next() < 0.03 {
+                    let k = self.dice.index(info.bag.len());
+                    acts.push(Act::Unpack(k as u8, info.bag[k]));
                 }
             }
             let dir = vec3(self.walker.yaw.sin(), 0.25, self.walker.yaw.cos()).to_array();
@@ -264,7 +296,7 @@ impl Robot {
         }
         let held = info.hold.and_then(|h| state.prop(h)).map(|p| p.make());
         let holds = held.map(|m| m.item);
-        intent.glide = matches!(holds, Some(Item::Hen | Item::GoldHen));
+        intent.glide = holds.is_some_and(Item::lifts);
         if held.is_some_and(|m| m.heavy()) || info.carry.is_some() {
             intent.speed = 0.72;
         }
@@ -297,6 +329,15 @@ impl Robot {
             stance = Stance::Stand;
         }
         (self.motion(stance), acts)
+    }
+
+    /// Ce qu'il met en jeu : des boutons s'il en a, sinon ce qui traîne dans sa besace.
+    fn wager(&mut self, info: &PlayerInfo, n: u8) -> Wager {
+        if info.bag.is_empty() || info.purse >= n.into() && self.dice.next() < 0.6 {
+            return Wager::Buttons(n);
+        }
+        let k = self.dice.index(info.bag.len());
+        Wager::Bag(k as u8, info.bag[k])
     }
 
     /// La canne en main : on lance, on attend, on ferre, et on se bat avec plus ou moins d'adresse.
@@ -355,7 +396,10 @@ impl Place {
             Place::Desk(1),
             Place::Pipe(0),
             Place::Pipe(1),
+            Place::Table,
+            Place::Window,
         ];
+        all.extend((0..3).map(Place::Slot));
         all.extend((0..3).map(Place::Dig));
         all.extend((0..6).map(Place::Sign));
         all.extend((0..7).map(Place::Star));

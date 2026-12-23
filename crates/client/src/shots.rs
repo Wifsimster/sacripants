@@ -1,10 +1,15 @@
 //! Mode de vérification : prend des photos de l'île et s'en va.
 //! `sacripants --shots "place:0,18,180,20,14,0.3; port:..."` : nom, x, z, lacet, tangage, distance, heure.
-//! Une photo nommée `face...` ou `dos...` aligne un enfant par coiffure, pour juger les modèles ; `mine...`, un par humeur.
+//! Une photo nommée `face...` ou `dos...` aligne un enfant par coiffure, pour juger les modèles ; `mine...`, un par humeur ;
+//! `tenue...`, `lot...` et `objet...`, un par tenue, par chapeau et par chose à tenir. Un chiffre tourne la page ; `profil`,
+//! `dos`, `course`, `vol` ou `fete` dans le nom les tourne ou les met en mouvement : `tenue-course-profil1`.
+
+use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
-use game::Looks;
+use game::prizes::PLAIN;
+use game::{Looks, PRIZES, Stance, What};
 use world::island::CAVE;
 
 use crate::eye::Eye;
@@ -42,6 +47,50 @@ pub struct ShotsPlugin(pub Vec<Shot>);
 #[derive(Component)]
 struct Posing;
 
+/// Le `k`-ième enfant d'une photo de groupe, d'après son nom, et de combien il se détourne.
+fn posing(name: &str, k: u8) -> Option<(Looks, Figure, Option<Mood>, f32)> {
+    let page = name.chars().find_map(|c| c.to_digit(10)).unwrap_or(0) as usize;
+    let nth = k as usize + 8 * page;
+    let mut looks = Looks { skin: k % 6, hair: k, hair_color: k, cloth: k, torso: k % 3, ..default() };
+    let mut f = Figure::new(true, k as f32 / 8.0);
+    f.pack = true;
+    let mut mood = None;
+    let won = |sort: fn(What) -> bool| PRIZES.iter().map(|p| p.what).filter(move |w| sort(*w)).nth(nth);
+    match name {
+        n if n.starts_with("face") || n.starts_with("dos") => {}
+        n if n.starts_with("mine") => mood = Some(Mood::ALL[nth % Mood::ALL.len()]),
+        // Les tenues reviennent à chaque page, à un autre moment de la foulée.
+        n if n.starts_with("tenue") => looks.suit = Some(PLAIN + (nth % 6) as u8),
+        n if n.starts_with("lot") => {
+            let What::Hat(hat) = won(|w| matches!(w, What::Hat(_)))? else { return None };
+            f.hat = Some(hat.model());
+        }
+        n if n.starts_with("objet") => {
+            const MORE: [&str; 8] = ["shovel", "horn", "hammer", "rocket", "cowbell", "rod", "sword", "lantern"];
+            f.hold = match won(|w| matches!(w, What::Item(_))) {
+                Some(What::Item(i)) => Some(i.look().0),
+                _ => Some(MORE.get(nth.checked_sub(8)?).copied()?),
+            };
+        }
+        _ => return None,
+    }
+    if name.contains("course") {
+        (f.stance, f.pace, f.stride) = (Stance::Walk, 1.2, (nth as f32 * 2.4) % TAU);
+    } else if name.contains("vol") {
+        f.stance = Stance::Glide;
+    } else if name.contains("fete") {
+        f.stance = Stance::Cheer;
+    }
+    let turned = if name.contains("dos") {
+        PI
+    } else if name.contains("profil") {
+        PI / 2.0
+    } else {
+        0.0
+    };
+    Some((looks, f, mood, turned))
+}
+
 #[derive(Resource)]
 struct Todo {
     list: Vec<Shot>,
@@ -65,7 +114,7 @@ fn take(
     mut hour: ResMut<Hour>,
     land: Res<Land>,
     mut hero: ResMut<Hero>,
-    posing: Query<Entity, With<Posing>>,
+    posed: Query<Entity, With<Posing>>,
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -86,25 +135,18 @@ fn take(
         hero.walker.yaw = shot.yaw + std::f32::consts::PI;
         (eye.yaw, eye.pitch, eye.far, eye.now) = (shot.yaw, shot.pitch, shot.far, shot.far);
         hour.phase = shot.phase;
-        let turned = if shot.name.starts_with("dos") { std::f32::consts::PI } else { 0.0 };
-        let mine = shot.name.strip_prefix("mine").map(|n| n.parse().unwrap_or(0));
-        let row = turned > 0.0 || mine.is_some() || shot.name.starts_with("face");
-        commands.entity(hero.body).insert(if row { Visibility::Hidden } else { Visibility::Inherited });
-        for e in &posing {
+        for e in &posed {
             commands.entity(e).despawn();
         }
-        if row {
-            for k in 0..8u8 {
-                let at = hero.walker.at + Quat::from_rotation_y(shot.yaw) * vec3((k as f32 - 3.5) * 0.95, 0.0, -0.9);
-                let looks = Looks { skin: k % 6, hair: k, hair_color: k, cloth: k, torso: k % 3, beard: false, child: true };
-                let mut f = Figure::new(true, k as f32 / 8.0);
-                f.pack = true;
-                let place =
-                    Transform::from_xyz(at.x, land.0.ground(at.x, at.z), at.z).with_rotation(Quat::from_rotation_y(shot.yaw + turned));
-                let mut e = commands.spawn((Posing, Wears(looks), f, place, Visibility::default()));
-                if let Some(n) = mine {
-                    e.insert(Face::plays(Mood::ALL[(k as usize + 8 * n) % Mood::ALL.len()]));
-                }
+        let row: Vec<_> = (0..8).filter_map(|k| posing(&shot.name, k)).collect();
+        commands.entity(hero.body).insert(if row.is_empty() { Visibility::Inherited } else { Visibility::Hidden });
+        let middle = (row.len() as f32 - 1.0) / 2.0;
+        for (k, (looks, f, mood, turned)) in row.into_iter().enumerate() {
+            let at = hero.walker.at + Quat::from_rotation_y(shot.yaw) * vec3((k as f32 - middle) * 0.95, 0.0, -0.9);
+            let place = Transform::from_xyz(at.x, land.0.ground(at.x, at.z), at.z).with_rotation(Quat::from_rotation_y(shot.yaw + turned));
+            let mut e = commands.spawn((Posing, Wears(looks), f, place, Visibility::default()));
+            if let Some(mood) = mood {
+                e.insert(Face::plays(mood));
             }
         }
         todo.wait = 0.0;

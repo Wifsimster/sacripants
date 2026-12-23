@@ -62,6 +62,11 @@ pub enum Prank {
     Tandem,
     Plunge,
     JoyRide,
+    AllIn,
+    LuckyNumber,
+    Jackpot,
+    Tilt,
+    StolenBet,
 }
 
 pub struct Entry {
@@ -81,7 +86,7 @@ const fn hidden(prank: Prank, points: u32, title: &'static str, hint: &'static s
 }
 
 /// Dans l'ordre de `Prank`.
-pub const PRANKS: [Entry; 56] = [
+pub const PRANKS: [Entry; 61] = [
     e(Prank::StealPie, 200, "Goûter avant l'heure", "La tarte de Mamie Groseille refroidit devant chez elle."),
     e(Prank::EatPie, 100, "Pas une miette", "Une tarte, ça se mange."),
     e(Prank::MayorHat, 200, "Chapeau bas", "Le maire tient beaucoup à son haut-de-forme."),
@@ -148,6 +153,11 @@ pub const PRANKS: [Entry; 56] = [
         "La fontaine à la corde",
         "Les bolides restent sur le circuit, c'est écrit. La fontaine ferait pourtant un beau virage.",
     ),
+    e(Prank::AllIn, 100, "Tapis !", "À la roulette, miser jusqu'à son dernier bouton doré, d'un seul coup."),
+    hidden(Prank::LuckyNumber, 200, "En plein dans le mille", "Un seul numéro, et c'est le bon."),
+    hidden(Prank::Jackpot, 200, "Pluie de boutons", "Trois boutons d'or alignés sur une machine à sous."),
+    e(Prank::Tilt, 150, "TILT !", "Les machines du casino sont fragiles. Trois coups de poing devraient suffire."),
+    e(Prank::StolenBet, 200, "Mise douteuse", "Fortunée accepte tous les couvre-chefs, même ceux des notables."),
 ];
 
 impl Prank {

@@ -6,13 +6,15 @@ use std::collections::HashMap;
 use arcade::Feat;
 use bevy::prelude::*;
 use game::play::{EVENING, MORNING};
+use game::prizes::WORN;
 use game::{
-    Act, Ask, BodyId, Event, Find, FlashInfo, FlashKind, Fx, Heat, Item, Offer, Place, Places, PlayerId, PlayerInfo, Stage, View, Who,
-    secrets,
+    Act, Ask, BodyId, Event, Find, FlashInfo, FlashKind, Fx, Heat, Item, Offer, PRIZES, Place, Places, PlayerId, PlayerInfo, Stage, Tier,
+    View, Who, secrets,
 };
 use net::Status;
 
 use crate::caps::cap;
+use crate::casino::glint;
 use crate::circuit::{self, lap_time};
 use crate::controls::{Cap, Controls, Deed};
 use crate::gala::Gala;
@@ -52,6 +54,11 @@ pub enum Slot {
     Lobby,
     Stuck,
     Sheet,
+    /// La besace et le casino : la page, les jetons posés dessus, l'annonce, et la roulette vue de la salle.
+    Casino,
+    Chips,
+    Call,
+    Near,
     Gala,
     /// Combien de secondes avant la prochaine journée.
     Next,
@@ -118,8 +125,8 @@ pub struct Hud {
     notice: Option<(String, f32)>,
     over: Option<(Vec<(String, u32, u32)>, String, f32, FlashKind)>,
     chased: Vec<Who>,
-    /// E, F, et le clic gauche.
-    pub offers: [Option<Offer>; 3],
+    /// E, F, le clic gauche, et la besace.
+    pub offers: [Option<Offer>; 4],
     zone: (&'static str, f32),
     spade: Option<Spade>,
     /// Devant un écran, Entrée sert à jouer. Quand on nous en arrache, elle ne lance rien avant cet instant.
@@ -144,7 +151,7 @@ impl FromWorld for Hud {
             notice: None,
             over: None,
             chased: vec![],
-            offers: [const { None }; 3],
+            offers: [const { None }; 4],
             zone: ("", -9.0),
             spade: None,
             calm: 0.0,
@@ -164,6 +171,10 @@ impl Hud {
             Some(Sheet::Map) => 1,
             Some(Sheet::Dial(_)) => 2,
             Some(Sheet::Book(n)) => 3 + *n as u8,
+            Some(Sheet::Bag) => 60,
+            Some(Sheet::Table) => 61,
+            Some(Sheet::Window) => 62,
+            Some(Sheet::Slot(k)) => 70 + *k,
             Some(Sheet::Screen(k)) => 100 + *k,
         }
     }
@@ -171,10 +182,18 @@ impl Hud {
     pub fn say(&mut self, text: &str, now: f32) {
         self.notice = Some((text.into(), now + 2.6 + text.chars().count() as f32 * 0.045));
     }
+    /// La besace ou une page du casino est ouverte.
+    pub fn plays(&self) -> bool {
+        self.sheet.as_ref().is_some_and(Sheet::casino)
+    }
+    /// Il y a tant à faire ici que les gestes prennent toute la largeur : ce qui est dans les coins monte d'un cran.
+    pub fn crowded(&self) -> bool {
+        self.sheet.is_none() && self.offers.iter().flatten().count() > 2
+    }
     /// Tout oublier.
     fn clear(&mut self) {
         (self.sheet, self.ask, self.told, self.read, self.notice, self.over) = (None, None, None, None, None, None);
-        (self.offers, self.zone, self.spade) = ([const { None }; 3], ("", -9.0), None);
+        (self.offers, self.zone, self.spade) = ([const { None }; 4], ("", -9.0), None);
         self.chased.clear();
     }
 }
@@ -268,7 +287,7 @@ fn strip(node: Node) -> impl Bundle {
 fn pile(mut commands: Commands) {
     let node =
         Node { position_type: PositionType::Absolute, left: px(34), top: px(190), align_items: AlignItems::FlexStart, ..column(14.0) };
-    commands.spawn((Stack, node, Pickable::IGNORE));
+    commands.spawn((Stack, node, GlobalZIndex(0), Pickable::IGNORE));
 }
 
 // ------------------------------------------------------------ ce qu'on apprend
@@ -341,6 +360,16 @@ fn hear(
                 }
             }
             Event::Points { player, points, why } if *player == me => toast(why, "", *points, PAPER, false),
+            Event::Won { player, prize } => {
+                let Some(lot) = PRIZES.get(*prize as usize) else { continue };
+                if *player == me {
+                    let keeps = (*prize as usize) < WORN;
+                    let sub = if keeps { "À vous pour toujours, dans « Mon garnement » aussi." } else { lot.note };
+                    toast(&format!("{} : {}", lot.tier.name(), lot.name), sub, 0, glint(lot.tier), true);
+                } else if lot.tier >= Tier::Rare {
+                    toast(&format!("{} gagne un lot : {}", party.name(*player), lot.name), "", 0, PAPER, false);
+                }
+            }
             Event::Catch { player, fish, .. } if *player == me => {
                 let best = set.catches.entry(fish.k).or_default();
                 if fish.cm > *best {
@@ -442,7 +471,21 @@ fn hear(
     hud.ask.take_if(|q| now > q.since + q.ask.seconds + 1.5);
 }
 
-fn expire(mut commands: Commands, time: Res<Time>, party: Res<Party>, all: Query<(Entity, &Toast)>, stack: Query<&Children, With<Stack>>) {
+fn expire(
+    mut commands: Commands,
+    (time, party, hud): (Res<Time>, Res<Party>, Res<Hud>),
+    all: Query<(Entity, &Toast)>,
+    stack: Query<&Children, With<Stack>>,
+    mut pile: Query<(&mut GlobalZIndex, &mut Node), With<Stack>>,
+) {
+    // Un lot gagné se lit par-dessus la machine qui vient de le donner.
+    if let Ok((mut z, mut node)) = pile.single_mut() {
+        let (depth, top) = if hud.plays() { (6, px(24)) } else { (0, px(190)) };
+        z.set_if_neq(GlobalZIndex(depth));
+        if node.top != top {
+            node.top = top;
+        }
+    }
     let now = time.elapsed_secs();
     for (e, t) in &all {
         if now > t.0 || !party.on() {
@@ -496,7 +539,7 @@ pub fn decide(
     let open = hud.sheet.is_some();
     let gala = matches!(party.stage(), Some(Stage::Ceremony(_)));
     if !on || gala {
-        (hud.sheet, hud.offers) = (None, [const { None }; 3]);
+        (hud.sheet, hud.offers) = (None, [const { None }; 4]);
     }
     if on
         && gala
@@ -523,6 +566,11 @@ pub fn decide(
         if hit(Deed::Map) && !screen {
             hud.sheet = if matches!(hud.sheet, Some(Sheet::Map)) { None } else { Some(Sheet::Map) };
         }
+        // À la manette, la même flèche choisit dans la page : c'est B qui la referme.
+        let shut = hit(Deed::Bag) && !controls.pad && matches!(hud.sheet, Some(Sheet::Bag));
+        if shut {
+            hud.sheet = None;
+        }
         if let Some(Sheet::Book(page)) = &mut hud.sheet {
             let step = (hit(Deed::Next) || hit(Deed::Right)) as usize + (PAGES - 1) * (hit(Deed::Prev) || hit(Deed::Left)) as usize;
             *page = (*page + step) % PAGES;
@@ -543,6 +591,10 @@ pub fn decide(
                     && let Some(o) = &hud.offers[0]
                 {
                     match &o.act {
+                        // On s'assoit ici ; l'hôte ne s'en mêle qu'à la première mise.
+                        Act::Use(Place::Table) => hud.sheet = Some(Sheet::Table),
+                        Act::Use(Place::Slot(k)) => hud.sheet = Some(Sheet::Slot(*k)),
+                        Act::Use(Place::Window) => hud.sheet = Some(Sheet::Window),
                         // Le cadran s'ouvre ici ; l'hôte ne s'en mêle qu'une fois l'adresse composée.
                         Act::Use(Place::Desk(k)) => {
                             let known = party.state.as_ref().filter(|s| s.fixtures.known);
@@ -566,6 +618,27 @@ pub fn decide(
                     Act::Tune(radio, _) => menu.tune(*radio),
                     act => party.act(act.clone()),
                 }
+            } else if hit(Deed::Bag) && !shut && !(controls.pad && hud.ask.as_ref().is_some_and(|q| q.chosen.is_none())) {
+                // Les mains pleines, on range ; sinon, on regarde ce que l'on a.
+                match &hud.offers[3] {
+                    Some(o) => party.act(o.act.clone()),
+                    None => hud.sheet = Some(Sheet::Bag),
+                }
+            }
+        }
+        // On ne joue ni de loin, ni dans les bras de quelqu'un.
+        if hud.plays() {
+            let place = match hud.sheet {
+                Some(Sheet::Table) => Some(Place::Table),
+                Some(Sheet::Slot(k)) => Some(Place::Slot(k)),
+                Some(Sheet::Window) => Some(Place::Window),
+                _ => None,
+            };
+            let spot = place.and_then(|p| hud.places.at(p, &land.0, 0));
+            let far = spot.is_some_and(|(at, reach)| hero.walker.at.xz().distance(at.xz()) > reach + 0.5);
+            if far || hero.stun > 0.0 || party.me().is_some_and(|m| m.by.is_some()) {
+                hud.sheet = None;
+                hud.say("Eh ! On jouait, là !", now);
             }
         }
         // On ne compose rien à distance, ni une fois l'anneau en marche.
@@ -580,7 +653,7 @@ pub fn decide(
     }
     let want = Focus {
         busy: hud.sheet.is_some(),
-        pointer: matches!(hud.sheet, Some(Sheet::Dial(_) | Sheet::Screen(_))),
+        pointer: matches!(hud.sheet, Some(Sheet::Dial(_) | Sheet::Screen(_))) || hud.plays(),
         asked: hud.ask.as_ref().is_some_and(|q| q.chosen.is_none()),
     };
     if *focus != want {
@@ -603,7 +676,7 @@ fn look_for_offers(hud: &mut Hud, party: &Party, land: &Land, hero: &Hero) {
     };
     let mut all = if hero.stun > 0.0 { vec![] } else { game::offers(&view) };
     let mut first = |k: game::Key| all.iter().position(|o| o.key == k).map(|n| all.remove(n));
-    hud.offers = [first(game::Key::Use), first(game::Key::More), first(game::Key::Tool)];
+    hud.offers = [first(game::Key::Use), first(game::Key::More), first(game::Key::Tool), first(game::Key::Bag)];
 }
 
 // ------------------------------------------------------------ les coins
@@ -702,14 +775,23 @@ fn corners(
     });
 
     // Ce que l'on a en poche.
-    let me = party.me().filter(|_| on && day.is_some());
-    let pockets = me.filter(|m| m.purse > 0 || m.snow > 0 || m.worms > 0).map(|m| (m.purse, m.snow, m.worms));
-    regions.keep(&mut commands, Slot::Pockets, pockets.map(|p| format!("{p:?}")), |commands, fresh| {
-        let node = Node { right: px(38), bottom: px(34), ..row(16.0) };
+    // Aux pages du casino, la bourse est déjà écrite en grand.
+    let me = party.me().filter(|_| on && day.is_some() && !hud.plays());
+    let lift = if hud.crowded() { 134.0 } else { 34.0 };
+    let pockets = me.map(|m| (m.purse, m.snow as u16, m.worms as u16, m.bag.len())).filter(|m| *m != (0, 0, 0, 0));
+    regions.keep(&mut commands, Slot::Pockets, pockets.map(|p| format!("{p:?}{lift}")), |commands, fresh| {
+        let node = Node { right: px(38), bottom: px(lift), ..row(16.0) };
         commands
             .spawn((pinned(node), slide(fresh, vec2(0.0, 200.0), 0.0), Pickable::IGNORE))
             .with_children(|p| {
-                let (purse, snow, worms) = pockets.unwrap_or_default();
+                let (purse, snow, worms, bag) = pockets.unwrap_or_default();
+                if bag > 0 {
+                    p.spawn(panel(Node { padding: UiRect::axes(px(16), px(8)), ..row(10.0) }, PAPER, 20.0)).with_children(|p| {
+                        cap(p, Cap::Of(Deed::Bag));
+                        p.spawn(f.big(&bag.to_string(), 34.0, PLUM));
+                        p.spawn(f.text("dans la besace", 19.0, PLUM));
+                    });
+                }
                 let all = [
                     (worms, 0xe58f86, format!("ver{} de terre", plural(worms.into()))),
                     (purse, GOLD, format!("bouton{}", plural(purse.into()))),
@@ -946,10 +1028,15 @@ fn middle(
     });
 
     // Un mot du jeu.
-    let notice = hud.notice.as_ref().filter(|_| clear);
-    regions.keep(&mut commands, Slot::Notice, notice.map(|n| n.0.clone()), |commands, _| {
+    // Pendant qu'on joue au casino, il se range tout en haut, à la place du bandeau des défis quand il n'y en a pas.
+    let banner = party.state.as_ref().is_some_and(|s| s.herald.is_some() || s.flash.is_some());
+    let notice = hud.notice.as_ref().filter(|_| clear || on && hud.plays() && !banner);
+    // … et entre les bêtises du coin gauche et le tableau du coin droit.
+    let (top, padding) =
+        if hud.plays() { (px(14), UiRect { left: px(640), right: px(300), ..default() }) } else { (percent(23), default()) };
+    regions.keep(&mut commands, Slot::Notice, notice.map(|n| format!("{}{top:?}", n.0)), |commands, _| {
         commands
-            .spawn(strip(Node { top: percent(23), ..default() }))
+            .spawn((strip(Node { top, padding, ..default() }), GlobalZIndex(7)))
             .with_children(|p| {
                 let node = Node {
                     max_width: px(1000),
@@ -966,7 +1053,7 @@ fn middle(
 
     // Ce que l'on peut faire ici.
     let quiet = clear && hud.ask.is_none() && hud.read.is_none();
-    let [first, more, tool] = &hud.offers;
+    let [first, more, tool, bag] = &hud.offers;
     // Le clic gauche fait déjà la même chose que F : une bulle suffit.
     let more = more.as_ref().filter(|m| tool.as_ref().is_none_or(|t| t.act != m.act));
     let hands = party.me().filter(|m| !m.rod && m.seat.is_none() && m.by.is_none());
@@ -982,6 +1069,7 @@ fn middle(
         what(Deed::More, more),
         what(Deed::Hit, tool.as_ref()),
         throw.map(|(d, label)| (Cap::Of(d), label.to_string())),
+        what(Deed::Bag, bag.as_ref()),
     ];
     let labels: Vec<_> = all.into_iter().flatten().filter(|_| quiet).collect();
     regions.keep(&mut commands, Slot::Offers, (!labels.is_empty()).then(|| format!("{labels:?}")), |commands, _| {
@@ -1078,9 +1166,7 @@ fn middle(
             _ if m.line.is_some_and(|l| l.pull == game::Pull::Wait) => "Attends que le bouchon plonge…".into(),
             _ if m.line.is_some() => return None,
             _ if m.rod && rod.charge.is_none() => format!("Garde « {hit} » enfoncé pour viser, lâche pour lancer."),
-            _ if matches!(m.hold.and_then(|h| state?.prop(h)).map(|p| p.item), Some(Item::Hen | Item::GoldHen))
-                && !hero.walker.grounded =>
-            {
+            _ if m.hold.and_then(|h| state?.prop(h)).is_some_and(|p| p.item.lifts()) && !hero.walker.grounded => {
                 format!("Garde « {jump} » enfoncé pour planer.")
             }
             _ => return None,

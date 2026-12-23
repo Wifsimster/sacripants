@@ -129,6 +129,25 @@ fn one_finds_ones_place_again_and_learns_that_the_host_left() {
 }
 
 #[test]
+fn one_comes_back_from_a_cut_dressed_as_one_left() {
+    let (mut host, addr) = open_host();
+    let mut guest = join(1, &addr);
+    let me = expect(&mut guest, "accueil", seat);
+    let hat = |want: Option<Hat>| move |d: &Down| state(d).filter(|s| s.player(me).is_some_and(|p| p.looks.hat == want)).map(|_| ());
+    host.act(Act::Start(12));
+    expect(&mut host, "début", |d| state(d).filter(|s| s.stage != Stage::Lobby).map(|_| ()));
+    guest.act(Act::Looks("Joueur 1".into(), Looks { hat: Some(Hat::Tv), ..profile(1).looks }));
+    expect(&mut host, "chapeau", hat(Some(Hat::Tv)));
+    // La même installation frappe à la porte, tête nue : l'hôte coupe la première connexion, qui revient toute seule.
+    let mut twin = join(1, &addr);
+    assert_eq!(expect(&mut twin, "jumeau", seat), me);
+    expect(&mut host, "tête nue", hat(None));
+    drop(twin);
+    assert_eq!(expect(&mut guest, "retour", seat), me);
+    expect(&mut host, "chapeau retrouvé", hat(Some(Hat::Tv)));
+}
+
+#[test]
 fn the_ninth_is_refused_and_nobody_steals_the_first_seat() {
     let (mut host, addr) = open_host();
     // Quelqu'un présente le jeton de l'hôte : il est reçu, mais à une autre place.

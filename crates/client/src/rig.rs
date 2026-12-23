@@ -20,7 +20,7 @@ pub const SKIN: [u32; 6] = [0xffd9b8, 0xf3c29b, 0xd9a074, 0xb9835a, 0x8f5f41, 0x
 pub const HAIR: [u32; 9] = [0x5a3a22, 0x2e2a28, 0xc98a3a, 0xe8c66a, 0xa14a2a, 0x8d8d99, 0xf1f1ee, 0xe06aa0, 0x4f9ad0];
 pub const CLOTH: [u32; 10] = [0xe4572e, 0x4f86c6, 0x76b041, 0xe8a93a, 0xa56cc1, 0x3fb8af, 0xe77fa1, 0x8a6f4d, 0x3c4a6e, 0xf0ead8];
 pub const HAIRS: u8 = 8;
-pub const TORSOS: u8 = 3;
+pub const TORSOS: u8 = game::prizes::PLAIN;
 
 /// Un enfant tiré au sort.
 pub fn anyone(dice: &mut Dice) -> Looks {
@@ -219,6 +219,12 @@ fn hold_fit(name: &str, size: f32, long: f32) -> (bool, Transform) {
         "shovel" => (true, at(0.0, 0.0, 0.0, 0.6).with_rotation(Quat::from_rotation_x(1.2)) * Transform::from_xyz(0.0, -0.2, 0.0)),
         "horn" => (true, at(0.0, 0.0, 0.0, 0.75).with_rotation(Quat::from_rotation_x(1.2)) * Transform::from_xyz(0.0, 0.13, 0.2)),
         "hammer" => (true, at(0.0, 0.0, 0.0, 0.62).with_rotation(Quat::from_rotation_x(1.9))),
+        // La poignée est un demi-mètre sous son milieu : on le tient droit, au-dessus de la tête.
+        "umbrella" => (true, at(0.0, 0.42 / size, 0.0, 0.85)),
+        "popper" | "wand" | "flute" => {
+            let turn = Quat::from_rotation_x(1.2);
+            (true, Transform { translation: turn * Vec3::Y * 0.12 / size, rotation: turn, scale: Vec3::splat(0.9 / size) })
+        }
         "snowball" => (true, at(0.0, -0.02, 0.05, 0.16)),
         "rod" | "rodBent" => (true, at(0.0, 0.0, 0.0, ROD).with_rotation(Quat::from_rotation_x(1.85))),
         // Une prise se montre de profil. Une pièce de monnaie aussi, quitte à la grossir un peu.
@@ -233,6 +239,8 @@ fn hold_fit(name: &str, size: f32, long: f32) -> (bool, Transform) {
         "sheep" => (false, at(0.0, 0.02, 0.33, 2.7).with_rotation(Quat::from_rotation_y(PI / 2.0))),
         "chicken0" | "chicken1" | "chicken2" => (false, at(0.0, 0.0, 0.26, 2.6)),
         "crate" | "keg" | "cheese" | "pumpkin" => (false, at(0.0, 0.1, 0.45, 0.9)),
+        "teddy" => (false, at(0.0, 0.07, 0.33, 0.82)),
+        "bigButton" => (false, at(0.0, 0.1, 0.32, 0.72)),
         _ => (false, at(0.0, 0.08, 0.28, 1.0)),
     }
 }
@@ -280,17 +288,22 @@ fn dress(
                 commands.entity(*c).despawn();
             }
         }
+        let l = l.honest();
         let (skin, cloth) = (SKIN[l.skin as usize % SKIN.len()], CLOTH[l.cloth as usize % CLOTH.len()]);
         let hair = HAIR[l.hair_color as usize % HAIR.len()];
-        let (torso, locks) = (format!("torso{}", l.torso % TORSOS), format!("hair{}", l.hair % HAIRS));
+        let n = l.outfit();
+        let (torso, locks) = (format!("torso{n}"), format!("hair{}", l.hair % HAIRS));
+        // Une tenue gagnée a aussi ses manches, ses jambes et ses chaussures.
+        let own = if n < TORSOS { String::new() } else { n.to_string() };
+        let [thigh, shin, foot, arm, forearm] = ["thigh", "shin", "foot", "arm", "forearm"].map(|m| format!("{m}{own}"));
         let mut set = vec![(Part::Torso, torso.as_str(), cloth), (Part::Head, "head", cloth), (Part::Hair, locks.as_str(), hair)];
         for k in 0..2 {
             set.extend([
-                (Part::Thigh(k), "thigh", cloth),
-                (Part::Shin(k), "shin", cloth),
-                (Part::Foot(k), "foot", cloth),
-                (Part::Arm(k), "arm", cloth),
-                (Part::Forearm(k), "forearm", cloth),
+                (Part::Thigh(k), thigh.as_str(), cloth),
+                (Part::Shin(k), shin.as_str(), cloth),
+                (Part::Foot(k), foot.as_str(), cloth),
+                (Part::Arm(k), arm.as_str(), cloth),
+                (Part::Forearm(k), forearm.as_str(), cloth),
             ]);
         }
         if l.beard {
@@ -400,11 +413,21 @@ fn animate(
                 Part::Foot(k) => legs[*k][2],
                 Part::Arm(k) => arms[*k][0] * long(*k),
                 Part::Forearm(k) => arms[*k][1] * long(*k),
+                // Sous une perruque, les cheveux s'aplatissent.
+                Part::Hair if sway::wig(f.hat) => {
+                    let skull = Transform::from_xyz(0.0, 0.205, 0.0);
+                    head * skull * Transform::from_scale(Vec3::splat(0.82)) * Transform::from_translation(-skull.translation)
+                }
                 Part::Head | Part::Hair | Part::Beard => head,
                 Part::Hold if f.stance == Stance::Glide => {
-                    trunk * Transform::from_xyz(0.0, 0.62, 0.02).with_scale(Vec3::splat(2.9 / f.size))
+                    let (y, scale) = if f.hold == Some("umbrella") { (0.4 + 0.46 / f.size, 1.0) } else { (0.62, 2.9) };
+                    trunk * Transform::from_xyz(0.0, y, 0.02).with_scale(Vec3::splat(scale / f.size))
                 }
                 Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size, f.hold_size) {
+                    // Quoi que fasse le bras, un parapluie reste droit, à peine penché au-dessus de la tête.
+                    (true, fit) if f.hold == Some("umbrella") => {
+                        right * Transform::from_rotation(right.rotation.inverse() * Quat::from_rotation_z(0.16)) * fit
+                    }
                     // Bras levé, on brandit la chose à l'endroit.
                     (true, fit) if f.stance == Stance::Cheer => {
                         right * Transform::from_rotation((trunk.rotation.inverse() * right.rotation).inverse() * turned(-1.2)) * fit

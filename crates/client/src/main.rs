@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod caps;
+mod casino;
 mod cast;
 mod circuit;
 mod controls;
@@ -91,6 +92,7 @@ fn main() {
         holidays::HolidaysPlugin,
         sound::SoundPlugin,
         screens::ScreensPlugin,
+        casino::CasinoPlugin,
         controls::ControlsPlugin,
         caps::CapsPlugin,
     ));

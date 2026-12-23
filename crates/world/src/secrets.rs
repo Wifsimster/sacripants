@@ -116,7 +116,7 @@ pub mod id {
 
 use Kind::{Film, Game, Manga, Retro, SciFi};
 
-pub const SECRETS: [Secret; 56] = [
+pub const SECRETS: [Secret; 58] = [
     // ------------------------------------------------ science-fiction
     s(
         SciFi,
@@ -604,6 +604,34 @@ pub const SECRETS: [Secret; 56] = [
         0.0,
         0.0,
         0.0,
+        1.0,
+    ),
+    s(
+        Film,
+        "Choqué, choqué !",
+        "Lire l'avis placardé",
+        &[
+            "« Je suis choqué, CHOQUÉ de découvrir que l'on joue dans cet établissement ! Signé : Gaston. » Et dessous, au crayon : « Merci de garder mes gains au chaud. »",
+            "« Fermé jusqu'à nouvel ordre. » L'ordre a dû arriver très vite : la peinture n'est pas sèche.",
+        ],
+        "casinoNotice",
+        63.36,
+        61.04,
+        -14.0,
+        1.0,
+    ),
+    s(
+        Game,
+        "Derrière l'affiche",
+        "Soulever le coin de l'affiche",
+        &[
+            "Il y a un bouton, derrière. CLIC ! Un escalier s'ouvre sur un repaire secret… dans un autre jeu, une autre année.",
+            "Un petit mot : « La fusée ne dort jamais. Nos jetons non plus. — Équipe R. »",
+        ],
+        "casinoPoster",
+        76.3,
+        60.3,
+        38.0,
         1.0,
     ),
 ];

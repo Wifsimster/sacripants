@@ -36,7 +36,12 @@ impl Places {
             (Place::Ruins, s("stele").at, 2.5),
             (Place::Pipe(0), s(&format!("secret{}", secret::PIPE)).at, 2.6),
             (Place::Pipe(1), s("tuyauB").at, 2.6),
+            (Place::Table, s("tapis").at, 3.6),
+            (Place::Window, s("vitrine").at, 2.6),
         ];
+        for k in 0..MACHINES.len() {
+            all.push((Place::Slot(k as u8), s(&format!("machine{k}")).local(0.0, 0.0, 0.9), 1.7));
+        }
         for (k, (x, z)) in DIGS.iter().enumerate() {
             all.push((Place::Dig(k as u8), on(*x, *z), 2.2));
         }
@@ -129,6 +134,8 @@ pub enum Key {
     More,
     /// Clic gauche : ce que l'on fait avec l'outil que l'on tient.
     Tool,
+    /// G : la besace.
+    Bag,
 }
 
 /// Une chose à faire, ici et maintenant.
@@ -226,6 +233,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
     let free = held.is_none();
     let tall_hat = held.and_then(|i| i.as_hat());
 
+    // Au casino on est coude à coude : jouer passe avant d'attraper son voisin.
+    let mut casino = false;
     for (place, at, reach) in &v.places.0 {
         let Some(d) = near(*at, *reach) else { continue };
         let (place, at) = (*place, *at);
@@ -271,9 +280,13 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Place::Ruins => {
                 Some(if me.secrets & (1 << secret::ZODIAC) == 0 { "Lire l'inscription du temple" } else { "Réveiller les disques" }.into())
             }
+            Place::Table => Some("Jouer à la roulette".into()),
+            Place::Slot(k) => MACHINES.get(k as usize).map(|m| format!("Jouer à « {} »", m.name)),
+            Place::Window => Some("Regarder les lots".into()),
             Place::Wild(_) => None,
         };
         let Some(label) = label else { continue };
+        casino |= matches!(place, Place::Table | Place::Slot(_) | Place::Window);
         let key = if matches!(place, Place::Iris(_)) { more } else { use_ };
         // Une porte se fait oublier devant tout le reste. Un écran, lui, passe avant le villageois qui traîne devant.
         let rank = d + match place {
@@ -364,6 +377,7 @@ pub fn offers(v: &View) -> Vec<Offer> {
             Who::Basile => "à Basile",
             Who::Hermit => "au vieil ermite",
             Who::Sage => "au vieux sage",
+            Who::Fortunee => "à Fortunée",
         };
         add(use_, d, format!("Parler {short}"), Act::Talk(f.who.body()), at);
         if f.hat.is_some_and(|h| h.as_item().is_some()) && free {
@@ -377,7 +391,8 @@ pub fn offers(v: &View) -> Vec<Offer> {
     for p in v.state.players.iter().filter(|p| p.id != v.me && p.online && p.by.is_none()) {
         let Some((at, d)) = (v.bodies)(p.id as BodyId).and_then(|at| Some((at, near(at, ARM - 0.3)?))) else { continue };
         if free {
-            add(use_, d + 0.2, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
+            let last = if casino { 4.0 } else { 0.2 };
+            add(use_, d + last, format!("Attraper {}", p.name), Act::Grab(p.id as BodyId), at);
         }
         if let Some(slap) = &slap {
             add(more, d - 0.5, slap.clone(), Act::Slap(p.id as BodyId), at);
@@ -424,6 +439,9 @@ pub fn offers(v: &View) -> Vec<Offer> {
     // Ce que l'on fait de ce qu'on a en main, faute de mieux.
     if let Some((item, make)) = held.zip(made) {
         add(use_, 9.0, format!("Poser {}", make.name()), Act::Drop, v.at);
+        if make.stows() && me.bag.len() < BAG {
+            add(Key::Bag, 9.0, "Ranger dans la besace".into(), Act::Stow, v.at);
+        }
         if item == Item::Shovel {
             add(Key::Tool, 9.0, "Creuser".into(), Act::Dig, v.at);
         } else if make.edible() {

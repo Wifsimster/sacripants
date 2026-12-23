@@ -1,20 +1,28 @@
 import { writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
+import { CASINO, robotFace } from './casino.ts';
+import { DECOR } from './decor.ts';
 import { EXTRA } from './extra.ts';
 import { FISH } from './fish.ts';
+import { HOLIDAYS } from './holidays.ts';
+import { MODELS } from './lib/assets/index.ts';
 import type { MeshData } from './lib/engine/mesh.ts';
+import { LOTS } from './lots.ts';
+import { SECRETS } from './secrets.ts';
 
 /**
- * Draws the portrait of every catch on one sheet, for the notebook: `node tools/models/planche.ts`.
+ * Draws the portraits of the interface: `node tools/models/planche.ts`. One sheet for the catches of the notebook, one
+ * for what goes in the bag, on the reels and in the casino's window, whose names go to `objets.txt` in the same order.
  * A dozen lines of rasteriser do: no graphics card, the same picture everywhere.
  */
 
 const [W, H, COLS, FINE] = [200, 150, 8, 4] as const;
 const PLUM = [0x46, 0x10, 0x4a] as const;
+const TINTS = [[1, 1, 1], [0.89, 0.34, 0.18], [0.95, 0.76, 0.61]] as const;
 
-function portrait(m: MeshData, yaw: number): Uint8Array {
+function portrait(m: MeshData, yaw: number, pitch = 0.24): Uint8Array {
   const [w, h] = [W * FINE, H * FINE];
-  const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(0.24), Math.sin(0.24)];
+  const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
   const turn = (x: number, y: number, z: number): readonly [number, number, number] => {
     const [a, c] = [x * cy + z * sy, -x * sy + z * cy];
     return [a, y * cp - c * sp, y * sp + c * cp];
@@ -55,7 +63,9 @@ function portrait(m: MeshData, yaw: number): Uint8Array {
         // Two tones with a soft step, like the game.
         const lit = 0.74 + 0.3 * Math.max(0, Math.min(1, (facing + 0.12) / 0.3)) + 0.12 * Math.max(0, facing - 0.55);
         const open = 0.72 + 0.28 * (mix(m.col, 3) / 255);
-        for (let i = 0; i < 3; i++) out[k * 4 + i] = Math.min(255, mix(m.col, i) * (lit * open * (1 - glow) + 1.06 * glow) + shine);
+        // What takes the colour of its owner is shown in red, and skin as skin.
+        const tint = TINTS[Math.min(2, Math.ceil(m.mat[a * 4 + 3] / 128))];
+        for (let i = 0; i < 3; i++) out[k * 4 + i] = Math.min(255, mix(m.col, i) * tint[i] * (lit * open * (1 - glow) + 1.06 * glow) + shine);
         out[k * 4 + 3] = 1;
       }
     }
@@ -100,15 +110,56 @@ function png(w: number, h: number, rgba: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const all = [...Object.entries(FISH).filter(([name]) => name.startsWith('fish:')), ['oldBoot', EXTRA.oldBoot] as const];
-const rows = Math.ceil(all.length / COLS);
-const sheet = new Uint8Array(COLS * W * rows * H * 4);
+type Make = () => MeshData;
+
+/** Draws them all, eight to a row. */
+function table(file: string, all: readonly (readonly [string, Make])[], turn: (name: string) => readonly [number, number?]): void {
+  const rows = Math.ceil(all.length / COLS);
+  const sheet = new Uint8Array(COLS * W * rows * H * 4);
+  all.forEach(([name, make], k) => {
+    const one = portrait(make(), ...turn(name));
+    for (let y = 0; y < H; y++) sheet.set(one.subarray(y * W * 4, (y + 1) * W * 4), ((Math.floor(k / COLS) * H + y) * COLS * W + (k % COLS) * W) * 4);
+  });
+  writeFileSync(process.argv[2] ? `${process.argv[2]}/${file}` : new URL(`../../crates/client/assets/ui/${file}`, import.meta.url), png(COLS * W, rows * H, sheet));
+  console.log(`${file} : ${all.length} portraits, ${COLS} × ${rows}`);
+}
+
 // What has a face to show turns it to us; the rest swims by.
 const FRONT = /crabe|globe|poulpe|baudroie|ancien|contrebandier|manchot|grenouille|tortue|cartouche|cassette|canard|piece|raie/;
-all.forEach(([name, make], k) => {
-  const one = portrait(make(), FRONT.test(name) ? 0.55 : 1.18);
-  for (let y = 0; y < H; y++) sheet.set(one.subarray(y * W * 4, (y + 1) * W * 4), ((Math.floor(k / COLS) * H + y) * COLS * W + (k % COLS) * W) * 4);
-});
-const file = process.argv[2] ?? new URL('../../crates/client/assets/ui/poissons.png', import.meta.url);
-writeFileSync(file, png(COLS * W, rows * H, sheet));
-console.log(`${all.length} portraits, ${COLS} × ${rows}`);
+const catches = [...Object.entries(FISH).filter(([name]) => name.startsWith('fish:')), ['oldBoot', EXTRA.oldBoot] as const];
+table('poissons.png', catches, (name) => [FRONT.test(name) ? 0.55 : 1.18]);
+
+/** Several pieces in one, each at its place. */
+function joined(parts: readonly (readonly [Make, number, number, number])[]): MeshData {
+  const all = parts.map(([make, x, y, z]) => ({ m: make(), at: [x, y, z] }));
+  const flat = (pick: (m: MeshData, at: number[], from: number) => ArrayLike<number>): number[] => {
+    let from = 0;
+    return all.flatMap(({ m, at }) => { const out = Array.from(pick(m, at, from)); from += m.pos.length / 3; return out; });
+  };
+  return {
+    pos: Float32Array.from(flat((m, at) => Array.from(m.pos, (v, k) => v + at[k % 3]))),
+    nrm: Int8Array.from(flat((m) => m.nrm)),
+    col: Uint8Array.from(flat((m) => m.col)),
+    mat: Uint8Array.from(flat((m) => m.mat)),
+    idx: Uint32Array.from(flat((m, _, from) => Array.from(m.idx, (v) => v + from))),
+  };
+}
+
+const EVERY: Record<string, Make> = { ...MODELS, ...EXTRA, ...SECRETS, ...DECOR, ...HOLIDAYS, ...CASINO, ...LOTS };
+// Standing straight, with the joints of `lib/assets/people.ts`, and the cape hung as in `sway.rs`.
+const outfit = (k: number): Make => () => {
+  const pair = (name: string, x: number, y: number): [Make, number, number, number][] => [[LOTS[`${name}${k}`], x, y, 0], [LOTS[`${name}${k}`], -x, y, 0]];
+  const cape: [Make, number, number, number][] = k === 7 ? [[EXTRA.cape7, 0, 0.25, 0], [EXTRA['cape7:mid'], 0, 0.36, -0.1648], [EXTRA['cape7:low'], 0, 0.23, -0.2043]] : [];
+  return joined([[LOTS[`torso${k}`], 0, 0.25, 0], ...pair('thigh', 0.07, 0.25), ...pair('shin', 0.07, 0.15), ...pair('foot', 0.07, 0.05), ...pair('arm', 0.13, 0.45), ...pair('forearm', 0.13, 0.37), ...cape]);
+};
+const things: [string, Make][] = [
+  ...['pie', 'tomato', 'apple', 'carrot', 'fish', 'oldBoot', 'bucket', 'underpants', 'topHat', 'kepi', 'cowbell', 'horn', 'rocket', 'shovel', 'chicken0', 'worm',
+    'popper', 'mooBox', 'umbrella', 'flute', 'teddy', 'discoBall', 'wand', 'bigButton', 'sheep', 'rubik', 'tape'].map((name): [string, Make] => [name, EVERY[name]]),
+  ['chest', () => joined([[EXTRA.chestBase, 0, 0, 0], [EXTRA.chestLid, 0, 0.62, -0.4]])],
+  ['robotFace', robotFace],
+  ...Object.entries(LOTS).filter(([name]) => name.startsWith('hat:')),
+  ...[3, 4, 5, 6, 7, 8].map((k): [string, Make] => [`tenue${k}`, outfit(k)]),
+];
+const SIDE = new Set(['worm', 'fish', 'oldBoot', 'chicken0', 'sheep']);
+table('objets.png', things, (name) => (name === 'hat:halo' ? [0.5, 0.6] : [SIDE.has(name) ? 1 : name.startsWith('tenue') ? 0.3 : 0.5]));
+if (!process.argv[2]) writeFileSync(new URL('../../crates/client/src/objets.txt', import.meta.url), `${things.map(([name]) => name).join('\n')}\n`);

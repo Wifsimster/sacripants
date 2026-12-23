@@ -155,10 +155,24 @@ la difficulté des villageois reste à juger par de vrais joueurs.
 cabine. Un essai mesure l'écart entre le pied et la pédale, et entre la main et la poignée, sur les cinq modèles de vélo. Reste à voir
 en mouvement continu, et les pieds posés sur une vraie pente.
 
-**Lot « casino »**
-- [ ] Une besace : garder plusieurs objets sur soi, et pouvoir les miser
-- [ ] Un casino à visiter : roulette à plusieurs, machines à sous en plein écran
-- [ ] Miser objets ou boutons dorés, jamais autre chose, contre des lots de plus en plus rares
+**Lot « casino »** (branche `casino`)
+- [x] Une besace : garder plusieurs objets sur soi, et pouvoir les miser
+- [x] Un casino à visiter : roulette à plusieurs, machines à sous en plein écran
+- [x] Miser objets ou boutons dorés, jamais autre chose, contre des lots de plus en plus rares
+
+Les règles : 37 cases, la maison ne garde que le zéro. Les machines rendent 91 à 94 boutons sur 100, le jackpot tombe une fois
+sur 512 et vide une cagnotte d'au moins 40. Un objet misé revient avec un lot qui vaut au plus ce qu'il a gagné, ou la
+différence en boutons : même en comptant les lots à leur prix, on ne s'enrichit pas à miser des tomates. Aucun point ne se gagne
+en jouant, sauf cinq bêtises du carnet, une fois chacune.
+
+Vérifié dans le vrai jeu : le lieu de jour et au crépuscule, la besace, les mises au clavier et à la manette, une machine qui
+gagne, un chapeau porté puis retrouvé après avoir relancé le jeu, et une partie à deux où l'hôte et l'invité voient la bille
+dans la même case. Trouvé en jouant : au coude à coude, la touche E attrapait le voisin au lieu d'ouvrir la table. Trouvé à la
+relecture : un lot gagné pendant une coupure se perdait, un double appui pouvait miser ou acheter deux fois, et un petit objet
+rapportait plus qu'il ne valait. L'état dit maintenant ce que chacun a gagné, chaque demande nomme ce qu'elle vise, et un essai
+tire des centaines de milliers de coups. Trouvé à la seconde relecture : sortir un objet de la besace éjectait de la
+télécabine, un chapeau acheté pouvait se perdre dans un vol, un lot posé par terre s'effaçait, et la forêt changeait de
+place. Rejoué à deux sur la version avec le circuit. Les sons n'ont pas pu être écoutés ici, et la manette était simulée.
 
 **Lot « vocal »**
 - [ ] Le vocal de proximité : une touche à maintenir, au choix du joueur ; ses propres MP3 dans l'autoradio, entendus par tous

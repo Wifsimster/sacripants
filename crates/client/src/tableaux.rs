@@ -145,11 +145,11 @@ impl Actor {
 /// La petite bande, la même d'une image à l'autre.
 fn kid(k: usize) -> Looks {
     let (skin, hair, hair_color, cloth, torso) = [(0, 3, 0, 0, 0), (4, 0, 1, 1, 0), (1, 5, 3, 2, 2), (3, 7, 7, 4, 0), (2, 1, 4, 3, 1)][k];
-    Looks { skin, hair, hair_color, cloth, torso, beard: false, child: true }
+    Looks { skin, hair, hair_color, cloth, torso, ..default() }
 }
 
 fn adult(skin: u8, hair: u8, hair_color: u8, cloth: u8, torso: u8, beard: bool) -> Looks {
-    Looks { skin, hair, hair_color, cloth, torso, beard, child: false }
+    Looks { skin, hair, hair_color, cloth, torso, beard, child: false, suit: None, hat: None }
 }
 
 fn prop(model: &'static str, at: Vec3, turn: Quat, scale: f32) -> Prop {

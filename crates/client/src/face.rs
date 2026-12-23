@@ -458,6 +458,7 @@ fn reactions(e: &Event, me: BodyId, place: impl Fn(BodyId) -> Option<Vec3>, bad:
         | Event::Star { player, .. }
         | Event::Button { player, .. }
         | Event::Record { player, .. }
+        | Event::Won { player, .. }
         | Event::Points { player, .. } => vec![one(*player, Mood::Joy, 1.8)],
         Event::Told { right, .. } => vec![(To::One(me), Some(if *right { Mood::Joy } else { Mood::Sad }), 2.2, None)],
         Event::FlashOver { ranking, .. } => ranking.first().map(|r| one(r.0, Mood::Proud, 3.0)).into_iter().collect(),

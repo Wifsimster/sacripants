@@ -16,7 +16,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
 use world::Island;
-use world::island::{CAVE, CRYSTALS};
+use world::island::{CASINO, CAVE, CRYSTALS};
 
 pub use sky::Hour;
 
@@ -172,8 +172,10 @@ impl Plugin for LookPlugin {
         });
         let n = CRYSTALS.len();
         let common = format!(
-            "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\n",
-            include_str!("shaders/common.wesl")
+            "{}\nconst CRYSTALS = array<vec4<f32>, {n}>({places});\nconst CRYSTAL_GLOW = array<vec3<f32>, {n}>({glows});\nconst HALL = vec2<f32>({:?}, {:?});\n",
+            include_str!("shaders/common.wesl"),
+            CASINO.x,
+            CASINO.y,
         );
         let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
         for kind in KINDS {

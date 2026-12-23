@@ -629,7 +629,7 @@ fn the_shop_the_gate_and_the_seats() {
 fn shop_for(t: &mut Table, id: u8, hat: Hat) {
     let (k, price) = Hat::SHOP.iter().enumerate().find(|(_, h)| h.0 == hat).map(|(k, h)| (k, h.2)).unwrap();
     for b in buttons(&island()) {
-        if t.info(id).purse >= price {
+        if t.info(id).purse >= price.into() {
             break;
         }
         t.go(id, b - Vec3::Y * 0.5);
@@ -969,7 +969,7 @@ fn eight_robots_play_a_whole_day() {
     g.act(0, Act::Start(12));
     let mut state = g.state();
     let (mut worst, mut spent, mut biggest, mut states, mut heaviest) = (Duration::ZERO, Duration::ZERO, 0, 0, 0);
-    let mut events = 0;
+    let (mut events, mut spins, mut won) = (0, 0, 0);
     let steps = (12.0 * 60.0 / STEP) as u32 + 200;
     for n in 0..steps {
         let now = Instant::now();
@@ -978,6 +978,8 @@ fn eight_robots_play_a_whole_day() {
         (worst, spent) = (worst.max(took), spent + took);
         for (to, e) in g.drain() {
             events += 1;
+            spins += usize::from(matches!(e, Event::Reels { .. }));
+            won += usize::from(matches!(e, Event::Won { .. }));
             assert_eq!(decode::<Event>(&encode(&e)).as_ref(), Some(&e));
             for r in robots.iter_mut().filter(|r| to == To::All || to == To::One(r.me)) {
                 r.hear(&e);
@@ -1007,6 +1009,8 @@ fn eight_robots_play_a_whole_day() {
     }
     println!("{events} événements, {states} états de {heaviest} octets au plus, instantané de {biggest} octets au plus");
     println!("un pas : {:?} en moyenne, {worst:?} au pire", spent / steps);
+    println!("casino : {spins} leviers tirés, {won} lots, numéros sortis {:?}", g.fix.wheel.past);
+    assert!(spins > 0 && !g.fix.wheel.past.is_empty(), "personne n'a joué");
     let (mut pranks, mut secrets) = (0_u64, 0_u64);
     for p in &g.players {
         (pranks, secrets) = (pranks | p.info.pranks, secrets | p.info.secrets);
@@ -1514,6 +1518,251 @@ fn a_bicycle_takes_two_and_mows_down_the_rest() {
     assert_eq!(t.info(0).ride, None);
     t.wait(6.0);
     assert!(t.g.whereabouts(bike).unwrap().distance(at) < 1.0, "{:?}", t.g.whereabouts(bike));
+}
+
+/// Ressort ce que montre la case `k`, une fois la main libre de fouiller.
+fn unpack(t: &mut Table, k: u8) {
+    t.wait(0.3);
+    let make = t.info(0).bag.get(k as usize).copied().unwrap_or(Make { item: Item::Pie, fish: None });
+    t.g.act(0, Act::Unpack(k, make));
+}
+/// De quoi jouer : des boutons ramassés sur l'île, puis un tour au casino.
+fn rich(t: &mut Table, id: u8, coins: u16) {
+    for b in buttons(&island()) {
+        if t.info(id).purse >= coins {
+            break;
+        }
+        t.go(id, b - Vec3::Y * 0.5);
+        t.wait(0.3);
+    }
+    assert!(t.info(id).purse >= coins);
+}
+fn at(place: Place) -> Vec3 {
+    Places::new(&island()).at(place, &island(), 0).unwrap().0 + Vec3::Y * 0.3
+}
+
+#[test]
+fn a_bag_holds_six_small_things() {
+    let mut t = Table::new(2);
+    // Rien en main, rien à ranger.
+    t.g.act(0, Act::Stow);
+    unpack(&mut t, 0);
+    assert!(t.info(0).bag.is_empty() && t.info(0).hold.is_none());
+    let pie = t.grab(0, Item::Pie);
+    t.g.act(0, Act::Stow);
+    assert_eq!((t.info(0).hold, t.info(0).bag.len()), (None, 1));
+    assert!(t.g.whereabouts(pie).is_none_or(|p| p.y < -50.0) || t.g.state().props.iter().all(|p| p.id != pie), "la tarte a quitté l'étal");
+    // Ce qui est trop gros reste dehors.
+    t.grab(0, Item::Sheep);
+    t.g.act(0, Act::Stow);
+    assert_eq!(t.info(0).bag.len(), 1);
+    unpack(&mut t, 0);
+    assert_eq!(t.info(0).bag.len(), 1, "les mains sont prises par le mouton");
+    t.g.act(0, Act::Drop);
+    // On échange ce que l'on tient contre ce que l'on range.
+    t.grab(0, Item::Bucket);
+    unpack(&mut t, 0);
+    let held = |t: &Table| t.info(0).hold.and_then(|h| t.g.state().props.iter().find(|p| p.id == h).map(|p| p.item));
+    assert_eq!((held(&t), t.info(0).bag[0].item), (Some(Item::Pie), Item::Bucket));
+    unpack(&mut t, 9);
+    assert_eq!(held(&t), Some(Item::Pie));
+    // Six, et pas sept : les tomates du marché y passent.
+    for n in 2..=game::BAG {
+        t.g.act(0, Act::Stow);
+        assert_eq!(t.info(0).bag.len(), n);
+        t.grab(0, [Item::Tomato, Item::Apple, Item::Carrot][n % 3]);
+    }
+    t.g.act(0, Act::Stow);
+    assert!(t.info(0).bag.len() == game::BAG && t.info(0).hold.is_some());
+    // L'état passe le fil, besace comprise.
+    let s = t.g.state();
+    assert_eq!(decode::<State>(&encode(&s)), Some(s));
+}
+
+#[test]
+fn elbow_to_elbow_the_games_come_first() {
+    let mut t = Table::new(2);
+    let i = island();
+    let places = Places::new(&i);
+    let first = |t: &mut Table, spot: Vec3| {
+        t.go(0, spot);
+        t.go(1, spot + vec3(0.9, 0.0, 0.0));
+        let state = t.g.state();
+        let bodies = |id: BodyId| t.g.whereabouts(id);
+        let all = offers(&View {
+            island: &i,
+            places: &places,
+            state: &state,
+            me: 0,
+            at: spot,
+            yaw: 1.57,
+            now: t.g.tick as f32 * STEP,
+            bodies: &bodies,
+        });
+        let mine = all.into_iter().filter(|o| o.key == Key::Use).map(|o| o.act).collect::<Vec<_>>();
+        assert!(mine.contains(&Act::Grab(1)), "le voisin reste à portée : {mine:?}");
+        mine[0].clone()
+    };
+    for place in [Place::Table, Place::Slot(1), Place::Window] {
+        let spot = at(place) + if place == Place::Table { vec3(0.0, 0.0, 2.4) } else { Vec3::ZERO };
+        assert_eq!(first(&mut t, spot), Act::Use(place));
+    }
+    // Ailleurs, le voisin s'attrape comme avant.
+    assert_eq!(first(&mut t, vec3(-3.0, 0.4, 24.0)), Act::Grab(1));
+}
+
+#[test]
+fn the_house_refuses_impossible_bets() {
+    let mut t = Table::new(2);
+    let bet = |t: &mut Table, on: On, wager: Wager| {
+        t.g.act(0, Act::Bet { on, wager });
+        t.g.fix.wheel.bets.len()
+    };
+    rich(&mut t, 0, 8);
+    let purse = t.info(0).purse;
+    // De loin, on ne mise pas.
+    assert_eq!(bet(&mut t, On::Red, Wager::Buttons(1)), 0);
+    t.go(0, at(Place::Table));
+    for (on, wager) in [
+        (On::Red, Wager::Buttons(0)),
+        (On::Red, Wager::Buttons(11)),
+        (On::Number(37), Wager::Buttons(1)),
+        (On::Dozen(3), Wager::Buttons(1)),
+        (On::Red, Wager::Bag(0, Make { item: Item::Pie, fish: None })),
+        (On::Red, Wager::Bag(200, Make { item: Item::Pie, fish: None })),
+        (On::Red, Wager::Hand),
+    ] {
+        assert_eq!(bet(&mut t, on, wager), 0, "{on:?} {wager:?}");
+    }
+    assert_eq!(t.info(0).purse, purse);
+    // Une vraie mise, que l'on reprend.
+    assert_eq!(bet(&mut t, On::Red, Wager::Buttons(2)), 1);
+    assert_eq!((bet(&mut t, On::Red, Wager::Buttons(1)), t.g.fix.wheel.bets[0].stake), (1, Stake::Buttons(3)), "la pile monte");
+    assert_eq!(t.info(0).purse, purse - 3);
+    t.g.act(1, Act::Unbet);
+    assert_eq!(t.g.fix.wheel.bets.len(), 1, "on ne reprend que les siennes");
+    t.g.act(0, Act::Unbet);
+    assert_eq!((t.info(0).purse, t.g.fix.wheel.phase), (purse, Phase::Idle));
+    // Six cases, pas sept.
+    for n in 1..=8 {
+        bet(&mut t, On::Number(n), Wager::Buttons(1));
+    }
+    assert_eq!((t.g.fix.wheel.bets.len(), t.info(0).purse), (6, purse - 6));
+    // La bille roule : les jeux sont faits. Elle dit la même chose à la fin qu'au début.
+    t.g.act(0, Act::Roll);
+    t.wait(0.2);
+    let Phase::Rolling { n, .. } = t.g.fix.wheel.phase else { panic!("{:?}", t.g.fix.wheel.phase) };
+    assert_eq!(bet(&mut t, On::Red, Wager::Buttons(1)), 6);
+    t.wait(Wheel::ROLL + 0.2);
+    assert!(matches!(t.g.fix.wheel.phase, Phase::Done { n: m, .. } if m == n));
+    assert_eq!(t.info(0).purse, purse - 6 + if (1..=6).contains(&n) { 36 } else { 0 });
+    // Aux machines : la bonne pièce, dans la bonne machine, et de près.
+    let purse = t.info(0).purse;
+    t.g.act(0, Act::Pull { k: 0, wager: Wager::Buttons(1) });
+    t.go(0, at(Place::Slot(2)));
+    for (k, n) in [(2, 1), (2, 4), (3, 1), (200, 1), (0, 1)] {
+        t.g.act(0, Act::Pull { k, wager: Wager::Buttons(n) });
+        assert_eq!(t.info(0).purse, purse, "machine {k}, {n} boutons");
+    }
+    // La vitrine ne fait pas crédit, et l'on ne porte pas ce que l'on n'a pas gagné.
+    t.go(0, at(Place::Window));
+    let prize = t.g.fix.window[4];
+    t.g.act(0, Act::Shop { k: 4, prize });
+    t.g.act(0, Act::Shop { k: 9, prize });
+    t.g.act(0, Act::PutOn(14));
+    assert_eq!((t.info(0).purse, t.info(0).trunk, t.info(0).looks.suit, t.info(0).hat), (purse, 0, None, None));
+    // Le score, lui, n'a bougé que des bêtises.
+    let (score, before) = (t.info(0).score, t.info(0).pranks);
+    t.go(0, at(Place::Table));
+    bet(&mut t, On::Odd, Wager::Buttons(1));
+    t.g.act(0, Act::Roll);
+    t.wait(Wheel::ROLL + 0.4);
+    assert!(t.info(0).score == score || t.info(0).pranks != before);
+}
+
+#[test]
+fn someone_leaves_while_the_ball_rolls() {
+    let mut t = Table::new(3);
+    for id in 0..3 {
+        rich(&mut t, id, 3 + 3 * u16::from(id));
+        t.go(id, at(Place::Table) + vec3(0.6 * f32::from(id), 0.0, 0.0));
+        t.g.act(id, Act::Bet { on: On::Black, wager: Wager::Buttons(1) });
+    }
+    assert_eq!(t.g.fix.wheel.bets.len(), 3);
+    // Deux sont prêts, le troisième s'en va : on ne l'attend plus.
+    t.g.act(0, Act::Roll);
+    t.g.act(1, Act::Roll);
+    t.wait(0.5);
+    assert!(matches!(t.g.fix.wheel.phase, Phase::Open { .. }));
+    t.g.leave(2);
+    for _ in 0..20 {
+        t.g.step();
+    }
+    assert!(matches!(t.g.fix.wheel.phase, Phase::Rolling { .. }), "{:?}", t.g.fix.wheel.phase);
+    // Un autre part pendant que la bille roule ; le tour se finit sans lui.
+    t.g.leave(1);
+    t.at.truncate(1);
+    t.wait(Wheel::ROLL + Wheel::REST + 1.0);
+    assert!(t.g.fix.wheel.phase == Phase::Idle && t.g.fix.wheel.past.len() == 1 && t.g.fix.wheel.bets.is_empty());
+    // Personne ne dit qu'il est prêt : au bout du compte à rebours, la bille part quand même.
+    t.g.act(0, Act::Bet { on: On::Red, wager: Wager::Buttons(1) });
+    t.wait(Wheel::OPEN - 1.0);
+    assert!(matches!(t.g.fix.wheel.phase, Phase::Open { .. }));
+    t.wait(1.5);
+    assert!(matches!(t.g.fix.wheel.phase, Phase::Rolling { .. }));
+}
+
+#[test]
+fn what_is_won_is_worn_and_kept() {
+    let mut t = Table::new(2);
+    // La malle d'hier suit son propriétaire ; on n'y met pas n'importe quoi.
+    t.g.act(0, Act::Trunk(1 | 1 << 18 | 1 << 31));
+    t.g.act(0, Act::PutOn(18));
+    t.g.act(0, Act::PutOn(0));
+    t.g.act(0, Act::PutOn(5));
+    assert_eq!((t.info(0).looks.outfit(), t.info(0).hat, t.info(0).trunk), (5, Some(Hat::Visor), 1 | 1 << 18));
+    t.g.act(0, Act::PutOn(18));
+    assert_eq!(t.info(0).looks.outfit(), 0);
+    // Un inconnu ne prétend pas porter une couronne.
+    t.g.act(1, Act::Looks("Test".into(), Looks { torso: 99, hat: Some(Hat::Crown), ..Looks::default() }));
+    assert!(t.info(1).looks.outfit() < 3 && t.info(1).looks.hat.is_none());
+    // La croupière accueille une fois par jour, et la vitrine vend.
+    t.go(0, at(Place::Table));
+    let purse = t.info(0).purse;
+    t.wait(1.0);
+    t.g.act(0, Act::Talk(Who::Fortunee.body()));
+    t.g.act(0, Act::Talk(Who::Fortunee.body()));
+    assert_eq!(t.info(0).purse, purse + 5);
+    t.go(0, at(Place::Window));
+    let k = t.g.fix.window[0] as usize;
+    t.g.act(0, Act::Shop { k: 0, prize: k as u8 });
+    t.hear();
+    if k == 0 {
+        assert_eq!(t.info(0).purse, purse + 5, "déjà dans la malle");
+    } else {
+        assert_eq!(t.info(0).purse, purse + 1);
+        assert!(t.heard.iter().any(|e| e.1 == Event::Won { player: 0, prize: k as u8 }));
+        assert_ne!(t.g.fix.window[0] as usize, k, "la place est regarnie");
+    }
+}
+
+#[test]
+fn three_punches_and_the_machine_sulks() {
+    let mut t = Table::new(1);
+    rich(&mut t, 0, 2);
+    let spot = island().spot("machine1");
+    t.go(0, spot.local(0.0, 0.3, 1.0));
+    for _ in 0..3 {
+        t.g.act(0, Act::Punch { dir: [-spot.yaw.sin(), 0.0, -spot.yaw.cos()] });
+        t.wait(0.8);
+    }
+    assert!(t.did(0, Prank::Tilt) && t.heard.iter().any(|e| e.1 == Event::Tilt { player: 0, k: 1 }));
+    let purse = t.info(0).purse;
+    t.g.act(0, Act::Pull { k: 1, wager: Wager::Buttons(2) });
+    assert_eq!(t.info(0).purse, purse, "elle boude");
+    t.wait(8.0);
+    t.g.act(0, Act::Pull { k: 1, wager: Wager::Buttons(2) });
+    assert_eq!(t.info(0).purse, purse - 2);
 }
 
 #[test]

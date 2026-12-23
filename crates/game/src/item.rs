@@ -50,6 +50,15 @@ numbered! {
         BikeWoods,
         /// Huit pareils au paddock, et de quoi remplir une grille de départ.
         Kart,
+        // Les lots du casino.
+        Popper,
+        MooBox,
+        Umbrella,
+        Flute,
+        Teddy,
+        Disco,
+        Wand,
+        BigButton,
     }
 }
 
@@ -102,6 +111,14 @@ impl Item {
             Item::BikeBasket => "le vélo du gourmand",
             Item::BikeWoods => "le vélo retrouvé dans les bois",
             Item::Kart => "le bolide",
+            Item::Popper => "le canon à confettis",
+            Item::MooBox => "la boîte à meuh",
+            Item::Umbrella => "le parapluie volant",
+            Item::Flute => "la flûte du berger",
+            Item::Teddy => "la peluche géante",
+            Item::Disco => "la boule à facettes",
+            Item::Wand => "la baguette farceuse",
+            Item::BigButton => "le Gros Bouton d'or",
         }
     }
     /// Modèle, échelle, et de combien il faut le descendre pour que son pied touche le bas de la forme.
@@ -147,6 +164,14 @@ impl Item {
             Item::BikeWoods => ("bikeWoods", 1.0),
             // Le premier des huit : voir `wheels::KARTS`.
             Item::Kart => ("kart0", 1.0),
+            Item::Popper => ("popper", 1.0),
+            Item::MooBox => ("mooBox", 1.0),
+            Item::Umbrella => ("umbrella", 1.0),
+            Item::Flute => ("flute", 1.0),
+            Item::Teddy => ("teddy", 1.0),
+            Item::Disco => ("discoBall", 1.0),
+            Item::Wand => ("wand", 1.0),
+            Item::BigButton => ("bigButton", 1.0),
         }
     }
     /// De combien le modèle descend sous le centre de la forme : certains sont déjà centrés.
@@ -187,6 +212,14 @@ impl Item {
             Item::Boombox => Form::Box(0.41, 0.27, 0.13),
             Item::Bike | Item::BikeBanana | Item::BikeGreen | Item::BikeBasket | Item::BikeWoods => Form::Box(0.16, 0.42, 0.66),
             Item::Kart => Form::Box(0.52, 0.3, 0.85),
+            Item::Popper => Form::Drum(0.14, 0.26),
+            Item::MooBox => Form::Drum(0.17, 0.14),
+            Item::Umbrella => Form::Drum(0.3, 0.6),
+            Item::Flute => Form::Box(0.21, 0.21, 0.06),
+            Item::Wand => Form::Drum(0.07, 0.41),
+            Item::Teddy => Form::Ball(0.5),
+            Item::Disco => Form::Ball(0.22),
+            Item::BigButton => Form::Box(0.42, 0.42, 0.09),
         }
     }
     /// Du centre de la forme jusqu'en bas.
@@ -211,7 +244,7 @@ impl Item {
             Form::Drum(r, h) => ColliderBuilder::cylinder(h, r),
         };
         let bounce = match self {
-            Item::Ball => 0.72,
+            Item::Ball | Item::Teddy => 0.72,
             Item::Pumpkin | Item::Sheep => 0.4,
             _ => 0.15,
         };
@@ -226,7 +259,7 @@ impl Item {
             i if i.bike() => 8.0,
             Item::Kart => 20.0,
             Item::Pumpkin | Item::Gnome | Item::Boombox => 4.0,
-            Item::Ball => 0.7,
+            Item::Ball | Item::Teddy => 0.7,
             _ => 1.0,
         }
     }
@@ -256,11 +289,18 @@ impl Item {
     }
     pub fn floats(self) -> bool {
         self.wheels().is_none()
-            && !matches!(self, Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox)
+            && !matches!(
+                self,
+                Item::Cowbell | Item::Shovel | Item::Gnome | Item::Horn | Item::Idol | Item::Boulder | Item::Boombox | Item::BigButton
+            )
     }
     /// Fait du bruit quand on s'en sert.
     pub fn noisy(self) -> bool {
-        matches!(self, Item::Cowbell | Item::Horn)
+        matches!(self, Item::Cowbell | Item::Horn | Item::MooBox)
+    }
+    /// Porte dans les airs celui qui s'y accroche.
+    pub fn lifts(self) -> bool {
+        matches!(self, Item::Hen | Item::GoldHen | Item::Umbrella)
     }
     /// Ce qui sert à quelque chose tant qu'on l'a en main : le clic l'actionne au lieu de le lancer.
     pub fn tool(self) -> Option<&'static str> {
@@ -269,6 +309,13 @@ impl Item {
             Item::Rocket => "Allumer la mèche",
             Item::Cowbell => "Faire tinter la cloche",
             Item::Horn => "Souffler dans la corne",
+            Item::Popper => "Tirer la ficelle",
+            Item::MooBox => "Retourner la boîte",
+            Item::Flute => "Jouer trois notes",
+            Item::Teddy => "Faire un câlin",
+            Item::Disco => "Faire tourner la boule",
+            Item::Wand => "Jeter un sort",
+            Item::BigButton => "Le faire éclater",
             _ => return None,
         })
     }
@@ -287,7 +334,7 @@ impl Item {
 }
 
 /// Un objet précis : un poisson a son espèce, et surtout sa taille.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Make {
     pub item: Item,
     pub fish: Option<Fish>,

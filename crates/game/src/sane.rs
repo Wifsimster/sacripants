@@ -48,9 +48,12 @@ impl State {
             && flash
             && self.players.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| (p.id as usize) < MAX_PLAYERS && short(&p.name) && p.line.is_none_or(|l| point(&l.at)))
+            && self.players.iter().all(|p| p.bag.len() <= BAG && p.trunk <= prizes::ALL)
             && self.folk.len() <= Who::ALL.len()
             && self.props.len() < 500
             && self.props.iter().filter_map(|p| p.fish).chain(self.best_fish.map(|b| b.1)).all(Fish::sane)
+            && self.players.iter().flat_map(|p| &p.bag).filter_map(|m| m.fish).all(Fish::sane)
+            && self.fixtures.wheel.sane()
             && (self.fixtures.order as usize) < FISH.len()
             && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
             && self.fixtures.eaten.len() < 1000
@@ -96,6 +99,11 @@ impl Event {
             Event::Told { answer, why, .. } => short(answer) && short(why),
             Event::Catch { fish, .. } | Event::Hooked { fish, .. } => fish.sane(),
             Event::Secret { k, .. } => (*k as usize) < secrets::SECRETS.len(),
+            Event::Reels { k, line, stake, .. } => {
+                MACHINES.get(*k as usize).is_some_and(|m| line.is_none_or(|l| (l as usize) < m.pays.len())) && stake.sane()
+            }
+            Event::Won { prize, .. } => (*prize as usize) < PRIZES.len(),
+            Event::Tilt { k, .. } => (*k as usize) < MACHINES.len(),
             Event::FlashOver { ranking, order, text, .. } => ranking.len() <= MAX_PLAYERS && order.len() <= 2 * MAX_PLAYERS && short(text),
             Event::Ask(a) => {
                 let big = a.big.as_deref().is_none_or(short);

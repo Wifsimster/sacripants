@@ -22,6 +22,7 @@ use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
+use game::casino::RIGGED;
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL, STASH};
 use world::island::CAVE;
 use world::signs::HOME;
@@ -73,6 +74,8 @@ enum Step {
     Turn(f32),
     /// Attend que le jeu propose quelque chose dont le nom contient ceci, et le fait.
     Offer(String),
+    /// Des boutons plein les poches, le prochain numéro de la roulette, et la prochaine ligne des machines.
+    Rig(u16, u8, u8),
     /// Demain matin, un coffre sera enterré là.
     Bury(Vec2),
     /// Attend que la partie soit prête.
@@ -104,6 +107,7 @@ fn code(name: &str) -> Option<KeyCode> {
         "D" => KeyD,
         "E" => KeyE,
         "F" => KeyF,
+        "G" => KeyG,
         "C" => KeyC,
         "L" => KeyL,
         "B" => KeyB,
@@ -198,6 +202,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "appate" => Step::Bait(rest.into()),
             "choisis" => Step::Offer(rest.into()),
             "cap" => Step::Turn(rest.parse().ok()?),
+            "truque" => match numbers(rest)[..] {
+                [gold, n, line] => Step::Rig(gold as u16, n as u8, line as u8),
+                _ => return None,
+            },
             "coffre" => match numbers(rest)[..] {
                 [x, z] => Step::Bury(vec2(x, z)),
                 _ => return None,
@@ -484,6 +492,12 @@ fn play(
                 party.act(offer.act.clone());
             }
             found.is_some() || script.spent > 30.0
+        }
+        Step::Rig(gold, n, line) => {
+            if let Ok(mut next) = RIGGED.lock() {
+                *next = Some((gold, n, line));
+            }
+            true
         }
         Step::Flash(kind) => {
             if let Ok(mut next) = REHEARSAL.lock() {

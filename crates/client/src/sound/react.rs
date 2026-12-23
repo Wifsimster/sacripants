@@ -115,10 +115,31 @@ fn listen(
             Event::Eat { player: id, .. } => Play::at(Noise::Crunch, player(*id)),
             Event::Bell { .. } => Play::at(Noise::Bell, island.spot("cloche").at),
             Event::Bleat { id } => Play::at(Noise::Bleat, body(*id)).speed(0.92 + (*id % 7) as f32 * 0.03),
-            Event::Honk { at, item } => match cry(*item) {
-                Some(cry) => Play::at(cry, Vec3::from(*at)),
-                None => continue,
-            },
+            Event::Honk { at, item } => {
+                let at = Vec3::from(*at);
+                match item {
+                    Item::Popper => Play::at(Noise::Puff, at).speed(0.8),
+                    // Trois notes.
+                    Item::Flute => {
+                        play.write(Play::at(Noise::PadGood, at).speed(1.5).after(0.22));
+                        play.write(Play::at(Noise::PadGood, at).speed(1.26).after(0.44));
+                        Play::at(Noise::PadGood, at).speed(1.122)
+                    }
+                    Item::MooBox => Play::at(Noise::Moo, at).speed(1.35),
+                    Item::Wand => Play::at(Noise::Star, at),
+                    Item::Disco => Play::at(Noise::Bell, at).loud(0.4).speed(1.9),
+                    Item::BigButton => {
+                        play.write(Play::at(Noise::Wish, at));
+                        Play::at(Noise::Coins, at)
+                    }
+                    _ => match cry(*item) {
+                        Some(cry) => Play::at(cry, at),
+                        None => continue,
+                    },
+                }
+            }
+            Event::Bag { player: id, .. } => Play::at(Noise::Bag, player(*id)),
+            Event::Won { player: id, .. } => own(*id, Noise::Secret),
             Event::Toot { at, kart } => Play::at(FLAIRS[usize::from(*kart) % FLAIRS.len()].horn, Vec3::from(*at)),
             Event::Snore { at } => Play::at(Noise::Snore, Vec3::from(*at)),
             Event::Vworp { at } => Play::at(Noise::Vworp, Vec3::from(*at)),

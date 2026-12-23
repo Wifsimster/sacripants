@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
+import { BODIES, CASINO } from './casino.ts';
 import { EXTRA } from './extra.ts';
 import { DECOR } from './decor.ts';
 import { FISH } from './fish.ts';
@@ -7,6 +8,7 @@ import { HOLIDAYS } from './holidays.ts';
 import { KARTS, paddockBody } from './karts.ts';
 import { LIFTS, mastBody, stationBody } from './lifts.ts';
 import { RACERS } from './racers.ts';
+import { LOTS } from './lots.ts';
 import { SECRETS } from './secrets.ts';
 import { WHEELS } from './wheels.ts';
 import { MODELS } from './lib/assets/index.ts';
@@ -32,9 +34,9 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope))/;
+const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever)/;
 let models = 0;
-for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS)]) {
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;
   put(name, make());
   models++;
@@ -45,6 +47,7 @@ for (const k of [0, 1, 2]) put(`stall${k}^`, stallBody());
 put('liftStation^', stationBody());
 put('liftMast^', mastBody());
 put('paddock^', paddockBody());
+for (const [name, make] of Object.entries(BODIES)) put(`${name}^`, make());
 const raw = Buffer.concat(parts);
 const packed = deflateSync(raw, { level: 9 });
 const out = new URL('../../crates/world/assets/models.bin', import.meta.url);

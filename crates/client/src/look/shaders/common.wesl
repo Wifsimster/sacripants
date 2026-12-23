@@ -73,7 +73,9 @@ fn cloud_at(p: vec2<f32>) -> f32 {
 // Lampes, fenêtres et feux, peints d'en haut dans une seule carte.
 fn lamps_at(P: vec3<f32>, N: vec3<f32>, ground: f32) -> vec3<f32> {
     let fall = exp(-max(0.0, P.y - ground - 3.0) * 0.22);
-    return textureSampleLevel(glow_map, clamped, map_at(P.xz), 0.0).rgb * 3.3 * sky.sun.w * fall * (0.82 + 0.18 * abs(N.y));
+    // Sous le chapiteau du casino, le lustre reste allumé en plein jour.
+    let night = max(sky.sun.w, 0.42 * (1.0 - smoothstep(6.5, 8.6, distance(P.xz, HALL))));
+    return textureSampleLevel(glow_map, clamped, map_at(P.xz), 0.0).rgb * 3.3 * night * fall * (0.82 + 0.18 * abs(N.y));
 }
 
 // L'anneau ouvert éclaire autour de lui comme une piscine la nuit.

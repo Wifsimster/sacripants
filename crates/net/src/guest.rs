@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use game::{ClientMsg, ServerMsg, Snap, VERSION, decode, encode};
+use game::{Act, ClientMsg, Looks, ServerMsg, Snap, VERSION, decode, encode};
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, RecvStream, SendStream, VarInt},
@@ -33,7 +33,7 @@ enum End {
     Cut { met: bool },
 }
 
-pub async fn run(profile: Profile, pass: [u8; 16], reach: Reach, addr: EndpointAddr, mut link: Wire) {
+pub async fn run(mut profile: Profile, pass: [u8; 16], reach: Reach, addr: EndpointAddr, mut link: Wire) {
     link.status(Status::Searching);
     let endpoint = match open(&reach, guest_key(&profile.token, &addr.id)).await {
         Ok(ep) => ep,
@@ -42,12 +42,16 @@ pub async fn run(profile: Profile, pass: [u8; 16], reach: Reach, addr: EndpointA
     let mut cut: Option<Instant> = None;
     loop {
         let limit = if cut.is_some() { RETRY } else { FIRST_TRY };
+        let mut changed = None;
         let tried = tokio::select! {
             r = timeout(limit, connect(&endpoint, addr.clone(), &profile, pass)) => r.context("délai dépassé").flatten(),
-            _ = quit(&mut link.up) => break,
+            _ = quit(&mut link.up, &mut changed) => break,
         };
+        if let Some((name, looks)) = changed {
+            (profile.name, profile.looks) = (name, looks);
+        }
         match (tried, cut) {
-            (Ok(session), _) => match play(session, &mut link).await {
+            (Ok(session), _) => match play(session, &mut link, &mut profile).await {
                 End::Quit | End::Refused => break,
                 // Raccroché au nez, sans un mot : inutile d'insister sans fin.
                 End::Cut { met: false } if cut.is_none_or(|since| since.elapsed() > GIVE_UP) => {
@@ -77,9 +81,14 @@ pub async fn run(profile: Profile, pass: [u8; 16], reach: Reach, addr: EndpointA
     let _ = timeout(Duration::from_secs(1), endpoint.close()).await;
 }
 
-/// Rend la main quand le jeu abandonne. Ce qu'il envoie sans être connecté est perdu, et c'est voulu.
-async fn quit(up: &mut mpsc::UnboundedReceiver<Up>) {
-    while up.recv().await.is_some() {}
+/// Rend la main quand le jeu abandonne. Ce qu'il envoie sans être connecté est perdu, et c'est voulu ; sauf la tenue, que
+/// l'on présentera au prochain essai.
+async fn quit(up: &mut mpsc::UnboundedReceiver<Up>, changed: &mut Option<(String, Looks)>) {
+    while let Some(sent) = up.recv().await {
+        if let Up::Act(Act::Looks(name, looks)) = sent {
+            *changed = Some((name, looks));
+        }
+    }
 }
 
 async fn connect(
@@ -95,7 +104,8 @@ async fn connect(
     Ok((conn, out, input))
 }
 
-async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), link: &mut Wire) -> End {
+/// Une connexion, de l'accueil à la coupure. `profile` suit ce que l'on porte : au retour, on se présente tel que l'on était.
+async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), link: &mut Wire, profile: &mut Profile) -> End {
     // Lire une trame ne supporte pas d'être interrompu : une tâche à part s'en charge.
     let (tx, mut frames) = mpsc::channel::<ServerMsg>(256);
     let reader = tokio::spawn(async move {
@@ -112,15 +122,22 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
         }
     });
     let mut met = false;
+    let mut me = None;
     let end = loop {
         tokio::select! {
             // Les messages d'abord : le dernier explique souvent pourquoi la connexion se ferme.
             biased;
             msg = frames.recv() => match msg {
                 Some(msg) => {
-                    if matches!(msg, ServerMsg::Welcome { .. }) {
-                        met = true;
+                    if let ServerMsg::Welcome { you, .. } = msg {
+                        (met, me) = (true, Some(you));
                         link.status(Status::Joined);
+                    }
+                    // L'hôte aussi nous habille : un lot gagné se met tout seul.
+                    if let ServerMsg::State(s) = &msg
+                        && let Some(p) = me.and_then(|id| s.player(id))
+                    {
+                        profile.looks = p.looks;
                     }
                     let refused = matches!(msg, ServerMsg::Refused(_));
                     link.tell(Down::Msg(msg));
@@ -131,9 +148,14 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
                 None => break End::Cut { met },
             },
             up = link.up.recv() => match up {
-                Some(Up::Act(act)) => if wire::write(&mut out, &encode(&ClientMsg::Act(act))).await.is_err() {
-                    break End::Cut { met };
-                },
+                Some(Up::Act(act)) => {
+                    if let Act::Looks(name, looks) = &act {
+                        (profile.name, profile.looks) = (name.clone(), *looks);
+                    }
+                    if wire::write(&mut out, &encode(&ClientMsg::Act(act))).await.is_err() {
+                        break End::Cut { met };
+                    }
+                }
                 Some(Up::Motion(m)) => drop(conn.send_datagram(encode(&m).into())),
                 None => break End::Quit,
             },

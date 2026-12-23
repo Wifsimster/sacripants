@@ -490,7 +490,8 @@ fn steer(
     let riding = mount.is_some_and(|m| m.1 == Item::Sheep);
     let fx = me.as_ref().and_then(|m| m.fx);
     let by = me.as_ref().and_then(|m| m.by);
-    let hen = matches!(item, Some(Item::Hen | Item::GoldHen));
+    // Une poule au-dessus de la tête, ou un parapluie : on plane.
+    let hen = item.is_some_and(Item::lifts);
     let frozen = fx == Some(Fx::Snowman);
 
     // S'installer et se relever : l'hôte décide du début, on décide de la fin.

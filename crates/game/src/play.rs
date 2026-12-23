@@ -12,6 +12,7 @@ use world::rapier::prelude::*;
 use world::{Island, Scene, Walker};
 
 use crate::angling::{Cast, shoal_spots};
+use crate::casino::House;
 use crate::circuit::{Course, Pilot};
 use crate::flash::Flash;
 use crate::folk::Folk;
@@ -130,8 +131,9 @@ pub struct Player {
     pub(crate) question: Option<Question>,
     /// Quand Célestine, puis le vieux sage, auront une nouvelle énigme.
     pub(crate) riddled: [f32; 2],
-    /// Le chapeau que l'on possède, et celui que l'on a chipé et posé par-dessus.
+    /// Le chapeau que l'on possède, le lot du casino que l'on a mis dessus, et celui que l'on a chipé et posé par-dessus tout.
     pub(crate) own: Option<Hat>,
+    pub(crate) lot: Option<Hat>,
     pub(crate) over: Option<Hat>,
     /// Depuis quand la place est vide, si la personne est partie.
     pub(crate) left: f32,
@@ -149,6 +151,10 @@ pub struct Player {
     pub(crate) mailed: f32,
     /// La borne essayée, puis le cube rangé : un bit chacun.
     pub(crate) toys: u8,
+    /// Le cadeau du casino ; quand un lot pourra resservir, et quand on pourra refouiller sa besace.
+    pub(crate) gift: bool,
+    pub(crate) trick: f32,
+    pub(crate) rummage: f32,
 }
 
 impl Player {
@@ -160,15 +166,37 @@ impl Player {
     }
     /// Perd le chapeau du dessus, et retrouve le sien s'il était dessous.
     pub(crate) fn bare(&mut self) -> Option<Hat> {
-        let lost = self.over.take().or_else(|| self.own.take());
+        let lost = self.over.take().or_else(|| self.lot.take()).or_else(|| self.own.take());
         self.show_hat();
         lost
     }
-    /// Remplace le chapeau que l'on possède, et rend l'ancien.
+    /// Remplace le chapeau que l'on possède, et rend l'ancien. Le lot que l'on portait retourne à la malle ; un lot à soi que
+    /// l'on récupère se remet à sa place.
     pub(crate) fn possess(&mut self, hat: Option<Hat>) -> Option<Hat> {
-        let old = std::mem::replace(&mut self.own, hat);
+        let lot = self.lot.take();
+        let old = if hat.and_then(|h| prizes::rank(What::Hat(h))).is_some_and(|k| self.info.trunk & (1 << k) != 0) {
+            self.lot = hat;
+            lot
+        } else {
+            std::mem::replace(&mut self.own, hat).or(lot)
+        };
         self.show_hat();
         old
+    }
+    /// Met la tenue choisie. Un lot chipé dans la journée ne revient pas parce que l'on change de coiffure.
+    pub(crate) fn dress(&mut self, looks: Looks) {
+        let was = std::mem::replace(&mut self.info.looks, looks.honest()).hat;
+        if self.info.looks.hat != was {
+            self.lot = self.info.looks.hat;
+            self.show_hat();
+        }
+    }
+    /// Met un chapeau gagné, ou l'ôte.
+    pub(crate) fn top(&mut self, hat: Option<Hat>) {
+        // Le même, chipé plus tôt à un copain : inutile d'en porter deux.
+        self.own = self.own.filter(|h| Some(*h) != hat);
+        (self.lot, self.info.looks.hat) = (hat, hat);
+        self.show_hat();
     }
     /// Pose un chapeau chipé par-dessus tout le reste, ou l'enlève.
     pub(crate) fn cover(&mut self, hat: Option<Hat>) -> Option<Hat> {
@@ -177,7 +205,7 @@ impl Player {
         old
     }
     fn show_hat(&mut self) {
-        self.info.hat = self.over.or(self.own);
+        self.info.hat = self.over.or(self.lot).or(self.own);
     }
     /// Le milieu du corps.
     pub fn chest(&self) -> Vec3 {
@@ -215,6 +243,7 @@ pub struct Game {
     pub(crate) bag: Vec<FlashKind>,
     /// Quand quelqu'un a tourné le bouton de l'autoradio.
     pub(crate) tuned: f32,
+    pub(crate) house: House,
     /// Les coffres enfouis, et les trous encore frais.
     pub(crate) chests: Vec<Chest>,
     pub(crate) holes: Vec<(Vec3, f32)>,
@@ -337,6 +366,7 @@ impl Game {
             chests: vec![],
             holes: vec![],
             tuned: -9.0,
+            house: House::default(),
             race_best: None,
             lap_best: None,
             pilots: vec![],
@@ -371,6 +401,7 @@ impl Game {
         game.scatter();
         game.draw_address();
         game.stock_waters();
+        game.stock_window();
         game.set_gate(false);
         game
     }
@@ -390,12 +421,13 @@ impl Game {
 
     /// Entre dans la partie, ou y revient avec le même jeton.
     pub fn join(&mut self, name: &str, looks: Looks, token: [u8; 16]) -> Result<PlayerId, Refusal> {
+        let looks = looks.honest();
         if let Some(id) = self.players.iter().find(|p| p.token == token).map(|p| p.info.id) {
             let name = self.naming(id, name);
             let p = self.player_mut(id).expect("trouvé à l'instant");
             p.info.online = true;
             p.info.name = name;
-            p.info.looks = looks;
+            p.dress(looks);
             let (at, yaw) = (p.at, p.yaw);
             self.resign(id);
             // Un jeu relancé ne sait plus rien du combat en cours.
@@ -429,7 +461,9 @@ impl Game {
                 secrets: 0,
                 buttons: 0,
                 purse: 0,
-                hat: None,
+                bag: vec![],
+                trunk: 0,
+                hat: looks.hat,
                 hold: None,
                 ride: None,
                 carry: None,
@@ -489,6 +523,7 @@ impl Game {
             question: None,
             riddled: [0.0; 2],
             own: None,
+            lot: looks.hat,
             over: None,
             left: 0.0,
             ninja: 0.0,
@@ -500,6 +535,9 @@ impl Game {
             scored: 0.0,
             mailed: 0.0,
             toys: 0,
+            gift: false,
+            trick: 0.0,
+            rummage: 0.0,
         });
         self.players.sort_by_key(|p| p.info.id);
         self.tell(To::All, Event::Joined(id));
@@ -529,6 +567,7 @@ impl Game {
 
     fn forget(&mut self, id: PlayerId) {
         self.let_go(id);
+        self.walk_out(id);
         if let Some(k) = self.players.iter().position(|p| p.info.id == id) {
             let p = self.players.remove(k);
             self.records.retain(|r| r.0 != p.token);
@@ -689,7 +728,7 @@ impl Game {
         self.day = 0;
         for p in &mut self.players {
             p.info.crowns = 0;
-            // Ce que l'on a gagné reste à soi, mais seulement d'une journée à l'autre.
+            // Ce que l'on a acheté reste à soi, mais seulement d'une journée à l'autre.
             p.own = None;
         }
         self.minutes = minutes;
@@ -718,6 +757,8 @@ impl Game {
         self.settle_folk();
         self.draw_address();
         self.stock_waters();
+        self.house = House::default();
+        self.stock_window();
         self.set_gate(false);
         self.bury_chests();
         (self.speech_broken, self.gate_by, self.dialer, self.gnome_steps) = (false, None, None, 0);
@@ -730,12 +771,15 @@ impl Game {
                 continue;
             }
             let Some(p) = self.player_mut(id) else { continue };
+            // Un lot chipé la veille revient avec le jour ; mis de côté pour un chapeau acheté, il attend dans la malle.
+            p.lot = p.lot.or(p.info.looks.hat.filter(|_| p.own.is_none()));
             p.info = PlayerInfo {
                 score: 0,
                 pranks: 0,
                 secrets: 0,
                 buttons: 0,
                 purse: 0,
+                bag: vec![],
                 hold: None,
                 ride: None,
                 carry: None,
@@ -743,7 +787,7 @@ impl Game {
                 seat: None,
                 snow: 0,
                 fx: None,
-                hat: p.own,
+                hat: p.lot.or(p.own),
                 rod: false,
                 line: None,
                 bait: None,
@@ -757,7 +801,8 @@ impl Game {
             (p.question, p.cast, p.race, p.flung, p.jumped_from) = (None, None, None, None, None);
             (p.course, p.lap_best) = (Course::default(), None);
             (p.tomatoes, p.stalls, p.hens, p.sphinx, p.stun, p.flash) = (0, 0, 0, 0, 0.0, 0);
-            (p.grace, p.hoard, p.gang, p.carps, p.toys) = (0.0, false, 0, 0, 0);
+            (p.grace, p.hoard, p.gang, p.carps, p.toys, p.gift) = (0.0, false, 0, 0, 0, false);
+            (p.trick, p.rummage) = (0.0, 0.0);
             p.knocks.clear();
             p.tally = Tally::default();
             let a = id as f32 / 8.0 * TAU + 0.6;
@@ -784,6 +829,7 @@ impl Game {
     }
 
     pub(crate) fn back_to_lobby(&mut self) {
+        self.close_house();
         self.stage = Stage::Lobby;
         self.phase = 0.25;
         self.stage_since = self.now;
@@ -834,6 +880,7 @@ impl Game {
         self.mind_folk();
         self.mind_props();
         self.mind_radio();
+        self.mind_casino();
         self.scene.world.integration_parameters.dt = STEP;
         self.scene.world.step();
         self.after_physics();
@@ -884,6 +931,8 @@ impl Game {
             let ride = self.player(id).and_then(|p| p.info.ride).and_then(|b| self.prop(b));
             let sheep = ride.is_some_and(|p| p.item == Item::Sheep);
             self.pillion(id);
+            // Un parapluie porte aussi bien, mais il ne caquette pas.
+            let hen = self.player(id).and_then(|p| self.prop(p.info.hold?)).is_some_and(|p| p.item.alive());
             let Some(p) = self.player_mut(id) else { continue };
             let body = p.body;
             let mut done = vec![];
@@ -901,7 +950,7 @@ impl Game {
             // Les chutes, les vols et les plongeons.
             if p.stance == Stance::Glide {
                 p.glide += STEP;
-                if p.glide > 3.0 {
+                if p.glide > 3.0 && hen {
                     done.push(Prank::HenGlide);
                 }
             }

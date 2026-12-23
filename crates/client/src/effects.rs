@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
-use game::{BodyId, Event, FOLK, Find, Fx, GATES, Item, Rank, Shot};
+use game::{BodyId, Event, FOLK, Find, Fx, GATES, Item, PRIZES, Rank, Shot};
 use world::island::DEEP;
 use world::{Growth, Island, Soil};
 
+use crate::casino::glint;
 use crate::cast::Shown;
 use crate::eye::Eye;
 use crate::look::library::{Library, WHITE, piece};
@@ -337,6 +338,35 @@ fn listen(
                 }
             }
             Event::Plop { at } => specks.splash(Vec3::from(*at), 0.12),
+            // Les lots du casino dont on se sert. La boule à facettes a ses propres lumières.
+            Event::Honk { at, item: Item::Popper } => {
+                specks.confetti(Vec3::from(*at) + Vec3::Y * 0.4, 110);
+                specks.ring(Vec3::from(*at), 0.2, 5.0, 0.2, 0xffffff);
+            }
+            Event::Honk { at, item: Item::Flute } => {
+                for k in 0..6 {
+                    let (x, z) = (specks.dice.range(-0.4, 0.4), specks.dice.range(-0.4, 0.4));
+                    let color = [0x8aea5a, 0xffd84a, 0x5ad0ff][k % 3];
+                    let mut s = Speck::new(Sort::Note, Vec3::from(*at) + vec3(x, 0.3, z), 0.16, 1.7 + k as f32 * 0.1, color);
+                    s.vel = vec3(x * 1.4, 0.9 + k as f32 * 0.12, z * 1.4);
+                    specks.add(s);
+                }
+            }
+            Event::Honk { at, item: Item::Wand } => {
+                specks.sparks(Vec3::from(*at) + Vec3::Y * 0.5, 46, 5.0, 0xc08aff);
+                specks.stars(Vec3::from(*at) + Vec3::Y * 0.5, 14, 0xffe07a);
+            }
+            Event::Honk { at, item: Item::BigButton } => {
+                specks.sparks(Vec3::from(*at), 90, 8.0, 0xffd84a);
+                specks.stars(Vec3::from(*at) + Vec3::Y, 30, 0xffc22e);
+                specks.ring(Vec3::from(*at), 0.4, 12.0, 0.5, 0xffe9a0);
+            }
+            Event::Won { player: id, prize } => {
+                if let (Some(at), Some(lot)) = (player(*id), PRIZES.get(*prize as usize)) {
+                    specks.confetti(at + Vec3::Y * 1.3, 20 + 30 * lot.tier as usize);
+                    specks.stars(at + Vec3::Y * 1.2, 8, glint(lot.tier));
+                }
+            }
             Event::Bite { player: id } => {
                 if let Some(at) = player(*id) {
                     specks.stars(at + Vec3::Y * 1.7, 5, 0xff5a4a);
