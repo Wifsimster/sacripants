@@ -252,6 +252,11 @@ est abandonné ; une vraie radio ne peut plus envoyer que du MP3. Vérifié à d
 et le son revient quand l'hôte revient. Pendant un des essais, le processeur était pris par autre chose et des trames ont manqué
 vingt secondes durant, chez les deux joueurs : les deux secondes d'avance ne suffisent pas à une machine saturée.
 
+*Après une seconde relecture.* Un fichier sur un disque qui se fige gardait la platine jusqu'à la relance du jeu : le décodeur a maintenant son
+fil, que personne n'attend. Choisir une station oublie le morceau qui s'ouvrait. Reprendre aussitôt le titre que l'on vient d'arrêter marche.
+L'hôte attend seize secondes, un peu plus que le joueur, avant de reprendre une platine muette. Dans la pause, « Arrêter ma musique » devient
+« Musique arrêtée » au lieu de disparaître : les autres lignes ne bougent plus sous la souris.
+
 Reste à essayer par un joueur : glisser un vrai fichier à la souris et ouvrir le dossier depuis la page (l'essai simule l'un et s'arrête avant
 l'autre), la qualité à l'oreille, à travers Internet et en Wi-Fi, et plus de deux personnes autour de l'autoradio.
 

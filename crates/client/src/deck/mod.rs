@@ -129,6 +129,9 @@ pub struct Deck {
     /// Ceux à qui notre musique parvient, et la même chose pour le fil qui l'envoie : s'il n'y a personne, elle reste ici.
     crowd: Vec<PlayerId>,
     heard: Arc<AtomicBool>,
+    /// On vient de lever l'aiguille. L'hôte dit encore un instant que la platine est à nous : on ne l'écoute pas avant cette heure.
+    lifted: bool,
+    deaf: f32,
 }
 
 impl Default for Deck {
@@ -147,6 +150,8 @@ impl Default for Deck {
             wrong: None,
             crowd: vec![],
             heard: Arc::default(),
+            lifted: false,
+            deaf: 0.0,
         }
     }
 }
@@ -171,7 +176,13 @@ impl Deck {
 
     /// Lève l'aiguille tout de suite, et oublie ce qui devait suivre : l'hôte l'apprendra, mais on n'attend pas sa réponse.
     pub fn stop(&mut self) {
-        (self.now, self.next, self.wish) = (None, None, None);
+        (self.now, self.lifted) = (None, true);
+        self.forget();
+    }
+
+    /// Oublie ce qui devait suivre : on a choisi une station.
+    pub fn forget(&mut self) {
+        (self.next, self.wish) = (None, None);
         self.queue.clear();
     }
 
@@ -213,6 +224,13 @@ impl Deck {
     /// qu'il faut dire au joueur.
     fn turn(&mut self, held: Option<&str>, radio: BodyId, now: f32) -> (Option<Act>, Option<String>) {
         let (mut act, mut say) = (None, None);
+        if std::mem::take(&mut self.lifted) {
+            self.deaf = now + ASK * 2.0;
+        }
+        if held.is_none() {
+            self.deaf = 0.0;
+        }
+        let held = held.filter(|_| now >= self.deaf);
         if let Some(t) = &mut self.next {
             let late = t.song.is_none() && now > t.since + LATE;
             match t.needle.hear().or(late.then_some(Word::Refused(Unread::Slow))) {
@@ -640,6 +658,18 @@ mod tests {
         b.held = None;
         b.deck.choose(1);
         b.until(true, |b| b.playing() == Some("b"));
+        // Le même, aussitôt : l'hôte dit encore que la platine est à nous, mais il va la reprendre. On la lui redemande.
+        let n = b.asked.len();
+        b.deck.stop();
+        b.deck.choose(1);
+        b.until(true, |b| b.playing() == Some("b"));
+        assert!(b.asked.len() > n && b.asked[n..].iter().all(|a| *a == Act::Spin(RADIO, "b".into())), "{:?}", b.asked);
+        // Une station à la place : ce qui s'ouvrait est oublié, ce qui passe attend la réponse de l'hôte.
+        b.deck.choose(0);
+        b.deck.forget();
+        let end = b.now + 3.0;
+        b.until(true, |b| b.now > end);
+        assert!(b.playing() == Some("b") && b.deck.next.is_none());
     }
 
     #[test]
@@ -648,7 +678,7 @@ mod tests {
         assert_eq!(sent(v(7, b"la"), true), Some(v(7, b"la")));
         assert_eq!(sent(v(7, b"la"), false), None);
         assert_eq!(sent(v(7, b""), false), Some(v(7, b"")), "la fin se dit toujours");
-        // De quoi garder la platine : l'hôte la reprend après cinq secondes sans nouvelles.
+        // De quoi garder la platine : sans nouvelles, l'hôte finit par la reprendre.
         let gone: Vec<Voice> = (0..=u16::MAX).filter_map(|n| sent(v(n, b"la"), false)).collect();
         assert!(gone.iter().all(|v| v.sound.is_empty()));
         assert!(gone.windows(2).all(|w| (w[1].nth - w[0].nth) as u32 * game::talk::VOICE_MS as u32 <= 1000));

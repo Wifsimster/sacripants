@@ -5,9 +5,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::{Builder, scope, sleep};
+use std::thread::{Builder, sleep};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
@@ -23,6 +23,8 @@ const LEAD: Duration = Duration::from_millis(300);
 /// Trames préparées avant leur heure, deux secondes : un disque qui se réveille ou qui peine ne s'entend pas.
 const READY: usize = 100;
 const FRAME_LASTS: Duration = Duration::from_millis(game::talk::VOICE_MS as u64);
+/// Sans rien à envoyer, on regarde si l'aiguille est levée toutes les tant.
+const GLANCE: Duration = Duration::from_millis(50);
 
 /// Où en est l'envoi : le numéro de la trame suivante, et l'heure à laquelle elle part. Il passe d'un morceau à l'autre,
 /// si bien que l'on entend la même chanson continue.
@@ -153,21 +155,29 @@ fn play(pick: Pick, hand: &Hand, send: &impl Fn(Voice)) {
     let mut belt = hand.belt.lock().unwrap_or_else(PoisonError::into_inner);
     let (ahead, ready) = sync_channel(READY);
     let mut sent = 0;
-    // Une chute du décodeur fait tomber celui-ci à son tour, et `drop_on` les ramasse tous les deux.
-    scope(|s| {
-        s.spawn(|| cook(song, ahead));
-        // `ready` s'en va avec la boucle, avant que l'on attende l'autre fil : celui-là s'arrête à la trame suivante.
-        for sound in ready {
-            if hand.quit.load(Relaxed) {
-                break;
-            }
-            put(&mut belt, sound, send);
-            sent += 1;
-        }
+    // On n'attend jamais ce fil : il trébuche, ou se fige sur un disque qui ne répond plus, et la platine reste libre. Sinon, il
+    // s'arrête à la trame suivante, quand `ready` s'en est allé.
+    if let Err(e) = Builder::new().name("décodeur".into()).spawn(move || cook(song, ahead)) {
+        warn!("platine : {e}");
+    }
+    pour(&ready, &hand.quit, |sound| {
+        put(&mut belt, sound, send);
+        sent += 1;
     });
     put(&mut belt, vec![], send);
     debug!("platine : {sent} trames envoyées");
     let _ = hand.words.send(Word::Over);
+}
+
+/// Prend les trames une à une, jusqu'à la dernière ou jusqu'à ce qu'on lève l'aiguille, même s'il n'en vient plus.
+fn pour(ready: &Receiver<Vec<u8>>, quit: &AtomicBool, mut each: impl FnMut(Vec<u8>)) {
+    while !quit.load(Relaxed) {
+        match ready.recv_timeout(GLANCE) {
+            Ok(sound) => each(sound),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
 }
 
 /// Prépare les trames, tant que quelqu'un les attend.
@@ -355,6 +365,27 @@ pub mod tests {
         }
         drop(belt.lock().unwrap());
         assert!(heard.lock().unwrap().len() < 400);
+    }
+
+    #[test]
+    fn a_frozen_decoder_does_not_hold_the_needle() {
+        // Vivant, mais muet : un disque qui ne répond plus.
+        let (ahead, ready) = sync_channel(READY);
+        ahead.send(vec![1]).unwrap();
+        let (quit, mut heard) = (Arc::<AtomicBool>::default(), 0);
+        let hand = quit.clone();
+        let lift = std::thread::spawn(move || {
+            sleep(Duration::from_millis(100));
+            hand.store(true, Relaxed);
+        });
+        let since = Instant::now();
+        pour(&ready, &quit, |_| heard += 1);
+        assert!(heard == 1 && since.elapsed() < Duration::from_secs(5));
+        lift.join().unwrap();
+        // Lui parti, c'est la fin du morceau.
+        drop(ahead);
+        pour(&ready, &AtomicBool::new(false), |_| heard += 1);
+        assert_eq!(heard, 1);
     }
 
     #[test]

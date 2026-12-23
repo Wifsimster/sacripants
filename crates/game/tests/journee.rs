@@ -1716,8 +1716,10 @@ fn a_song_of_ones_own_goes_to_those_who_can_hear_it() {
     t.g.act(1, Act::Spin(radio, "é".repeat(400)));
     assert_eq!(title(&t), Some((1, "é".repeat(talk::MAX_TITLE))));
     assert!(t.g.air(0).is_empty() && t.g.air(1) == [0, 2]);
-    // Muette, elle s'arrête toute seule.
-    t.wait(6.0);
+    // Muette, elle attend le temps d'ouvrir un fichier, puis s'arrête toute seule.
+    t.wait(15.0);
+    assert_eq!(t.g.fix.radio, radio::OWN);
+    t.wait(2.0);
     assert_eq!((t.g.fix.radio, title(&t)), (0, None));
 }
 

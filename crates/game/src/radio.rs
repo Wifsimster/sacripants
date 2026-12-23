@@ -47,8 +47,9 @@ pub const OWN: u8 = LAST + 1;
 pub const FAR: f32 = 62.0;
 /// L'hôte envoie la musique d'un peu plus loin : les positions ont toujours un petit retard.
 pub const SENT: f32 = FAR + 3.0;
-/// Secondes sans rien recevoir de la platine : son morceau est fini, ou son jeu s'est arrêté.
-const MUTE: f32 = 5.0;
+/// Secondes sans rien recevoir de la platine : son morceau est fini, ou son jeu s'est arrêté. Un peu plus que ce qu'un joueur
+/// attend un fichier qui tarde à s'ouvrir.
+const MUTE: f32 = 16.0;
 /// Secondes entre deux titres.
 const RELABEL: f32 = 1.0;
 

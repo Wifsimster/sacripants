@@ -262,8 +262,11 @@ fn press(
         }
         Act::Tune(k) => {
             // Éteindre n'attend pas la réponse de l'hôte. Un autre programme, si : tant qu'il n'a pas dit oui, le morceau continue.
+            // Celui que l'on préparait, lui, n'a plus rien à y faire.
             if k == 0 {
                 deck.stop();
+            } else {
+                deck.forget();
             }
             party.act(game::Act::Tune(menu.radio, k));
             menu.page = Page::Play;
@@ -467,12 +470,14 @@ fn turn_page(
     specks: Option<ResMut<Specks>>,
     roots: Query<Entity, With<PageRoot>>,
     staged: Query<(Entity, &Transform, Has<You>, Has<Figure>), With<Staged>>,
-    mut last: Local<Option<(Page, Friends, bool)>>,
+    mut last: Local<Option<(Page, Friends, Option<bool>)>>,
 ) {
     // Quelqu'un arrive ou s'en va pendant que l'on règle les voix : la liste le suit.
     let list: Friends = friends(&party).filter(|_| menu.page == Page::Voices).map(|p| (p.tag, p.name.clone())).collect();
-    // Et la pause n'offre d'arrêter sa musique que si elle passe.
-    let song = menu.page == Page::Pause && deck.on();
+    // Et la pause n'offre d'arrêter sa musique que si elle passe. Arrêtée, la ligne reste là tant que l'on ne sort pas : sans elle,
+    // les autres remonteraient sous la souris.
+    let there = last.as_ref().is_some_and(|l| l.0 == Page::Pause && l.2.is_some());
+    let song = (menu.page == Page::Pause && (deck.on() || there)).then(|| deck.on());
     if menu.photo || last.as_ref().is_some_and(|l| l.0 == menu.page && l.1 == list && l.2 == song) {
         return;
     }
@@ -895,9 +900,9 @@ fn corner_text(p: &mut ChildSpawnerCommands, m: &mut Maker, update: &Update) {
     });
 }
 
-/// `led` : où en est la partie que l'on mène, si c'est la nôtre. `song` : notre musique passe à l'autoradio. `list` : les autres
+/// `led` : où en est la partie que l'on mène, si c'est la nôtre. `song` : notre musique passe, ou vient d'être arrêtée. `list` : les autres
 /// joueurs, pour régler leurs voix.
-fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, song: bool, list: &Friends) {
+fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, song: Option<bool>, list: &Friends) {
     let mut m = Maker { f, n: 0 };
     let left = Node {
         flex_direction: FlexDirection::Column,
@@ -1017,8 +1022,10 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, son
                     UiTransform::IDENTITY,
                 ));
                 m.line(p, "Reprendre", Act::Go(Page::Play));
-                if song {
-                    m.line(p, "Arrêter ma musique", Act::Silence);
+                match song {
+                    Some(true) => m.line(p, "Arrêter ma musique", Act::Silence),
+                    Some(false) => m.line(p, "Musique arrêtée", Act::Go(Page::Pause)),
+                    None => {}
                 }
                 if led == Some(&Stage::Lobby) {
                     m.line(p, "C'est parti !", Act::Start);
@@ -1308,11 +1315,11 @@ mod tests {
         let pages = [Page::Title, Page::Join, Page::Me, Page::Book, Page::Settings, Page::Keys, Page::Play, Page::Pause, Page::Radio];
         let list = vec![(1, "Milo".to_string()), (4, "Zoé".into())];
         for page in pages.into_iter().chain([Page::Voices]) {
-            for (led, song) in [(None, false), (Some(&Stage::Lobby), true)] {
+            for (led, song) in [(None, None), (None, Some(false)), (Some(&Stage::Lobby), Some(true))] {
                 draw(&mut app.world_mut().commands(), &fonts, page, led, song, &list);
                 app.world_mut().flush();
                 let stops = app.world_mut().query::<&Act>().iter(app.world()).filter(|a| **a == Act::Silence).count();
-                assert_eq!(stops == 1, song && page == Page::Pause, "{stops}");
+                assert_eq!(stops == 1, song == Some(true) && page == Page::Pause, "{stops}");
                 let roots: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<PageRoot>>().iter(app.world()).collect();
                 roots.into_iter().for_each(|e| app.world_mut().entity_mut(e).despawn());
             }

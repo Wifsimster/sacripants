@@ -34,7 +34,7 @@ const BLANK: u32 = 20_000;
 /// Au-delà, ce n'est plus un morceau.
 const HUGE: u64 = 1 << 30;
 /// Octets lus sans en tirer un seul son : de quoi passer une très belle pochette.
-const PREAMBLE: u64 = 32 << 20;
+const PREAMBLE: u64 = 16 << 20;
 /// Secondes décodées d'avance, pour savoir si c'est vraiment de la musique, et les paquets que l'on y pardonne.
 const TASTE: f32 = 0.5;
 const SPOILT: u32 = 4;
