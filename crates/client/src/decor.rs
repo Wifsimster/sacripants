@@ -55,7 +55,6 @@ enum Piece {
     Soot(usize),
     Lid,
     Podium,
-    Fin,
     Ufo,
     DragonHead,
     Coil(usize),
@@ -76,8 +75,7 @@ struct Show {
     adrift: f32,
     /// La soucoupe : où, et depuis quand.
     ufo: Option<(Vec3, f32)>,
-    /// L'aileron : autour de qui, et depuis quand.
-    fin: Option<(u8, f32)>,
+
     /// Le dragon : autour d'où, et à quel point il est sorti des nuages.
     dragon: (Vec3, f32),
     lit: usize,
@@ -181,7 +179,7 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
     let stage = island.spot("estrade");
     let podium = Transform::from_translation(stage.local(0.0, 0.0, -0.2)).with_rotation(Quat::from_rotation_y(stage.yaw));
     put(&mut commands, "podium", podium.with_scale(Vec3::splat(0.9)), Piece::Podium, 200.0);
-    put(&mut commands, "fin", Transform::default(), Piece::Fin, 260.0);
+
     put(&mut commands, "ufo", Transform::default(), Piece::Ufo, 900.0);
     put(&mut commands, "dragonHead", Transform::default(), Piece::DragonHead, 900.0);
     for k in 0..COILS {
@@ -195,13 +193,13 @@ fn listen(time: Res<Time>, party: Res<Party>, hero: Res<Hero>, mut heard: Messag
         match e {
             Event::Block { k } => show.bumps[*k as usize % 4] = now,
             Event::Ufo { at } => show.ufo = Some((Vec3::from(*at), now)),
-            Event::Fin { player } => show.fin = Some((*player, now)),
+
             Event::Dragon { on: true } => show.dragon.0 = hero.walker.at,
             _ => {}
         }
     }
     if !party.on() {
-        (show.ufo, show.fin, show.phone) = (None, None, None);
+        (show.ufo, show.phone) = (None, None);
     }
 }
 
@@ -519,10 +517,10 @@ fn portal(
     }
 }
 
-/// Aileron, soucoupe et dragon.
+/// Soucoupe et dragon.
 fn wonders(
     time: Res<Time>,
-    (party, hero): (Res<Party>, Res<Hero>),
+    party: Res<Party>,
     (mut show, mut specks): (ResMut<Show>, ResMut<Specks>),
     mut all: Query<(&Piece, &mut Transform, &mut Visibility)>,
 ) {
@@ -531,15 +529,6 @@ fn wonders(
     let up = party.state.as_ref().is_some_and(|s| s.fixtures.dragon);
     show.dragon.1 = (show.dragon.1 + if up { dt / 3.0 } else { -dt / 1.6 }).clamp(0.0, 1.0);
 
-    let fin = show.fin.filter(|f| t - f.1 < 8.0).and_then(|(id, since)| {
-        let at = if id == party.me { hero.walker.at } else { party.at(id as u16)?.at };
-        let age = t - since;
-        let (a, r) = (age * 1.5, 11.0 - age * 1.15);
-        let p = at + vec3(a.sin(), 0.0, a.cos()) * r;
-        // Il surgit, tourne, puis se rapproche.
-        let sunk = (1.0 - smooth(0.0, 1.0, age)) + smooth(7.3, 8.0, age);
-        Some(Transform::from_translation(p.with_y(-0.05 - sunk * 1.4)).with_rotation(Quat::from_rotation_y(a + PI / 2.0)))
-    });
     let ufo = show.ufo.filter(|u| t - u.1 < 10.5).map(|(at, since)| {
         let age = t - since;
         let come = 1.0 - smooth(0.0, 2.3, age);
@@ -569,7 +558,6 @@ fn wonders(
     }
     for (what, mut at, mut seen) in &mut all {
         let to = match *what {
-            Piece::Fin => fin,
             Piece::Ufo => ufo,
             Piece::DragonHead => (out > 0.0).then(|| along(t * 0.42)),
             Piece::Coil(k) => (out > 0.0).then(|| {

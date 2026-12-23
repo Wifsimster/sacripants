@@ -177,7 +177,7 @@ fn listen(
             Event::Cross { at } => Play::at(Noise::Cross, Vec3::from(*at)),
             Event::Ufo { at } => Play::at(Noise::Ufo, Vec3::from(*at) + Vec3::Y * 8.0),
             Event::Dragon { on } => Play::new(Noise::Dragon).speed(if *on { 1.0 } else { 1.25 }).loud(if *on { 1.0 } else { 0.5 }),
-            Event::Fin { player: id } => Play::at(Noise::Fin, player(*id)),
+
             Event::Wish { .. } => Play::new(Noise::Wish),
             Event::Launch { player: id, .. } => Play::at(Noise::Whoosh, player(*id)),
             Event::Teleport { at, .. } => {

@@ -1011,7 +1011,7 @@ fn eight_robots_play_a_whole_day() {
     println!("un pas : {:?} en moyenne, {worst:?} au pire", spent / steps);
     println!("casino : {spins} leviers tirés, {won} lots, numéros sortis {:?}", g.fix.wheel.past);
     assert!(spins > 0 && !g.fix.wheel.past.is_empty(), "personne n'a joué");
-    let (mut pranks, mut secrets) = (0_u64, 0_u64);
+    let (mut pranks, mut secrets): (Marks, Marks) = (0, 0);
     for p in &g.players {
         (pranks, secrets) = (pranks | p.info.pranks, secrets | p.info.secrets);
         println!(

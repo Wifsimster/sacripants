@@ -9,6 +9,7 @@ mod circuit;
 mod controls;
 mod decor;
 mod effects;
+mod eggs;
 mod eye;
 mod face;
 mod gala;
@@ -96,6 +97,7 @@ fn main() {
         sound::SoundPlugin,
         screens::ScreensPlugin,
         casino::CasinoPlugin,
+        eggs::EggsPlugin,
         controls::ControlsPlugin,
         caps::CapsPlugin,
         chat::ChatPlugin,

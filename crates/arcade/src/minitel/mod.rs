@@ -301,6 +301,7 @@ impl Minitel {
             out.bip(Sound::Modem);
             return;
         }
+        out.heard.extend(services::whisper(code, town).map(|k| k as u8));
         self.state = State::On(services::find(code, town));
         self.show(town);
     }
@@ -749,6 +750,27 @@ mod tests {
             m.step(&Pad::default(), 0.02, &town, &mut out);
         }
         assert!(m.page.spill.is_empty() && matches!(m.state, State::On(_)));
+    }
+
+    #[test]
+    fn a_whisper_answers_once_dialled() {
+        let (mut m, mut town) = (Minitel::default(), town());
+        let cross = vec![vec![(-1.0, -1.0), (1.0, 1.0)], vec![(-1.0, 1.0), (1.0, -1.0)]];
+        let answer = "Une réponse assez longue pour prendre plusieurs lignes, avec un chiffre ou deux, et de quoi réfléchir. ".repeat(2);
+        for (word, n) in [("BATEAU", 1), ("ETOILE", 3)] {
+            let signs = (0..n).map(|k| (format!("Le Signe numéro {k}"), cross.clone())).collect();
+            town.whispers.push(crate::Murmur { word: word.into(), answer: answer.clone(), signs });
+        }
+        for (k, word) in ["bateau", "étoile"].into_iter().enumerate() {
+            let mut out = drive(&mut m, &format!("3615 {word}"), key::START, &town);
+            for _ in 0..160 {
+                m.step(&Pad::default(), 0.02, &town, &mut out);
+            }
+            assert_eq!(out.heard, [k as u8]);
+            assert!(m.page.spill.is_empty(), "{word} : {:?}", m.page.spill);
+            m.step(&Pad { hit: key::HOME, ..Pad::default() }, 0.02, &town, &mut out);
+            m.step(&Pad { hit: key::HOME, ..Pad::default() }, 0.02, &town, &mut out);
+        }
     }
 
     #[test]

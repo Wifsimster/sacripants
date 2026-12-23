@@ -8,13 +8,14 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Activate;
-use game::{Act, BodyId, FISH, Fish, PRANKS, PRIZES, PlayerInfo, State, secrets};
+use game::{Act, BodyId, FISH, Fish, Fixtures, PRANKS, PRIZES, PlayerInfo, State, secrets};
 use world::Island;
 use world::island::DEEP as BELOW;
 use world::lift::STATIONS;
 use world::noise::smooth;
 use world::secrets::Kind;
 use world::signs::{HOME, signs};
+use world::whispers::{self, WHISPERS};
 
 use crate::caps::cap;
 use crate::casino::{glint, picture};
@@ -59,7 +60,7 @@ impl Sheet {
 
 /// Pages de bêtises dans le carnet ; puis viennent les clins d'œil, la pêche et les lots.
 const PLAYS: usize = 2;
-pub const PAGES: usize = PLAYS + 3;
+pub const PAGES: usize = PLAYS + 4;
 
 /// Ce que fait un bouton du cadran.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -254,12 +255,13 @@ fn hover(all: Query<(&Hovered, &Press)>, mut named: Query<&mut Text, With<Named>
 // ------------------------------------------------------------ le carnet
 
 const WINKS: usize = PLAYS;
-const CATCHES: usize = PLAYS + 1;
+const MURMURS: usize = PLAYS + 1;
+const CATCHES: usize = PLAYS + 2;
 
 const KINDS: [(Kind, u32); 5] =
     [(Kind::SciFi, 0x4f86c6), (Kind::Film, 0xe4572e), (Kind::Game, 0x76b041), (Kind::Manga, 0xe06aa0), (Kind::Retro, 0xa56cc1)];
 
-fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, set: &Settings) {
+fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, fix: &Fixtures, set: &Settings) {
     let catches = &set.catches;
     let node = Node { width: px(1700), height: px(990), padding: UiRect::axes(px(44), px(26)), ..column(10.0) };
     p.spawn((panel(node, PAPER, 36.0), Motion::settled(-0.4), UiTransform::IDENTITY)).with_children(|p| {
@@ -269,6 +271,10 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, s
             let (title, sub) = match page {
                 0..PLAYS => (format!("Bêtises ({} / {PLAYS})", page + 1), format!("{done} faite{} sur {}", plural(done), PRANKS.len())),
                 WINKS => ("Clins d'œil".into(), format!("{seen} déniché{} sur {}", plural(seen), secrets::SECRETS.len())),
+                MURMURS => {
+                    let n = fix.whispers.count_ones();
+                    ("Murmures".into(), format!("{n} déchiffré{} sur {}, à toute la bande", plural(n), WHISPERS.len()))
+                }
                 CATCHES => {
                     let (n, today) = (catches.len() as u32, me.fish.count_ones());
                     ("Pêche".into(), format!("{n} espèce{} sur {}, dont {today} aujourd'hui", plural(n), FISH.len()))
@@ -311,6 +317,8 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, s
                     });
                 }
             });
+        } else if page == MURMURS {
+            murmurs(p, f, me, fix);
         } else if page == CATCHES {
             fishes(p, f, me, catches);
         } else if page > CATCHES {
@@ -332,6 +340,38 @@ fn book(p: &mut ChildSpawnerCommands, f: &Fonts, page: usize, me: &PlayerInfo, s
             });
         }
     });
+}
+
+/// Ce que les clins d'œil cachent encore : un indice quand on a trouvé le clin d'œil, le mot et ses signes une fois déchiffré.
+fn murmurs(p: &mut ChildSpawnerCommands, f: &Fonts, me: &PlayerInfo, fix: &Fixtures) {
+    let intro = "Certains clins d'œil murmurent. Trouvez le mot qu'ils cachent, et tapez-le après 3615 sur le Minitel.";
+    p.spawn(f.text(intro, 24.0, 0x6a4a72));
+    let got = |k: usize| fix.whispers & (1 << k) != 0;
+    for (k, w) in WHISPERS.iter().enumerate() {
+        let (found, got) = (me.secrets & (1 << w.egg) != 0 || got(k), got(k));
+        let node = Node { width: px(1600), height: px(92), padding: UiRect::horizontal(px(18)), ..row(20.0) };
+        p.spawn(panel(node, SHADE, 20.0)).with_children(|p| {
+            tick(p, f, got, GOLD);
+            p.spawn(Node { width: px(1060), ..column(2.0) }).with_children(|p| {
+                let title = if found { secrets::SECRETS[w.egg].title } else { "?" };
+                p.spawn(f.label(title, 26.0, if got { RED } else { PLUM }));
+                let line =
+                    if got { format!("3615 {}", w.word) } else { (if found { w.hint } else { "Pas un bruit, pour l'instant." }).into() };
+                p.spawn(f.text(&line, 21.0, 0x6a4a72));
+            });
+            for s in fix.far[whispers::share(k)].iter().filter(|_| got) {
+                glyph(p, *s, 60.0, PLUM);
+            }
+        });
+    }
+    if (0..WHISPERS.len()).all(got) {
+        p.spawn(Node { margin: UiRect::top(px(14)), ..row(26.0) }).with_children(|p| {
+            p.spawn(f.label("La seconde adresse", 30.0, RED));
+            for s in fix.far.iter().chain(&[HOME]) {
+                glyph(p, *s, 64.0, if *s == HOME { RED } else { PLUM });
+            }
+        });
+    }
 }
 
 /// Hauteur d'une ligne de bêtise, pour que les quatre colonnes tiennent dans la page.
@@ -609,7 +649,10 @@ fn sheets(
     let open = hud.sheet.as_ref().filter(|s| shown(&menu, &party) && !matches!(s, Sheet::Screen(_)) && !s.casino());
     let (state, me) = (party.state.as_ref(), party.me());
     let want = open.map(|s| match s {
-        Sheet::Book(k) => format!("carnet{k}{:?}{}", me.map(|m| (m.pranks, m.secrets, m.fish)), set.won.len()),
+        Sheet::Book(k) => {
+            let heard = state.map(|s| s.fixtures.whispers);
+            format!("carnet{k}{:?}{}{heard:?}", me.map(|m| (m.pranks, m.secrets, m.fish)), set.won.len())
+        }
         Sheet::Dial(d) => format!("cadran{:?}{:?}", d.signs, state.map(|s| s.fixtures.signs)),
         Sheet::Map => {
             let who: Vec<_> = state.iter().flat_map(|s| &s.players).filter(|p| p.online).map(|p| (p.id, &p.name)).collect();
@@ -631,7 +674,7 @@ fn sheets(
             .with_children(|p| {
                 let (Some(open), Some(state), Some(me)) = (open, state, me) else { return };
                 match open {
-                    Sheet::Book(k) => book(p, &fonts, *k, me, &set),
+                    Sheet::Book(k) => book(p, &fonts, *k, me, &state.fixtures, &set),
                     Sheet::Map => map(p, &fonts, &land, &chart, state, party.me as BodyId),
                     Sheet::Dial(d) => dial(p, &fonts, d, state),
                     _ => {}

@@ -15,6 +15,7 @@ use super::radio::Boombox;
 use super::{Bank, Key, Noise, Play, Tune, gain};
 use crate::cast::Shown;
 use crate::cat::Purring;
+use crate::eggs::Hush;
 use crate::eye::Eye;
 use crate::gala::Gala;
 use crate::hud::Hud;
@@ -345,6 +346,8 @@ struct Stand {
     turns: u32,
     /// De 0 à 1 : un écran allumé la couvre.
     under: f32,
+    /// De même, une scène qui veut le silence.
+    hush: f32,
 }
 
 /// Quel air convient au moment.
@@ -365,6 +368,7 @@ fn conduct(
     time: Res<Time>,
     (party, hud, gala, hour, eye): (Res<Party>, Res<Hud>, Res<Gala>, Res<Hour>, Res<Eye>),
     (bank, set, menu, boombox): (Res<Bank>, Res<Settings>, Res<Menu>, Res<Boombox>),
+    mut hush: ResMut<Hush>,
     mut all: Query<(Entity, &mut Song, Option<&mut AudioSink>)>,
     mut stand: Local<Stand>,
 ) {
@@ -382,7 +386,8 @@ fn conduct(
     }
     // Près de l'autoradio, l'orchestre se tait ; devant un écran, il passe à l'arrière-plan.
     stand.under += (screened(&hud) as u8 as f32 - stand.under) * (1.0 - (-3.0 * dt).exp());
-    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over);
+    stand.hush += (hush.take() - stand.hush) * (1.0 - (-3.0 * dt).exp());
+    let master = gain(set.music) * 0.8 * (1.0 - 0.88 * stand.under) * (1.0 - boombox.over) * (1.0 - stand.hush);
     let mut playing = false;
     for (e, mut song, sink) in &mut all {
         let on = Some(song.tune) == want;

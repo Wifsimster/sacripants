@@ -8,7 +8,7 @@ mod tube;
 use arcade::cab::Cab;
 use arcade::minitel::Minitel;
 use arcade::toy::Toy;
-use arcade::{Best, Canvas, Feat, Letter, Out, Pad, Screen, Town, key};
+use arcade::{Best, Canvas, Feat, Letter, Murmur, Out, Pad, Screen, Town, key};
 use bevy::ecs::system::SystemParam;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
@@ -18,6 +18,8 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, CursorOptions, PrimaryWindow};
 use game::play::{EVENING, MORNING};
 use game::{Act, Event, PRANKS, secret, secrets};
+use world::signs::signs;
+use world::whispers;
 
 use self::cube::{Plastic, Watch};
 use self::frame::FnKey;
@@ -318,6 +320,15 @@ fn oclock(phase: f32) -> f32 {
     (20.0 + night * 12.0) % 24.0
 }
 
+/// Un murmure, tel que le Minitel le raconte : le mot, la réponse, et les signes qu'il livre.
+fn murmur(k: usize, w: &whispers::Whisper, far: &[u8]) -> Murmur {
+    let sign = |s: &u8| {
+        let s = &signs()[usize::from(*s) % signs().len()];
+        (s.name.to_string(), s.lines.iter().map(|l| l.iter().map(|p| (p.x, p.y)).collect()).collect())
+    };
+    Murmur { word: w.word.into(), answer: w.answer.into(), signs: far[whispers::share(k)].iter().map(sign).collect() }
+}
+
 /// Ce que le village a de neuf à raconter à ses écrans.
 fn gossip(party: &Party, set: &Settings, land: &Land, mail: &[(String, String)]) -> Town {
     let (Some(state), Some(me)) = (&party.state, party.me()) else { return Town::default() };
@@ -346,6 +357,7 @@ fn gossip(party: &Party, set: &Settings, land: &Land, mail: &[(String, String)])
         done: [me.pranks.count_ones(), PRANKS.len() as u32, me.secrets.count_ones(), secrets::SECRETS.len() as u32],
         hour: oclock(party.phase()),
         sky: state.fixtures.dragon.then(|| "Un dragon tourne au-dessus de l'île. Risque d'averses de flammes.".into()),
+        whispers: whispers::WHISPERS.iter().enumerate().map(|(k, w)| murmur(k, w, &state.fixtures.far)).collect(),
         guests: set.guests.clone(),
         visits: set.visits,
         thumbs: false,
@@ -502,6 +514,9 @@ fn run(
     }
     for text in out.mails {
         party.act(Act::Mail(text));
+    }
+    for k in out.heard {
+        party.act(Act::Whisper(k));
     }
     let mut keep = false;
     for s in out.scores {

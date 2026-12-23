@@ -150,6 +150,8 @@ pub struct Out {
     pub mails: Vec<String>,
     /// Une signature dans le livre d'or.
     pub signed: Vec<String>,
+    /// Le numéro d'un murmure que l'on vient de lire.
+    pub heard: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -277,6 +279,8 @@ pub struct Town {
     pub hour: f32,
     /// Il tonne, il neige, un dragon : ce que dit le ciel, si quelque chose s'y passe.
     pub sky: Option<String>,
+    /// Les codes que personne ne donne, et ce qu'ils répondent.
+    pub whispers: Vec<Murmur>,
     /// Le livre d'or, du plus ancien au plus récent.
     pub guests: Vec<String>,
     pub visits: u32,
@@ -292,6 +296,17 @@ impl Town {
     pub fn best(&self, feat: Feat) -> Option<u32> {
         self.mine.iter().find(|m| m.0 == feat).map(|m| m.1)
     }
+}
+
+/// Un signe de l'anneau : son nom, et ses lignes brisées, de -1 à 1, `y` vers le haut.
+pub type Glyph = (String, Vec<Vec<(f32, f32)>>);
+
+/// Un service qui ne figure dans aucun annuaire.
+#[derive(Clone, Default, Debug)]
+pub struct Murmur {
+    pub word: String,
+    pub answer: String,
+    pub signs: Vec<Glyph>,
 }
 
 /// 12345 devient « 12 345 ».

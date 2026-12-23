@@ -15,6 +15,7 @@ use world::{Island, Scene, Walker};
 use crate::angling::{Cast, shoal_spots};
 use crate::casino::House;
 use crate::circuit::{Course, Pilot};
+use crate::eggs::Nest;
 use crate::flash::Flash;
 use crate::folk::Folk;
 use crate::holidays::Chest;
@@ -267,15 +268,15 @@ pub struct Game {
     pub(crate) shoal_spots: Vec<Vec2>,
     pub(crate) shoal_next: f32,
     /// Premier à avoir fait chaque bêtise et trouvé chaque clin d'œil.
-    pub(crate) firsts: u64,
-    pub(crate) first_secrets: u64,
+    pub(crate) firsts: Marks,
+    pub(crate) first_secrets: Marks,
     pub(crate) seen: HashSet<u64>,
     /// Ce qui doit arriver plus tard.
     pub(crate) later: Vec<(f32, Later)>,
     pub(crate) buttons: Vec<Vec3>,
     pub(crate) stage_since: f32,
     pub(crate) ufo_done: bool,
-    pub(crate) fin_next: f32,
+    pub(crate) eggs: Nest,
     pub(crate) simon: Option<Simon>,
     pub(crate) pads: [Vec3; 4],
     pub(crate) places: Places,
@@ -315,7 +316,7 @@ pub(crate) enum Later {
     GiantSleeps,
     Fire { by: PlayerId, sheep: Option<BodyId> },
     HensCalm,
-    Chomp { player: PlayerId },
+
     DragonAsks { player: PlayerId },
     FireAgain,
     BoatBack,
@@ -393,7 +394,7 @@ impl Game {
             buttons,
             stage_since: 0.0,
             ufo_done: false,
-            fin_next: 0.0,
+            eggs: Nest::default(),
             simon: None,
             pads,
             places,

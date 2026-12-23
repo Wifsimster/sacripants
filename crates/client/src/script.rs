@@ -23,6 +23,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use game::casino::RIGGED;
+use game::eggs::{CUE, Egg};
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL, STASH};
 use world::island::CAVE;
 use world::signs::HOME;
@@ -58,6 +59,8 @@ enum Step {
     Day(u8),
     /// Lance tout de suite ce défi éclair.
     Flash(FlashKind),
+    /// Joue tout de suite la scène de ce clin d'œil.
+    Cue(Egg),
     /// Pose le personnage là ; la hauteur est celle du sol, sauf si on la donne.
     Go(Vec2, Option<f32>),
     /// Lacet et tangage de la caméra en degrés, et distance.
@@ -198,6 +201,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             },
             "vise" => Step::Point(rest.into()),
             "rejoins" => Step::Meet(rest.into()),
+            "clin" => Step::Cue(*Egg::ALL.iter().find(|e| e.name() == rest)?),
             "defi" => Step::Flash(*FlashKind::ALL.iter().find(|k| format!("{k:?}") == rest)?),
             "journee" => Step::Day(rest.parse().ok()?),
             "photo" => Step::Photo(rest.into()),
@@ -520,6 +524,12 @@ fn play(
         Step::Rig(gold, n, line) => {
             if let Ok(mut next) = RIGGED.lock() {
                 *next = Some((gold, n, line));
+            }
+            true
+        }
+        Step::Cue(egg) => {
+            if let Ok(mut next) = CUE.lock() {
+                *next = Some(egg);
             }
             true
         }

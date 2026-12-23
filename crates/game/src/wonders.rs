@@ -39,14 +39,15 @@ impl Game {
         }
     }
 
-    /// Six signes différents, au hasard, jamais le point d'origine.
+    /// Six signes différents pour chaque adresse, au hasard, jamais le point d'origine.
     pub(crate) fn draw_address(&mut self) {
         let mut signs: Vec<u8> = (1..=38).collect();
-        for k in 0..ADDRESS {
+        for k in 0..2 * ADDRESS {
             let j = k + self.dice.index(signs.len() - k);
             signs.swap(k, j);
-            self.fix.address[k] = signs[k];
         }
+        self.fix.address.copy_from_slice(&signs[..ADDRESS]);
+        self.fix.far.copy_from_slice(&signs[ADDRESS..2 * ADDRESS]);
     }
 
     // ---------------------------------------------------------- ce qui vole
@@ -189,6 +190,7 @@ impl Game {
 
     pub(crate) fn wonder(&mut self) {
         self.mind_questions();
+        self.mind_eggs();
         self.mind_ring();
         self.mind_angling();
         self.mind_simon();
@@ -369,7 +371,7 @@ impl Game {
         let giant = self.island.spot("geant");
         for id in self.online() {
             let Some(p) = self.player(id) else { continue };
-            let (at, taken, race, sneaky, swims) = (p.at, p.info.buttons, p.race, p.stance == Stance::Sneak, p.stance == Stance::Swim);
+            let (at, taken, race, sneaky) = (p.at, p.info.buttons, p.race, p.stance == Stance::Sneak);
             // Les boutons dorés.
             for k in 0..self.buttons.len() {
                 if taken & (1 << k) == 0 && self.buttons[k].distance(at + Vec3::Y * 0.6) < 1.35 {
@@ -416,13 +418,6 @@ impl Game {
                 self.fix.giant_awake = true;
                 self.tell(To::All, Event::Shout { at: (giant.at + Vec3::Y * 6.0).to_array(), text: "Aaaah… aaaAAH…".into() });
                 self.soon(1.6, Later::Sneeze { by: id });
-            }
-            // Au large, quelque chose rôde.
-            if swims && at.y > world::island::DEEP && self.island.inland(at.x, at.z) < -24.0 && now > self.fin_next {
-                self.fin_next = now + 26.0;
-                self.tell(To::All, Event::Fin { player: id });
-                self.wink(id, secret::FIN);
-                self.soon(8.0, Later::Chomp { player: id });
             }
         }
     }
@@ -754,19 +749,7 @@ impl Game {
                 self.crime(by, Prank::GiantSneeze, giant.at);
                 self.soon(24.0, Later::GiantSleeps);
             }
-            Later::Chomp { player } => {
-                let Some(p) = self.player(player).filter(|p| {
-                    p.info.online && self.island.inland(p.at.x, p.at.z) < -20.0 && p.at.y < 1.0 && p.at.y > world::island::DEEP
-                }) else {
-                    return;
-                };
-                let at = p.at;
-                self.tell(To::All, Event::Splash { at: at.to_array(), force: 1.0 });
-                let pier = self.island.spot("ponton").at;
-                self.teleport(player, pier + vec3(0.0, 2.0, -3.0), std::f32::consts::PI);
-                self.fling(player, vec3(0.0, 7.0, -6.0), 0.8, None);
-                self.tell(To::One(player), Event::Notice("Recraché sur le ponton. Il n'a pas aimé les chaussettes.".into()));
-            }
+
             Later::TomatoRain { until } => {
                 if now > until {
                     return;

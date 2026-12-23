@@ -57,7 +57,9 @@ impl State {
             && self.players.iter().flat_map(|p| &p.bag).filter_map(|m| m.fish).all(Fish::sane)
             && self.fixtures.wheel.sane()
             && (self.fixtures.order as usize) < FISH.len()
-            && self.fixtures.address.iter().all(|s| (*s as usize) < signs().len())
+            && self.fixtures.address.iter().chain(&self.fixtures.far).all(|s| (*s as usize) < signs().len())
+            && self.fixtures.scenes.len() <= eggs::Egg::ALL.len()
+            && self.fixtures.scenes.iter().all(|s| point(&s.at) && (s.who as usize) < MAX_PLAYERS)
             && self.fixtures.eaten.len() < 1000
             && self.fixtures.castles.len() <= holidays::MOST_CASTLES
             && self.fixtures.castles.iter().all(|c| point(&c.at) && c.yaw.is_finite() && (1..=Castle::DONE).contains(&c.stage))

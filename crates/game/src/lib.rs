@@ -11,6 +11,7 @@ pub mod casino;
 mod cat;
 mod ceremony;
 pub mod circuit;
+pub mod eggs;
 pub mod fish;
 pub mod flash;
 pub mod folk;
@@ -33,6 +34,7 @@ mod wonders;
 
 use serde::{Deserialize, Serialize};
 use world::glam::{Quat, Vec3, vec3};
+use world::signs::ADDRESS;
 
 pub use angling::LURED;
 pub use bag::BAG;
@@ -56,7 +58,11 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
+
+/// Une case par bêtise, ou par clin d'œil.
+pub type Marks = u128;
+const _: () = assert!(PRANKS.len() <= Marks::BITS as usize && secrets::SECRETS.len() <= Marks::BITS as usize);
 pub const MAX_PLAYERS: usize = 8;
 /// Pas de simulation chez l'hôte, en secondes.
 pub const STEP: f32 = 0.025;
@@ -564,6 +570,8 @@ pub enum Act {
     },
     /// Un mot sur la messagerie du Minitel.
     Mail(String),
+    /// A tapé le mot de ce murmure sur le Minitel.
+    Whisper(u8),
     /// Réservé à l'hôte : commence la journée, de tant de minutes ; 0 pour jouer sans fin.
     Start(u8),
     /// Réservé à l'hôte : passe à la suite de cette journée-là. Demandé deux fois trop vite, n'agit qu'une fois.
@@ -642,9 +650,9 @@ pub struct PlayerInfo {
     pub online: bool,
     pub score: u32,
     /// Un bit par bêtise du carnet.
-    pub pranks: u64,
+    pub pranks: Marks,
     /// Un bit par clin d'œil découvert.
-    pub secrets: u64,
+    pub secrets: Marks,
     /// Un bit par bouton doré ramassé.
     pub buttons: u64,
     /// Boutons encore dans la poche.
@@ -734,6 +742,11 @@ pub struct Fixtures {
     pub signs: u8,
     /// L'adresse a déjà servi : on peut la recomposer d'une touche.
     pub known: bool,
+    /// La seconde adresse, que seuls les murmures livrent, et ceux que l'on a déchiffrés : voir `world::whispers`.
+    pub far: [u8; ADDRESS],
+    pub whispers: u8,
+    /// Les clins d'œil en train de se jouer.
+    pub scenes: Vec<eggs::Scene>,
     pub ring: Ring,
     /// L'iris de la plage, puis celui de la grotte. Vrai : fermé.
     pub iris: [bool; 2],
@@ -772,6 +785,9 @@ impl Default for Fixtures {
             address: [1, 2, 3, 4, 5, 6],
             signs: 0,
             known: false,
+            far: [7, 8, 9, 10, 11, 12],
+            whispers: 0,
+            scenes: vec![],
             ring: Ring::Shut,
             iris: [false; 2],
             shoals: [[0; 2]; 4],
@@ -1029,10 +1045,7 @@ pub enum Event {
     Dragon {
         on: bool,
     },
-    /// L'aileron tourne autour de ce joueur.
-    Fin {
-        player: PlayerId,
-    },
+
     Wish {
         player: PlayerId,
         k: u8,
