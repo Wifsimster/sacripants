@@ -6,6 +6,7 @@
 mod code;
 mod guest;
 mod host;
+mod radio;
 mod update;
 mod wire;
 
@@ -22,6 +23,7 @@ use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender, ch
 
 pub use code::{Code, LEN as CODE_LEN};
 pub use iroh::{EndpointAddr, RelayUrl};
+pub use radio::{Radio, Tap};
 pub use update::{Update, Updates, browse, relaunch, update};
 use world::Island;
 

@@ -34,6 +34,7 @@ pub use holidays::{Castle, Find, Heat, STASH, sandy};
 pub use item::{Item, Make};
 pub use offers::{Key, Offer, Places, View, offers};
 pub use play::Game;
+pub use radio::{STATIONS, Station};
 pub use pranks::{PRANKS, Prank};
 pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
