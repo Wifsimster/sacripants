@@ -66,6 +66,9 @@ impl State {
             && self.props.iter().filter_map(|p| p.fish).chain(self.best_fish.map(|b| b.1)).all(Fish::sane)
             && self.players.iter().flat_map(|p| &p.bag).filter_map(|m| m.fish).all(Fish::sane)
             && self.fixtures.wheel.sane()
+            && self.fixtures.radio <= radio::OWN
+            && self.fixtures.deck.is_some() == (self.fixtures.radio == radio::OWN)
+            && self.fixtures.deck.as_ref().is_none_or(|d| (d.who as usize) < MAX_PLAYERS && tidy_title(&d.title) == d.title)
             && (self.fixtures.order as usize) < FISH.len()
             && self.fixtures.scenes.len() <= eggs::Egg::ALL.len()
             && self.fixtures.scenes.iter().all(|s| point(&s.at) && (s.who as usize) < MAX_PLAYERS && s.step < s.egg.steps())
@@ -171,6 +174,13 @@ mod tests {
             let mut rigged = state.clone();
             rigged.fixtures.ring = ring;
             assert!(!rigged.sane(), "{ring:?}");
+        }
+        for (radio, deck) in [(250, None), (radio::OWN, None), (1, Some((0, "Ma chanson"))), (radio::OWN, Some((0, "a\nb")))] {
+            let mut rigged = state.clone();
+            (rigged.fixtures.radio, rigged.fixtures.deck) = (radio, deck.map(|(who, title)| Deck { who, title: title.into() }));
+            assert!(!rigged.sane(), "{radio}");
+            rigged.fixtures = Fixtures { radio: radio::OWN, deck: Some(Deck { who: 7, title: "Ma chanson".into() }), ..rigged.fixtures };
+            assert!(rigged.sane());
         }
         state.fixtures.address[0] = 200;
         assert!(!state.sane());

@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use game::robot::{Ground, Robot};
 use game::*;
-use net::{Code, Down, EndpointAddr, Link, Profile, Reach, Slice, Status};
+use net::{Code, Down, EndpointAddr, Link, Profile, Reach, Slice, Status, Voices};
 use world::Island;
+use world::glam::{Vec3, vec3};
 
 fn island() -> Arc<Island> {
     static ONE: OnceLock<Arc<Island>> = OnceLock::new();
@@ -198,16 +199,61 @@ fn silent_strangers_do_not_block_the_door() {
     expect(&mut join(1, &(addr, code)), "accueil", seat);
 }
 
+/// Tient chacun à sa place, l'hôte à la première, jusqu'à ce que celui-ci les y voie.
+fn place<const N: usize>(host: &mut Link, me: Vec3, at: [(&Link, PlayerId, Vec3); N]) {
+    // Ce qui attend d'être lu date d'avant : qui revient n'est plus là où on l'avait laissé.
+    while host.poll().is_some() {}
+    let stand = |link: &Link, at: Vec3| link.motion(Motion { at: at.to_array(), ..Motion::default() });
+    let (mut there, start) = ([false; N], Instant::now());
+    while start.elapsed() < Duration::from_secs(20) {
+        stand(host, me);
+        at.iter().for_each(|(link, _, at)| stand(link, *at));
+        thread::sleep(Duration::from_millis(20));
+        while let Some(d) = host.poll() {
+            let Down::Snap(s) = d else { continue };
+            for (there, (_, id, at)) in there.iter_mut().zip(&at) {
+                *there |= s.poses.iter().any(|p| p.id == *id as BodyId && p.at().distance(*at) < 0.5);
+            }
+        }
+        if there == [true; N] {
+            return;
+        }
+    }
+    panic!("chacun à sa place : {there:?}");
+}
+
 /// Parle jusqu'à ce que tous ceux qui le doivent aient entendu vingt trames, et rend ce que chacun a entendu. Une machine à
 /// la peine y met le temps qu'il lui faut ; personne à attendre : une seconde de paroles suffit.
 fn chatter<const N: usize>(from: &Link, who: PlayerId, nth: &mut u16, size: usize, ears: [(&Link, bool); N]) -> [usize; N] {
-    let (mouth, voices, start) = (from.mouth(), ears.map(|e| e.0.voices()), Instant::now());
+    let mouth = from.mouth();
+    listen(who, nth, size, ears.map(|e| (e.0.voices(), e.1)), |v| mouth.say(v))
+}
+
+/// La même chose, de la platine à l'autoradio.
+fn sing<const N: usize>(from: &Link, who: PlayerId, nth: &mut u16, size: usize, ears: [(&Link, bool); N]) -> [usize; N] {
+    let mouth = from.mouth();
+    listen(who, nth, size, ears.map(|e| (e.0.tunes(), e.1)), |v| mouth.sing(v))
+}
+
+/// Écoute ce qui était déjà en route, jusqu'à ce que plus rien ne vienne : une demi-seconde de repos d'affilée chez tous.
+fn drain<const N: usize>(who: PlayerId, ears: [&Link; N]) {
+    let (start, mut rests) = (Instant::now(), 0);
+    while rests < 25 {
+        assert!(start.elapsed() < Duration::from_secs(20), "cela ne s'arrête pas");
+        thread::sleep(Duration::from_millis(20));
+        let calm = ears.map(|e| matches!(e.tunes().pop(who), Some(Slice::Rest)));
+        rests = if calm == [true; N] { rests + 1 } else { 0 };
+    }
+}
+
+fn listen<const N: usize>(who: PlayerId, nth: &mut u16, size: usize, ears: [(Voices, bool); N], send: impl Fn(Voice)) -> [usize; N] {
+    let start = Instant::now();
     let mut heard = [0; N];
     for k in 0.. {
-        mouth.say(Voice { nth: *nth, sound: vec![k as u8; size] });
+        send(Voice { nth: *nth, sound: vec![k as u8; size] });
         *nth += 1;
         thread::sleep(Duration::from_millis(20));
-        for (n, v) in heard.iter_mut().zip(&voices) {
+        for (n, (v, _)) in heard.iter_mut().zip(&ears) {
             *n += matches!(v.pop(who), Some(Slice::Sound(s)) if s.len() == size) as usize;
         }
         let done = heard.iter().zip(&ears).all(|(n, e)| !e.1 || *n >= 20);
@@ -224,30 +270,8 @@ fn voices_reach_the_neighbours_and_nobody_else() {
     let mut near = join(1, &addr);
     let mut far = join(2, &addr);
     let ids = [expect(&mut near, "accueil", seat), expect(&mut far, "accueil", seat)];
-    let stand = |link: &Link, x: f32| link.motion(Motion { at: [x, 5.0, 40.0], ..Motion::default() });
-    let place = |host: &mut Link, at: [(&Link, f32); 2]| {
-        // Ce qui attend d'être lu date d'avant : qui revient n'est plus là où on l'avait laissé.
-        while host.poll().is_some() {}
-        let mut there = [false; 2];
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(20) {
-            stand(host, 0.0);
-            at.iter().for_each(|(l, x)| stand(l, *x));
-            thread::sleep(Duration::from_millis(20));
-            while let Some(d) = host.poll() {
-                let Down::Snap(s) = d else { continue };
-                for k in 0..2 {
-                    there[k] |=
-                        s.poses.iter().any(|p| p.id == ids[k] as BodyId && p.at().distance(world::glam::vec3(at[k].1, 5.0, 40.0)) < 0.5);
-                }
-            }
-            if there == [true; 2] {
-                return;
-            }
-        }
-        panic!("chacun à sa place : {there:?}");
-    };
-    place(&mut host, [(&near, 6.0), (&far, 60.0)]);
+    let spot = |x: f32| vec3(x, 5.0, 40.0);
+    place(&mut host, spot(0.0), [(&near, ids[0], spot(6.0)), (&far, ids[1], spot(60.0))]);
     let (mut from_near, mut from_host) = (0, 0);
     let [h, f] = chatter(&near, ids[0], &mut from_near, 60, [(&host, true), (&far, false)]);
     assert!(h >= 20 && f == 0, "l'hôte en entend {h}, le lointain {f}");
@@ -255,7 +279,7 @@ fn voices_reach_the_neighbours_and_nobody_else() {
     assert!(n >= 20 && f == 0, "l'invité en entend {n}, le lointain {f}");
 
     // Il s'approche, et l'invité lui parle en passant par l'hôte.
-    place(&mut host, [(&near, 6.0), (&far, 14.0)]);
+    place(&mut host, spot(0.0), [(&near, ids[0], spot(6.0)), (&far, ids[1], spot(14.0))]);
     let [h, f] = chatter(&near, ids[0], &mut from_near, 60, [(&host, true), (&far, true)]);
     assert!(h >= 20 && f >= 20, "à portée : {h} et {f}");
     // Une trame trop grosse n'est relayée à personne, et ne coupe rien.
@@ -264,9 +288,50 @@ fn voices_reach_the_neighbours_and_nobody_else() {
     drop(near);
     let mut near = join(1, &addr);
     assert_eq!(expect(&mut near, "retour", seat), ids[0]);
-    place(&mut host, [(&near, 6.0), (&far, 14.0)]);
+    place(&mut host, spot(0.0), [(&near, ids[0], spot(6.0)), (&far, ids[1], spot(14.0))]);
     let [h, f] = chatter(&near, ids[0], &mut 0, 60, [(&host, true), (&far, true)]);
     assert!(h >= 20 && f >= 20, "de retour : {h} et {f}");
+}
+
+/// Un morceau va de la platine à ceux qui entendent l'autoradio, et l'on ne passe rien à la place de qui la tient.
+#[test]
+fn a_song_comes_from_the_deck_and_reaches_those_around_the_boombox() {
+    let (mut host, addr) = open_host();
+    let mut near = join(1, &addr);
+    let mut far = join(2, &addr);
+    let ids = [expect(&mut near, "accueil", seat), expect(&mut far, "accueil", seat)];
+    let radio = expect(&mut host, "l'autoradio", |d| state(d)?.props.iter().find(|p| p.item == Item::Boombox).map(|p| p.id));
+    let at = expect(&mut host, "sa place", |d| match d {
+        Down::Snap(s) => s.poses.iter().find(|p| p.id == radio).map(|p| p.at()),
+        _ => None,
+    });
+    let spot = |x: f32| at + Vec3::X * x;
+    let holds = |who: Option<PlayerId>| move |d: &Down| state(d).filter(|s| s.fixtures.deck.as_ref().map(|d| d.who) == who).map(|_| ());
+    place(&mut host, spot(1.0), [(&near, ids[0], spot(-1.0)), (&far, ids[1], spot(radio::FAR + 10.0))]);
+    let (mut from_near, mut from_host) = (0, 0);
+    assert_eq!(sing(&near, ids[0], &mut from_near, 160, [(&host, false), (&far, false)]), [0, 0], "il ne tient pas la platine");
+
+    // L'invité la prend : l'hôte l'entend, le lointain non, et personne ne prend sa musique pour sa voix.
+    near.act(Act::Spin(radio, "La mienne".into()));
+    expect(&mut host, "la platine de l'invité", holds(Some(ids[0])));
+    let [h, f] = sing(&near, ids[0], &mut from_near, 160, [(&host, true), (&far, false)]);
+    assert!(h >= 20 && f == 0, "l'hôte en entend {h}, le lointain {f}");
+    assert!(!host.voices().talks(ids[0]));
+    assert_eq!(sing(&near, ids[0], &mut from_near, 400, [(&host, false)]), [0], "une trame trop grosse ne passe pas");
+
+    // L'hôte la lui prend ; de plus près, le lointain l'entend aussi. L'ancien a beau continuer, on ne l'entend plus.
+    place(&mut host, spot(1.0), [(&near, ids[0], spot(-1.0)), (&far, ids[1], spot(40.0))]);
+    host.act(Act::Spin(radio, "La sienne".into()));
+    expect(&mut near, "la platine de l'hôte", holds(Some(0)));
+    let [n, f] = sing(&host, 0, &mut from_host, 160, [(&near, true), (&far, true)]);
+    assert!(n >= 20 && f >= 20, "à portée : {n} et {f}");
+    drain(ids[0], [&host, &far]);
+    assert_eq!(sing(&near, ids[0], &mut from_near, 160, [(&host, false), (&far, false)]), [0, 0]);
+
+    near.act(Act::Tune(radio, 0));
+    expect(&mut far, "le silence", holds(None));
+    drain(0, [&near, &far]);
+    assert_eq!(sing(&host, 0, &mut from_host, 160, [(&near, false), (&far, false)]), [0, 0], "éteint pour tout le monde");
 }
 
 #[test]

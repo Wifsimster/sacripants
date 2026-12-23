@@ -48,34 +48,77 @@ impl Decodable for Throat {
     fn decoder(&self) -> Tongue {
         Tongue {
             from: self.clone(),
-            unpacker: None,
-            unpack: Unpacker::unpack,
-            broken: false,
+            ear: Ear::new(Unpacker::new),
             pcm: [0.0; FRAME],
             k: FRAME * 2,
             ears: Vec2::ZERO,
             next: Vec2::ZERO,
-            talks: false,
             probe: Probe::default(),
         }
+    }
+}
+
+/// Ouvre les trames de quelqu'un, l'une après l'autre. Une trame trafiquée ne coûte que lui : ni le fil de la carte son, ni
+/// ce que disent les autres.
+pub struct Ear {
+    make: fn() -> Option<Unpacker>,
+    /// Seulement pour qui s'est déjà fait entendre.
+    unpacker: Option<Unpacker>,
+    unpack: fn(&mut Unpacker, &Slice, &mut Pcm) -> bool,
+    /// Une de ses trames a fait paniquer le décodeur : il n'en ouvrira plus aucune de cette personne.
+    broken: bool,
+    talks: bool,
+}
+
+impl Ear {
+    pub fn new(make: fn() -> Option<Unpacker>) -> Self {
+        Self { make, unpacker: None, unpack: Unpacker::unpack, broken: false, talks: false }
+    }
+
+    /// Remplit la trame, et rend ce qui a été ouvert avec sa force. `None` : c'est le silence, et il dure.
+    pub fn open(&mut self, who: PlayerId, slice: Slice, pcm: &mut Pcm) -> Option<(Slice, f32)> {
+        let rest = self.broken || slice == Slice::Rest;
+        if rest && !self.talks {
+            pcm.fill(0.0);
+            return None;
+        }
+        let first = !std::mem::replace(&mut self.talks, !rest);
+        if self.unpacker.is_none() {
+            self.unpacker = (self.make)();
+        }
+        // La fin d'une phrase s'éteint sur sa lancée, au lieu de claquer.
+        let slice = if rest { Slice::Hole(None) } else { slice };
+        let unpack = || self.unpacker.as_mut().is_some_and(|u| (self.unpack)(u, &slice, pcm));
+        let done = catch_unwind(AssertUnwindSafe(unpack));
+        if done.is_err() {
+            warn!("son de {who} : trame illisible, on ne l'écoute plus");
+            (self.broken, self.talks, self.unpacker) = (true, false, None);
+        }
+        if !done.unwrap_or(false) {
+            pcm.fill(0.0);
+        }
+        for (k, s) in pcm.iter_mut().enumerate() {
+            let f = k as f32 / FRAME as f32;
+            *s *= match () {
+                _ if rest => (1.0 - f).powi(2),
+                _ if first => (f * 4.0).min(1.0),
+                _ => 1.0,
+            };
+        }
+        Some((slice, if rest { 0.0 } else { loudness(pcm) }))
     }
 }
 
 /// Deux oreilles, l'une après l'autre.
 pub struct Tongue {
     from: Throat,
-    /// Seulement pour qui a déjà parlé.
-    unpacker: Option<Unpacker>,
-    unpack: fn(&mut Unpacker, &Slice, &mut Pcm) -> bool,
-    /// Une de ses trames a fait paniquer le décodeur : il n'en ouvrira plus aucune de cette personne.
-    broken: bool,
+    ear: Ear,
     pcm: Pcm,
     /// Où l'on en est, en demi-échantillons.
     k: usize,
     /// La force au début de la trame, et à la fin : quelqu'un qui court passe d'une oreille à l'autre sans grésiller.
     ears: Vec2,
     next: Vec2,
-    talks: bool,
     probe: Probe,
 }
 
@@ -85,40 +128,13 @@ impl Tongue {
         let Some(slice) = self.from.voices.pop(self.from.who) else { return false };
         (self.ears, self.next) = (self.next, self.from.knobs.ears());
         // Mis en sourdine, trop loin, ou toutes les voix coupées : la trame est prise et jetée sans être ouverte.
-        let slice = if self.broken || self.next == Vec2::ZERO { Slice::Rest } else { slice };
-        let rest = slice == Slice::Rest;
-        if rest && !self.talks {
+        let slice = if self.next == Vec2::ZERO { Slice::Rest } else { slice };
+        let Some((slice, loud)) = self.ear.open(self.from.who, slice, &mut self.pcm) else {
             // On repasse dans cinq millisecondes : un début de phrase n'attend pas.
-            self.pcm.fill(0.0);
             self.k = (FRAME - RATE as usize / 200) * 2;
             return true;
-        }
-        let first = !std::mem::replace(&mut self.talks, !rest);
-        if self.unpacker.is_none() {
-            self.unpacker = Unpacker::new();
-        }
-        // La fin d'une phrase s'éteint sur sa lancée, au lieu de claquer.
-        let slice = if rest { Slice::Hole(None) } else { slice };
-        // Le fil de la carte son ne meurt pas pour une trame trafiquée.
-        let unpack = || self.unpacker.as_mut().is_some_and(|u| (self.unpack)(u, &slice, &mut self.pcm));
-        let done = catch_unwind(AssertUnwindSafe(unpack));
-        if done.is_err() {
-            warn!("voix de {} : trame illisible, on ne l'écoute plus", self.from.who);
-            (self.broken, self.talks, self.unpacker) = (true, false, None);
-        }
-        if !done.unwrap_or(false) {
-            self.pcm.fill(0.0);
-        }
-        for (k, s) in self.pcm.iter_mut().enumerate() {
-            let f = k as f32 / FRAME as f32;
-            *s *= match () {
-                _ if rest => (1.0 - f).powi(2),
-                _ if first => (f * 4.0).min(1.0),
-                _ => 1.0,
-            };
-        }
+        };
         self.k = 0;
-        let loud = if rest { 0.0 } else { loudness(&self.pcm) };
         self.from.knobs.loud.store(loud.to_bits(), Relaxed);
         if self.from.probe {
             self.probe.see(self.from.who, loud, self.next, &slice);
@@ -243,21 +259,21 @@ mod tests {
         let knobs = Arc::new(Knobs::default());
         let voices = Voices::default();
         let mut t = Throat { voices: voices.clone(), who: 1, knobs: knobs.clone(), probe: false }.decoder();
-        t.unpack = |_, slice, _| panic!("ouverte : {slice:?}");
+        t.ear.unpack = |_, slice, _| panic!("ouverte : {slice:?}");
         speak(&voices, 0, 20);
         assert_eq!(ears(&mut t, 30), Vec2::ZERO);
-        assert!(!t.broken && t.unpacker.is_none() && voices.pop(1) == Some(Slice::Rest), "elles sont quand même passées");
+        assert!(!t.ear.broken && t.ear.unpacker.is_none() && voices.pop(1) == Some(Slice::Rest), "elles sont quand même passées");
         // On lui rend la parole : sa phrase suivante s'entend, depuis le début.
-        t.unpack = Unpacker::unpack;
+        t.ear.unpack = Unpacker::unpack;
         knobs.set(Vec2::ONE);
         speak(&voices, 21, 20);
         assert!(ears(&mut t, 15).x > 0.12);
         // Et on la lui coupe au milieu : une trame pour s'éteindre, puis plus rien n'est ouvert.
         knobs.set(Vec2::ZERO);
         ears(&mut t, 2);
-        t.unpack = |_, slice, _| panic!("ouverte : {slice:?}");
+        t.ear.unpack = |_, slice, _| panic!("ouverte : {slice:?}");
         assert_eq!(ears(&mut t, 10), Vec2::ZERO);
-        assert!(!t.broken && knobs.loud() == 0.0);
+        assert!(!t.ear.broken && knobs.loud() == 0.0);
     }
 
     #[test]
@@ -269,12 +285,12 @@ mod tests {
             Throat { voices: voices.clone(), who, knobs, probe: false }.decoder()
         };
         let (mut bad, mut good) = (throat(2), throat(1));
-        bad.unpack = |_, _, _| panic!("trame piégée");
+        bad.ear.unpack = |_, _, _| panic!("trame piégée");
         speak(&voices, 0, 20);
         (0..20).for_each(|nth| voices.push(2, Voice { nth, sound: vec![nth as u8 + 1; 40] }));
         assert_eq!(ears(&mut bad, 10), Vec2::ZERO);
-        assert!(bad.broken && bad.unpacker.is_none());
-        bad.unpack = |_, _, _| panic!("on ne devait plus rien ouvrir");
+        assert!(bad.ear.broken && bad.ear.unpacker.is_none());
+        bad.ear.unpack = |_, _, _| panic!("on ne devait plus rien ouvrir");
         assert_eq!(ears(&mut bad, 10), Vec2::ZERO);
         assert!(ears(&mut good, 15).x > 0.12, "les autres s'entendent toujours");
     }

@@ -46,3 +46,8 @@
 - **Un essai qui suit une bête pendant une minute ne donne pas le même trajet partout.** La vérification automatique tourne
   sous Linux, où les sinus n'ont pas le même dernier chiffre : le chat y a fait 10 bonds au lieu de 3, et la limite était à 9.
   Juger l'habitude (la médiane de sept essais aux dés différents), jamais une seule course contre une limite serrée.
+- **Un fichier choisi par le joueur est aussi dangereux qu'un message reçu.** `catch_unwind` rattrape une panique, pas une pile qui
+  déborde ni une mémoire refusée : les deux ferment le jeu. Règle : avant de confier un fichier à une bibliothèque, chercher ce qui s'y
+  rappelle soi-même et quels nombres du fichier y deviennent une taille, puis fabriquer le pire fichier et le lancer dans un processus à part.
+- **Mesurer la mémoire d'une bibliothèque, ne pas la déduire de son code.** La relecture disait 4 Go, la mesure 68 : la première borne
+  prévue n'aurait pas suffi.

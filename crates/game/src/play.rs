@@ -257,6 +257,9 @@ pub struct Game {
     pub(crate) bag: Vec<FlashKind>,
     /// Quand quelqu'un a tourné le bouton de l'autoradio.
     pub(crate) tuned: f32,
+    /// Quand la platine a envoyé sa dernière trame, et son dernier titre.
+    pub(crate) aired: f32,
+    pub(crate) titled: f32,
     pub(crate) house: House,
     /// Les coffres enfouis, et les trous encore frais.
     pub(crate) chests: Vec<Chest>,
@@ -385,6 +388,8 @@ impl Game {
             chests: vec![],
             holes: vec![],
             tuned: -9.0,
+            aired: 0.0,
+            titled: 0.0,
             house: House::default(),
             race_best: None,
             lap_best: None,
@@ -451,8 +456,9 @@ impl Game {
             p.dress(looks);
             let (at, yaw) = (p.at, p.yaw);
             self.resign(id);
-            // Un jeu relancé ne sait plus rien du combat en cours.
+            // Un jeu relancé ne sait plus rien du combat en cours, ni de sa musique.
             self.stow(id);
+            self.lift_needle(id);
             self.tell(To::All, Event::Joined(id));
             self.teleport(id, at, yaw);
             return Ok(id);
@@ -585,6 +591,7 @@ impl Game {
         }
         self.recall(id);
         self.fix.scenes.retain(|s| s.who != id);
+        self.lift_needle(id);
         self.tell(To::All, Event::Left(id));
         // En attendant le départ, une place abandonnée se libère tout de suite.
         if self.stage == Stage::Lobby {

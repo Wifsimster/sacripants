@@ -17,6 +17,14 @@ SACRIPANTS !
    La voix passe par l'ordinateur de la personne qui a créé la partie ; le jeu n'en garde rien.
    Tout se règle dans Réglages, « Voix » : le micro, la force, et qui mettre en sourdine.
 
+5. Pour passer votre musique : devant l'autoradio du port, « Mes morceaux », ou un fichier lâché sur la fenêtre du jeu.
+   Elle s'entend à une soixantaine de mètres autour de l'autoradio, et toute la bande voit le titre du morceau, ou le nom
+   du fichier s'il n'a pas de titre. Le son part en direct, par l'ordinateur de la personne qui a créé la partie ; jamais
+   le fichier. Tant qu'elle passe, c'est écrit en bas à gauche de l'écran.
+   Pour l'arrêter, d'où que vous soyez : Échap, « Arrêter ma musique ».
+   Ne passez que de la musique que vous avez le droit de partager.
+
 Les touches sont rappelées dans le menu Pause (Échap).
 Si l'image saccade : Réglages, Image, « légère ».
 Les réglages sont gardés dans %APPDATA%\sacripants : supprimez ce dossier pour tout effacer.
+Vos morceaux y sont aussi, dans « musique » : mettez-les d'abord à l'abri.

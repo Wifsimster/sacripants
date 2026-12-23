@@ -70,6 +70,9 @@ impl Game {
             Act::Mail(text) => return self.mail(id, &text),
             Act::Chat(text) => return self.chat(id, &text),
             Act::Whisper(k) => return self.hear(id, k),
+            Act::Track(title) => return self.track(id, &title),
+            // Arrêter ce que l'on envoie aux autres ne se refuse jamais, et n'attend rien.
+            Act::Tune(_, 0) if self.spins(id) => return self.lift_needle(id),
             Act::Wiggle => return self.wiggle(id),
             Act::Found(k) => {
                 let known = match k as usize {
@@ -171,6 +174,7 @@ impl Game {
             Act::Sculpt => self.sculpt(id),
             Act::Trample => self.trample(id),
             Act::Tune(body, k) => self.tune(id, body, k),
+            Act::Spin(body, title) => self.spin(id, body, &title),
             Act::Stow => self.pocket(id),
             Act::Unpack(k, make) => self.unpack(id, k, make),
             Act::Bet { on, wager } => self.bet(id, on, wager),

@@ -60,7 +60,15 @@ que deux choses à écrire forcément au clavier : son nom, et le code d'un ami 
 La voix vient de là où l'on est, faiblit avec la distance et se tait à vingt mètres. Elle passe par l'ordinateur de la personne
 qui a créé la partie, qui la transmet sans la garder, et rien ne part quand il n'y a personne tout près. **Réglages, Voix**
 choisit le micro et la force des voix, permet de s'essayer sans que personne n'entende, et met quelqu'un en sourdine : on ne
-reçoit plus ni sa voix, ni ses messages, même s'il revient sous un autre nom.
+reçoit plus ni sa voix, ni ses messages, ni sa musique, même s'il revient sous un autre nom.
+
+**Passer sa musique.** L'autoradio du port joue aussi vos morceaux (MP3, WAV, FLAC, OGG ou M4A) : rangez-les dans le dossier que
+sa page ouvre pour vous, ou lâchez un fichier sur la fenêtre du jeu quand vous êtes devant : celui-là passe seul. Tous ceux qui
+sont à moins de soixante mètres l'entendent en même temps, et toute la bande voit son titre, ou le nom du fichier s'il n'en a pas.
+Votre ordinateur envoie le son en direct, par celui de la personne qui a créé la partie : le fichier ne part jamais, personne n'en
+garde rien, et rien ne part quand il n'y a personne pour l'entendre. Tant que votre musique passe, un témoin le dit en bas de
+l'écran, et « Arrêter ma musique », dans le menu Pause, la coupe d'où que vous soyez. Ne passez que de la musique que vous avez le
+droit de partager.
 
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
 
@@ -79,8 +87,8 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 - **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
 - **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.
 - **Ne rien faire** : s'asseoir sur un banc, s'allonger sur une serviette, bronzer (pas trop), bâtir des châteaux de sable.
-- **Mettre l'ambiance** : l'autoradio du port capte de vraies radios en direct, et lit six cassettes. Il se porte, se lance, et
-  fait danser le village.
+- **Mettre l'ambiance** : l'autoradio du port capte de vraies radios en direct, lit six cassettes, et passe vos propres morceaux.
+  Il se porte, se lance, et fait danser le village.
 - **Des énigmes** : le Sphinx, Célestine, le vieux sage, et les signes cachés qui ouvrent l'anneau de la plage.
 - **La pêche** : 38 prises, du rivage à la grotte et sous la glace, avec appâts, bancs, records et légendes.
   La ligne attrape aussi les chapeaux, et les copains.
@@ -108,7 +116,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/game` | la partie, côté hôte, sans fenêtre : règles, villageois, bêtises, score |
 | `crates/arcade` | la borne, le Minitel, la toile de 1997 et le cube, sans fenêtre : tout est dessiné par le code |
 | `crates/riddles` | énigmes fabriquées et banque de questions |
-| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, et les radios |
+| `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, les radios et le décodage de la musique |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
 | `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons et des objets (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
 

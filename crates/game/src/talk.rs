@@ -25,7 +25,14 @@ pub const MAX_VOICE: usize = 160;
 /// Trames par seconde et par joueur : cinquante, et un peu d'avance pour les horloges pressées.
 pub const VOICE_RATE: u32 = 60;
 
-/// Vingt millisecondes de voix. Une trame vide dit que l'on a fini de parler.
+/// Octets dans une trame de musique. À 64 kbit/s il en faut 160, et moitié plus dans les passages chargés.
+pub const MAX_MUSIC: usize = 240;
+/// Trames de musique par seconde, pour qui tient la platine : cinquante, et de quoi rattraper un petit retard.
+pub const MUSIC_RATE: u32 = 100;
+/// La longueur du titre d'un morceau, en lettres.
+pub const MAX_TITLE: usize = 60;
+
+/// Vingt millisecondes de voix, ou de musique. Une trame vide dit que l'on a fini de parler, ou que le morceau est fini.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Voice {
     /// Augmente de un à chaque trame, et repart de zéro après 65 535.
@@ -44,6 +51,8 @@ impl Voice {
 pub enum Hurried {
     Motion(Motion),
     Voice(Voice),
+    /// Le morceau que l'on passe à l'autoradio.
+    Music(Voice),
 }
 
 /// Ce que l'hôte envoie de même.
@@ -51,6 +60,7 @@ pub enum Hurried {
 pub enum Aired {
     Snap(Snap),
     Voice(PlayerId, Voice),
+    Music(PlayerId, Voice),
 }
 
 impl Aired {
@@ -58,6 +68,7 @@ impl Aired {
         match self {
             Aired::Snap(s) => s.sane(),
             Aired::Voice(who, v) => (*who as usize) < MAX_PLAYERS && v.sane(),
+            Aired::Music(who, v) => (*who as usize) < MAX_PLAYERS && v.sound.len() <= MAX_MUSIC,
         }
     }
 }
@@ -92,6 +103,12 @@ pub fn tidy_line(text: &str) -> String {
     let clean: String = clean.collect();
     let line: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_LINE).collect();
     line.trim_end().into()
+}
+
+/// Le titre d'un morceau : une ligne présentable, courte, et jamais vide.
+pub fn tidy_title(text: &str) -> String {
+    let line: String = tidy_line(text).chars().take(MAX_TITLE).collect();
+    if line.is_empty() { "Sans titre".into() } else { line.trim_end().into() }
 }
 
 /// Ce qu'il reste d'une voix à cette distance, de 1 à 0 : entière à deux pas, plus rien au-delà de la portée.
@@ -190,6 +207,9 @@ mod tests {
                 .collect();
             let once = tidy_line(&text);
             assert_eq!(tidy_line(&once), once, "{text:?}");
+            let title = tidy_title(&text);
+            assert_eq!(tidy_title(&title), title, "{text:?}");
+            assert!((1..=MAX_TITLE).contains(&title.chars().count()));
         }
     }
 
@@ -256,6 +276,8 @@ mod tests {
         let v = |n| Voice { nth: 3, sound: vec![1; n] };
         assert!(v(0).sane() && v(MAX_VOICE).sane() && !v(MAX_VOICE + 1).sane());
         assert!(!Aired::Voice(MAX_PLAYERS as u8, v(4)).sane() && Aired::Voice(1, v(4)).sane());
+        assert!(Aired::Music(1, v(MAX_MUSIC)).sane() && !Aired::Music(1, v(MAX_MUSIC + 1)).sane());
+        assert!(!Aired::Music(MAX_PLAYERS as u8, v(4)).sane());
         // La taille annoncée ment : rien n'est réservé pour elle.
         assert_eq!(decode::<Hurried>(&[1, 0, 0xff, 0xff, 0xff, 0xff, 0x0f, 1, 2]), None);
         assert_eq!(decode::<Hurried>(&encode(&Hurried::Voice(v(9)))), Some(Hurried::Voice(v(9))));

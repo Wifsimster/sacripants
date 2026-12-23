@@ -68,10 +68,11 @@ pub enum Slot {
     Frame,
     Dash,
     Banner,
-    /// Les messages écrits, la roue des phrases, et le micro ouvert.
+    /// Les messages écrits, la roue des phrases, le micro ouvert, et sa propre musique.
     Chat,
     Wheel,
     Micro,
+    Song,
 }
 
 /// Ce qui est à l'écran, et de quoi savoir si c'est encore juste.

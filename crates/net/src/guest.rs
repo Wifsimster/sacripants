@@ -158,12 +158,14 @@ async fn play((conn, mut out, mut input): (Connection, SendStream, RecvStream), 
                 }
                 Some(Up::Motion(m)) => drop(conn.send_datagram(encode(&Hurried::Motion(m)).into())),
                 Some(Up::Voice(v)) => drop(conn.send_datagram(encode(&Hurried::Voice(v)).into())),
+                Some(Up::Music(v)) => drop(conn.send_datagram(encode(&Hurried::Music(v)).into())),
                 None => break End::Quit,
             },
             // Une connexion fermée se remarque aussi par `frames`, qui livre d'abord ce qui était déjà arrivé.
             Ok(bytes) = conn.read_datagram() => match decode::<Aired>(&bytes).filter(Aired::sane) {
                 Some(Aired::Snap(s)) => link.tell(Down::Snap(s)),
                 Some(Aired::Voice(who, v)) => link.voices.push(who, v),
+                Some(Aired::Music(who, v)) => link.tunes.push(who, v),
                 None => {}
             },
         }

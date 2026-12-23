@@ -21,7 +21,7 @@ use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::ui::UiGlobalTransform;
-use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
+use bevy::window::{CursorMoved, FileDragAndDrop, PresentMode, PrimaryWindow, WindowEvent};
 use game::casino::RIGGED;
 use game::eggs::{CUE, Egg};
 use game::{Act, FISH, FlashKind, LURED, REHEARSAL, STASH};
@@ -101,6 +101,8 @@ enum Step {
     Race(f32),
     /// La taille de la fenêtre, en pixels.
     Size(Vec2),
+    /// Lâche ce fichier sur la fenêtre, comme si on l'y avait glissé.
+    Drop(String),
 }
 
 fn code(name: &str) -> Option<KeyCode> {
@@ -239,6 +241,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 [w, h] => Step::Size(vec2(w, h)),
                 _ => return None,
             },
+            "depose" => Step::Drop(rest.into()),
             _ => return None,
         })
     };
@@ -301,7 +304,7 @@ fn play(
     mut commands: Commands,
     time: Res<Time<Real>>,
     mut script: ResMut<Script>,
-    (mut keys, mut mouse, mut typed, mut pointer, mut moves, mut wheel, mut plug, mut raw): (
+    (mut keys, mut mouse, mut typed, mut pointer, mut moves, mut wheel, mut plug, mut raw, mut drops): (
         ResMut<ButtonInput<KeyCode>>,
         ResMut<ButtonInput<MouseButton>>,
         MessageWriter<KeyboardInput>,
@@ -310,6 +313,7 @@ fn play(
         MessageWriter<MouseWheel>,
         MessageWriter<GamepadConnectionEvent>,
         MessageWriter<RawGamepadEvent>,
+        MessageWriter<FileDragAndDrop>,
     ),
     (mut hero, mut eye): (ResMut<Hero>, ResMut<Eye>),
     (land, party, rod, hud): (Res<Land>, Res<Party>, Res<Rod>, Res<Hud>),
@@ -626,6 +630,10 @@ fn play(
             window.resolution.set(size.x, size.y);
             script.spent > 0.5
         }
+        Step::Drop(file) => {
+            drops.write(FileDragAndDrop::DroppedFile { window: screen, path_buf: file.into() });
+            true
+        }
         Step::Pilot => {
             commands.queue(|w: &mut World| w.resource_mut::<Screens>().pilot());
             true
@@ -661,6 +669,7 @@ mod tests {
         assert_eq!(s[4], Step::Click(MouseButton::Left, 0.4));
         assert_eq!(s[5], Step::Go(vec2(5.5, -63.0), None));
         assert_eq!(parse("ecris 3615 ILE").unwrap()[0], Step::Write("3615 ILE".into()));
+        assert_eq!(parse(r"depose C:\Mes sons\la.mp3").unwrap()[0], Step::Drop(r"C:\Mes sons\la.mp3".into()));
         let s = parse("manette; bouton RT 0.8; bouton Haut; stick gauche 0,-1").unwrap();
         assert_eq!((&s[1], &s[2]), (&Step::Press(GamepadButton::RightTrigger2, 0.8), &Step::Press(GamepadButton::DPadUp, 0.1)));
         assert_eq!(s[3], Step::Lean(true, vec2(0.0, -1.0)));
