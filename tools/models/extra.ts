@@ -360,12 +360,25 @@ const giantLids = (): MeshData => {
   return b.build(0.2);
 };
 
+/** A buoy the harbour is proud of: a drum with weed at its waist, a cage above, a lamp in the cage. */
 const buoy = (): MeshData => {
   const b = new Builder(844);
-  b.use('#e4482e', still).lathe([[0, -0.5], [0.6, -0.35], [0.72, 0], [0.5, 0.3], [0.3, 1]], 14);
-  b.use('#ffffff', still).lathe([[0.66, 0.08], [0.7, 0.1], [0.56, 0.28], [0.52, 0.3]], 14);
-  b.use('#ffd27a', { glow: 3, ...still }).move(0, 1.12, 0, () => b.ball(0.18));
-  return b.build(0.2);
+  const ring = (r: number, y: number): Vec3[] => Array.from({ length: 20 }, (_, k) => [Math.sin((k / 18) * Math.PI * 2) * r, y, Math.cos((k / 18) * Math.PI * 2) * r]);
+  b.use('#3f5a42', still).lathe([[0, -0.6], [0.5, -0.5], [0.72, -0.2], [0.75, 0.04]], 18);
+  b.use('#d8432c', still).lathe([[0.75, 0.04], [0.74, 0.2], [0.7, 0.24]], 18).lathe([[0.62, 0.44], [0.56, 0.5], [0.3, 0.56], [0, 0.58]], 18);
+  b.use('#fbf4e4', still).lathe([[0.7, 0.24], [0.62, 0.44]], 18);
+  b.use('#3a3440', still).tube(ring(0.75, 0.05), 0.05, 7);
+  b.use('#d8432c', still);
+  for (let k = 0; k < 4; k++) { const [s, c] = [Math.sin(k * 1.571 + 0.78), Math.cos(k * 1.571 + 0.78)]; b.tube([[s * 0.44, 0.5, c * 0.44], [s * 0.2, 1.42, c * 0.2]], 0.032, 6); }
+  b.use('#fbf4e4', still).tube(ring(0.33, 0.95), 0.024, 6);
+  b.use('#d8432c', still).move(0, 1.42, 0, () => b.lathe([[0, -0.02], [0.27, -0.02], [0.27, 0.03], [0, 0.04]], 14));
+  b.use('#ffd27a', { glow: 3, ...still }).move(0, 1.46, 0, () => b.lathe([[0.11, 0], [0.13, 0.1], [0.1, 0.22], [0, 0.24]], 12));
+  b.use('#3a3440', still).move(0, 1.68, 0, () => b.lathe([[0, 0], [0.16, 0], [0.05, 0.1], [0, 0.11]], 12));
+  for (let k = 0; k < 4; k++) { const [s, c] = [Math.sin(k * 1.571), Math.cos(k * 1.571)]; b.tube([[s * 0.15, 1.45, c * 0.15], [s * 0.15, 1.69, c * 0.15]], 0.012, 4); }
+  // The plate with its number, and the ring boats are not supposed to use.
+  b.use('#fbf4e4', still).move(0, 0.76, 0.375, () => b.pitch(-0.25, () => b.box(0.3, 0.24, 0.025, { bevel: 0.006, middle: true })));
+  b.use('#3a3440', still).move(0, 0.76, 0.392, () => b.pitch(-0.25, () => { b.box(0.035, 0.15, 0.012, { bevel: 0, middle: true }); b.move(-0.03, 0.055, 0, () => b.box(0.05, 0.03, 0.012, { bevel: 0, middle: true })); }));
+  return b.build(0.3);
 };
 const diving = (): MeshData => {
   const b = new Builder(845);

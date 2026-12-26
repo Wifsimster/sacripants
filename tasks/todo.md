@@ -315,3 +315,20 @@ programme là où il est ; il suffit donc de le poser dans un dossier où il a l
 **Relecture.** Trois surprises, toutes trouvées en installant pour de vrai : Windows range la fiche d'un `.msi` là où le jeu ne peut pas
 la corriger ; il crée un point de restauration à chaque installation avec fenêtre, 3 min 37 s ici ; et l'action toute simple qui
 devait lancer le jeu à la dernière page ne le lançait pas, sans le dire.
+
+## Aux joueurs de décider
+
+Demandé le 26 décembre : des défis et des journées qui ne partent plus tout seuls, des villageois que l'on ne renverse plus en
+passant, un port mieux fini, et un affichage sans bordure.
+
+- [x] Un défi se propose au feu de camp ou à Basile, un seul ou cinq d'affilée ; il part si plus de la moitié des joueurs en est
+- [x] Qui ne répond pas ne vote pas pour ; après un refus, vingt secondes de paix ; une série s'arrête quand plus personne ne joue
+- [x] Après le podium, on revient au salon : la journée suivante part quand l'hôte le veut
+- [x] À pied, on contourne les villageois ; il faut frapper pour bousculer (les véhicules renversent toujours)
+- [x] Le port refait, en mètres (`tools/models/port.ts`) : ponton, barque « La Sieste » et ses amarres, claies à poisson, caisses,
+      casiers, filet, bouées
+- [x] « Affichage » : fenêtre, sans bordure, plein écran ; F11 passe de l'un à l'autre des deux premiers
+- [x] Vérifié dans le vrai jeu : vote à deux joueurs, soir et salon, port avant et après, trois modes d'affichage
+
+**Relecture.** L'ancien ponton était enterré sous le sable sur ses sept premiers mètres et ses pieux flottaient au-dessus du fond : les
+planches sont passées de 1,30 m à 1,62 m, les pieux descendent à 8 m. Version du protocole : 16, tout le monde doit être à jour.

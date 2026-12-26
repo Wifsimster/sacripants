@@ -1,9 +1,9 @@
 import type { Vec3 } from '../engine/math.ts';
 import { Builder, type MeshData } from '../engine/mesh.ts';
-import { barrel, chimney, gable, logs, STONE, STRAW, window, WOOD, WOOD_DARK, WOOD_PALE } from './homes.ts';
+import { chimney, gable, logs, STONE, STRAW, window, WOOD, WOOD_DARK, WOOD_PALE } from './homes.ts';
 import { courses, drum } from './monuments.ts';
 
-/** Everything around the buildings: walls and lanterns, boats and carts, stores, beasts, and the far roofs of a great city. */
+/** Everything around the buildings: walls and lanterns, carts, stores, beasts, and the far roofs of a great city. */
 
 // -------------------------------------------------------------- walls
 
@@ -157,57 +157,8 @@ export const foodpile = (level: number): MeshData => {
   return b.build(0.6);
 };
 
-// ------------------------------------------------------ boats and carts
+// ------------------------------------------------------ carts
 
-/** A rowing boat with a mast; the bow towards +z, the waterline at y = 0. */
-export const boat = (): MeshData => {
-  const b = new Builder(631);
-  const ribs = 11;
-  const half = (f: number): number => Math.sin(Math.min(1, f * 1.12 + 0.12) * Math.PI) ** 0.62 * 0.17;
-  const at = (k: number, s: number, up: number): Vec3 => {
-    const f = k / (ribs - 1);
-    const sheer = 0.07 + Math.abs(f - 0.45) ** 2 * 0.36;
-    return [s * half(f) * (0.45 + 0.55 * up), -0.07 + up * (0.07 + sheer), -0.42 + f * 0.88 + up * (f > 0.9 ? 0.06 : 0)];
-  };
-  for (let k = 1; k < ribs; k++) {
-    for (const s of [-1, 1]) {
-      for (let r = 0; r < 3; r++) {
-        const lo = r / 3;
-        const hi = (r + 1) / 3;
-        b.use(r === 2 ? '#e4572e' : r === 1 ? '#c99a63' : '#a87b4c', { vary: 0.03, snow: 0.2 });
-        const quad = [at(k - 1, s, lo), at(k, s, lo), at(k, s, hi), at(k - 1, s, hi)];
-        b.face(s > 0 ? [...quad].reverse() : quad);
-        b.use('#8f6a42', { snow: 0.5 });
-        const inside = quad.map((v): Vec3 => [v[0] * 0.92, v[1], v[2] * 0.985]);
-        b.face(s > 0 ? inside : [...inside].reverse());
-      }
-    }
-    b.use('#9c744a').face([at(k - 1, -1, 0.35), at(k, -1, 0.35), at(k, 1, 0.35), at(k - 1, 1, 0.35)]);
-  }
-  b.use('#7d5a3a');
-  for (const s of [-1, 1]) b.tube(Array.from({ length: ribs }, (_, k) => at(k, s, 1)), 0.013, 5);
-  for (const z of [-0.2, 0.12]) b.use(WOOD_PALE).move(0, 0.05, z, () => b.box(0.3, 0.018, 0.075, { bevel: 0.005 }));
-  b.use(WOOD_DARK).tube([[0, -0.02, 0.02], [0, 0.72, 0.02]], [0.018, 0.011], 6);
-  b.tube([[0, 0.17, 0.02], [0, 0.2, -0.36]], 0.011, 5);
-  return b.build(0.5);
-};
-/** The boat's sail, filled by the wind; tint 1 for its stripe. */
-export const sail = (): MeshData => {
-  const b = new Builder(632);
-  const point = (u: number, v: number): Vec3 => {
-    const wide = (1 - v) * 0.37 + 0.02;
-    return [Math.sin(u * Math.PI) * 0.09 * (1 - v * 0.5), 0.2 + v * 0.48 + u * (1 - v) * 0.02, 0.01 - u * wide];
-  };
-  for (let v = 0; v < 6; v++) {
-    b.use(v === 2 || v === 3 ? '#ffffff' : '#fbf1dc', { tint: v === 2 || v === 3 ? 1 : 0, vary: 0.01, sway: 0.01, snow: 0 });
-    for (let u = 0; u < 5; u++) {
-      const quad = [point(u / 5, v / 6), point((u + 1) / 5, v / 6), point((u + 1) / 5, (v + 1) / 6), point(u / 5, (v + 1) / 6)];
-      b.face(quad);
-      b.face([...quad].reverse());
-    }
-  }
-  return b.build(0);
-};
 /** A two-wheeled cart, its shafts towards +z. */
 export const cart = (): MeshData => {
   const b = new Builder(633);
@@ -244,18 +195,9 @@ export const load = (): MeshData => {
 // ------------------------------------------------------ hamlet and yard
 
 /** What a daughter hamlet lives from, set out by its hearth. */
-export const trade = (kind: 'fishers' | 'farmers' | 'woodcutters' | 'quarriers' | 'artisans' | 'scholars'): MeshData => {
+export const trade = (kind: 'farmers' | 'woodcutters' | 'quarriers' | 'artisans' | 'scholars'): MeshData => {
   const b = new Builder(641);
-  if (kind === 'fishers') {
-    b.use(WOOD);
-    for (const x of [-0.24, 0.24]) b.tube([[x, -0.05, 0], [x, 0.42, 0]], 0.018, 6);
-    b.tube([[-0.28, 0.39, 0], [0.28, 0.39, 0]], 0.014, 5);
-    b.use('#d8c9a2', { sway: 0.03 });
-    for (let k = 0; k < 9; k++) b.tube([[-0.2 + k * 0.05, 0.39, 0], [-0.2 + k * 0.05 + Math.sin(k) * 0.02, 0.12, 0.05]], 0.005, 3);
-    for (let k = 0; k < 4; k++) b.tube([[-0.21, 0.33 - k * 0.06, 0.012 + k * 0.01], [0.21, 0.33 - k * 0.06, 0.012 + k * 0.01]], 0.005, 3);
-    for (let k = 0; k < 4; k++) b.use(k % 2 ? '#a9c6d3' : '#d98f6a').move(-0.15 + k * 0.1, 0.27, 0.04, () => b.ball(0.018, 0.055, 0.026));
-    b.move(0.36, 0, 0.12, () => barrel(b, 0.9));
-  } else if (kind === 'farmers') {
+  if (kind === 'farmers') {
     for (const [x, z, s] of [[0, 0, 1], [0.27, 0.12, 0.8]] as const) {
       b.use(STRAW, { vary: 0.05 }).move(x, -0.02, z, () => b.lathe([[0.16 * s, 0], [0.18 * s, 0.1 * s], [0.1 * s, 0.3 * s], [0, 0.38 * s]], 11, { rough: 0.05 }));
       b.use('#c79c4c', { vary: 0.15 });
@@ -360,24 +302,6 @@ export const hives = (): MeshData => {
     });
   }
   return b.build(0.5);
-};
-/** What waits to be taken in: crates, a barrel, sacks, a jar. */
-export const crates = (): MeshData => {
-  const b = new Builder(664);
-  const crate = (x: number, y: number, z: number, s: number, yaw: number): void =>
-    void b.move(x, y, z, () =>
-      b.turn(yaw, () => {
-        b.use(WOOD, { vary: 0.05 }).box(s * 0.94, s * 0.94, s * 0.94, { bevel: 0.006 });
-        b.use(WOOD_PALE, { vary: 0.08 });
-        for (const h of [0.02, 0.5, 0.86]) for (let q = 0; q < 4; q++) b.turn((q * Math.PI) / 2, () => b.move(0, h * s, s * 0.48, () => b.box(s, s * 0.17, 0.014, { bevel: 0.004 })));
-      }),
-    );
-  crate(-0.2, 0, -0.05, 0.26, 0.15);
-  crate(0.1, 0, -0.14, 0.22, -0.2);
-  crate(-0.14, 0.25, -0.07, 0.18, 0.5);
-  b.move(0.24, 0, 0.1, () => barrel(b));
-  b.use('#d8c39a', { vary: 0.04 }).move(-0.06, 0, 0.2, () => b.lathe([[0.075, 0], [0.09, 0.05], [0.075, 0.14], [0.03, 0.175], [0.045, 0.205], [0, 0.2]], 10, { rough: 0.04 }));
-  return b.build(0.6);
 };
 /** A tub with a clipped tree, for the corners of a rich town. */
 export const topiary = (): MeshData => {

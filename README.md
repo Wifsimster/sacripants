@@ -25,8 +25,8 @@ ou [le prendre sans l'installer](https://github.com/Wifsimster/sacripants/releas
    administrateur, avec un raccourci sur le bureau et dans le menu Démarrer. Ou extraire le `.zip` et lancer `Sacripants.exe`.
    Le jeu n'est pas signé : Windows peut demander confirmation la première fois.
 2. **Jouer** ouvre une partie et affiche un **code**. Les autres choisissent **Rejoindre un ami** et le tapent.
-3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus. Puis une nouvelle
-   journée se lève toute seule, avec une ardoise neuve ; le menu de pause permet d'arrêter là.
+3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus. Puis chacun
+   retrouve l'île, et une nouvelle journée, avec une ardoise neuve, ne se lève que si l'hôte le demande.
 
 Il n'y a pas de serveur : les ordinateurs se parlent directement, avec l'aide de relais publics quand une box bloque.
 Si l'hôte s'en va, la partie s'arrête.
@@ -54,7 +54,7 @@ pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0
 | E près d'un vélo | X | l'enfourcher : ZQSD, ou le stick avec RT et LT ; Espace pour sauter, F pour sonner, E pour descendre |
 | E près d'un bolide | X | prendre le volant : ZQSD, ou le stick avec RT et LT ; Espace tenu dans un virage pour déraper, F pour klaxonner |
 | Échap | Menu | pause |
-| F11, F12 | | plein écran, photo |
+| F11, F12 | | fenêtre ou tout l'écran sans bordure, photo |
 
 Presque tout se change dans **Réglages, Touches** : chaque touche et chaque bouton, la sensibilité de la souris et du
 stick, les vibrations. Les bulles du jeu montrent toujours la vraie touche, ou le bouton si l'on tient la manette. Il n'y a
@@ -74,6 +74,8 @@ garde rien, et rien ne part quand il n'y a personne pour l'entendre. Tant que vo
 l'écran, et « Arrêter ma musique », dans le menu Pause, la coupe d'où que vous soyez. Ne passez que de la musique que vous avez le
 droit de partager.
 
+**Réglages, Affichage** : dans une fenêtre, sans bordure, ou en plein écran exclusif.
+
 Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique travaille environ deux fois moins.
 
 ## Ce que l'on y fait
@@ -87,7 +89,8 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
   Prix en quatre tours où les villageois ne font pas de cadeau.
 - **Prendre de la hauteur** : derrière la mairie, un téléphérique monte aux ruines du sommet, puis redescend au col enneigé.
   Quatre places par cabine. Elle passe au ralenti le long du quai, et rien n'oblige à attendre la gare pour en sortir.
-- **Des défis éclairs** qui s'enchaînent, pour tout le monde à la fois, annoncés dix secondes avant par un compte à rebours.
+- **Des défis éclairs**, quand on en a envie : on en propose un, ou cinq d'affilée, au feu de camp ou à Basile, le crieur. Chacun
+  dit s'il en est, et il faut plus de la moitié des joueurs pour que le compte à rebours commence.
 - **Creuser** : la pelle fait des trous partout où la terre est meuble. Tiède, chaud, brûlant : des coffres dorment sous l'île.
 - **Se servir dans la nature** : les baies donnent des ailes, et chaque champignon a son idée.
 - **Ne rien faire** : s'asseoir sur un banc, s'allonger sur une serviette, bronzer (pas trop), bâtir des châteaux de sable.

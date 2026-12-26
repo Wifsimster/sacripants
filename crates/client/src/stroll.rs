@@ -450,6 +450,40 @@ fn nudge(party: &Party, at: Vec3, yaw: f32) -> Option<(Vec2, f32)> {
     worst
 }
 
+/// La carrure d'un villageois et la nôtre.
+const ELBOWS: f32 = 0.62;
+
+/// Un pas de `from` à `to`, près de quelqu'un qui se tient là : on le contourne, sans jamais entrer dedans.
+/// Qui ne bouge pas n'est pas poussé, et qui s'éloigne n'est pas retenu.
+fn aside(from: Vec2, to: Vec2, other: Vec2) -> Vec2 {
+    let gap = to - other;
+    let away = if gap.length() > 0.01 { gap.normalize() } else { (from - other).normalize_or(Vec2::X) };
+    // Déjà trop près : on ne s'approche pas davantage, c'est tout ce qu'on demande.
+    let closest = from.distance(other).min(ELBOWS);
+    if gap.length() >= closest { to } else { to + away * (closest - gap.length()) }
+}
+
+/// À pied, un villageois ne se traverse pas et ne se renverse pas : on passe à côté.
+fn skirt(w: &mut Walker, from: Vec3, party: &Party, scene: &Scene) {
+    let Some(state) = &party.state else { return };
+    // Projeté en l'air ou en train de se hisser, on ne choisit pas sa route.
+    if w.loose > 0.0 || w.climbing() {
+        return;
+    }
+    for f in state.folk.iter().filter(|f| f.ride.is_none()) {
+        let Some(q) = party.at(f.who.body()).filter(|q| (q.at.y - w.at.y).abs() < 1.2) else { continue };
+        let by = aside(from.xz(), w.at.xz(), q.at.xz()) - w.at.xz();
+        if by == Vec2::ZERO {
+            continue;
+        }
+        let dir = by.normalize();
+        let flat = vec3(dir.x, 0.0, dir.y);
+        w.at += flat * scene.sweep(w.at + Vec3::Y * 0.8, flat, 0.28, by.length());
+        // Ce qui allait droit sur lui s'arrête ; le reste continue.
+        w.vel -= flat * w.vel.dot(flat).min(0.0);
+    }
+}
+
 fn steer(
     (time, keys, controls): (Res<Time>, Res<ButtonInput<KeyCode>>, Res<Controls>),
     (land, solid, party, focus): (Res<Land>, Res<Solid>, Res<Party>, Res<Focus>),
@@ -727,7 +761,9 @@ fn steer(
         };
         let held = controls.down(Deed::Jump) && !focus.busy;
         let intent = Intent { dir, run: !calm, jump, held, glide: hen, speed, spring, light };
+        let from = hero.walker.at;
         hero.walker.step(&solid.0, &land.0, intent, QueryFilter::default(), dt, &mut did);
+        skirt(&mut hero.walker, from, &party, &solid.0);
         // Une cabine qui arrive pousse gentiment ceux qui traînent sur sa voie.
         if let Some(aside) = land.0.lift.shove(hero.walker.at, toys.clock) {
             let by = aside.length().min(5.0 * dt);
@@ -1090,5 +1126,28 @@ fn carried(party: Res<Party>, land: Res<Land>, mut hero: ResMut<Hero>) {
         let cabin = land.0.lift.cabin(k, party.clock());
         let w = &mut hero.walker;
         ((w.at, w.yaw), w.vel) = (cabin.place(place), cabin.vel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_walks_around_people_without_going_through_them() {
+        let step = 0.1;
+        for off in [0.0, 0.05, -0.3, 0.5] {
+            let mut at = vec2(off, -3.0);
+            for _ in 0..80 {
+                at = aside(at, at + Vec2::Y * step, Vec2::ZERO);
+                assert!(at.length() > ELBOWS - 0.001, "on est entré dans quelqu'un, en {at}");
+            }
+            // De face, on s'arrête ; dès que l'on vise un peu à côté, on passe.
+            assert_eq!(at.y > 1.0, off != 0.0, "parti de {off}, arrivé en {at}");
+        }
+        // Immobile, ou en train de s'éloigner, même de tout près : rien ne nous pousse ni ne nous retient.
+        let near = vec2(0.2, 0.0);
+        assert_eq!(aside(near, near, Vec2::ZERO), near);
+        assert_eq!(aside(near, near + Vec2::X * step, Vec2::ZERO), near + Vec2::X * step);
     }
 }

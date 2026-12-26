@@ -1081,7 +1081,6 @@ mod tests {
     #[test]
     fn big_prizes_wait_until_evening() {
         let mut g = open(1);
-        g.calm = true;
         for item in [Item::Teddy, Item::BigButton] {
             g.give(0, thing(item));
         }

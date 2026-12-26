@@ -436,36 +436,3 @@ export const garden = (): MeshData => {
   return b.build();
 };
 
-/**
- * A pier, its first plank on the shore at z = 0 and the rest towards +z, over
- * the water; a hut for the nets at its end.
- */
-export const pier = (): MeshData => {
-  const b = new Builder(519);
-  const deck = 0.16;
-  for (let k = 0; k < 21; k++) b.use(k % 4 ? '#c39a6b' : '#ad8458', { vary: 0.1 }).move((b.random() - 0.5) * 0.02, deck, -0.35 + k * 0.088, () => b.turn((b.random() - 0.5) * 0.03, () => b.box(0.52, 0.03, 0.08, { bevel: 0.007 })));
-  for (let k = 0; k < 7; k++) b.use(k % 3 ? '#c39a6b' : '#ad8458', { vary: 0.1 }).move(0.38, deck, 1.0 + k * 0.088, () => b.box(0.34, 0.03, 0.08, { bevel: 0.007 }));
-  b.use(WOOD_DARK);
-  for (const x of [-0.2, 0.2]) b.move(x, deck - 0.05, 0.53, () => b.box(0.05, 0.05, 1.82, { bevel: 0.008 }));
-  for (const [x, z] of [[-0.25, 0.1], [0.25, 0.1], [-0.25, 0.75], [0.25, 0.75], [-0.25, 1.4], [0.55, 1.4], [0.55, 0.97]] as const) {
-    b.use('#7d5a3c').move(x, -0.75, z, () => b.lathe([[0.042, 0], [0.036, 1.08], [0.03, 1.11], [0, 1.115]], 8));
-    b.use('#d9c49a').move(x, deck + 0.06, z, () => b.lathe([[0.038, 0], [0.05, 0.012], [0.038, 0.024], [0.05, 0.036], [0.038, 0.048]], 8));
-  }
-  b.use('#c9a26c').tube([[-0.25, deck + 0.14, 0.1], [-0.25, deck + 0.07, 0.43], [-0.25, deck + 0.14, 0.75], [-0.25, deck + 0.07, 1.08], [-0.25, deck + 0.14, 1.4]], 0.009, 4);
-  // Racks where the fish dry, crates, a lantern.
-  b.move(0.4, deck + 0.03, 1.28, () => {
-    b.use(WOOD);
-    for (const x of [-0.11, 0.11]) b.tube([[x, 0, 0], [x, 0.34, 0]], 0.012, 5);
-    b.tube([[-0.13, 0.32, 0], [0.13, 0.32, 0]], 0.01, 5);
-    for (let k = 0; k < 4; k++) b.use(k % 2 ? '#a9c6d3' : '#d98f6a').move(-0.08 + k * 0.053, 0.24, 0, () => b.ball(0.014, 0.05, 0.022, { detail: 1 }));
-  });
-  b.move(-0.13, deck + 0.03, 1.2, () => {
-    b.use(WOOD_PALE, { vary: 0.08 }).box(0.16, 0.11, 0.15, { bevel: 0.01 });
-    for (let k = 0; k < 6; k++) b.use('#9fc3d2', { vary: 0.08 }).move(-0.045 + (k % 3) * 0.045, 0.115, -0.03 + Math.floor(k / 3) * 0.055, () => b.ball(0.024, 0.012, 0.036, { detail: 0 }));
-  });
-  b.move(-0.25, deck + 0.18, 1.4, () => {
-    b.use(WOOD_DARK).tube([[0, 0, 0], [0, 0.26, 0], [0.07, 0.3, 0]], 0.012, 5);
-    b.use('#ffd27a', { glow: 3, snow: 0 }).move(0.075, 0.21, 0, () => b.lathe([[0.018, 0], [0.032, 0.02], [0.032, 0.06], [0.01, 0.085]], 7));
-  });
-  return b.build();
-};

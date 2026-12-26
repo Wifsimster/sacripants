@@ -28,7 +28,6 @@ impl Table {
             assert_eq!(g.join(&format!("Test {k}"), Looks::default(), [k as u8; 16]), Ok(k as u8));
         }
         g.act(0, Act::Start(15));
-        g.calm = true;
         let mut t = Self { g, heard: vec![], at: vec![Vec3::ZERO; players] };
         t.wait(0.5);
         for k in 0..players {
@@ -1361,11 +1360,13 @@ fn eight_robots_play_a_whole_day() {
     assert!(biggest < 1100 && heaviest < 12_000);
     let champions = g.players.iter().filter(|p| p.info.crowns == 1).count();
     assert!(champions >= 1, "personne n'a gagné la journée");
-    // Et une nouvelle journée commence toute seule, avec les couronnes de la veille.
-    for _ in 0..(50.0 / STEP) as u32 {
+    // Rien ne recommence tout seul. Quand l'hôte le demande, les couronnes de la veille sont encore là.
+    for _ in 0..(120.0 / STEP) as u32 {
         g.step();
         g.drain();
     }
+    assert_eq!((&g.stage, g.state().day), (&Stage::Lobby, 1));
+    g.act(0, Act::Start(12));
     let s = g.state();
     assert_eq!((&s.stage, s.day), (&Stage::Day { minutes: 12 }, 2));
     assert!(s.players.iter().all(|p| p.score == 0 && p.pranks == 0));
@@ -1373,17 +1374,23 @@ fn eight_robots_play_a_whole_day() {
 }
 
 #[test]
-fn days_follow_one_another_until_the_host_says_stop() {
+fn a_new_day_starts_only_when_the_host_says_so() {
     let mut t = Table::new(2);
     assert_eq!(t.g.state().day, 1);
     t.go(0, buttons(&island())[0]);
     t.g.act(0, Act::Skip(1));
     assert!(matches!(t.g.stage, Stage::Ceremony(_)));
     assert_eq!([0, 1].map(|k| t.info(k).crowns), [1, 0]);
-    // La remise des prix finie, on repart sans que personne n'ait rien demandé, même coupé un instant au mauvais moment.
+    // La remise des prix finie, on se retrouve sur l'île, et rien ne recommence sans l'hôte. Une coupure au mauvais moment
+    // n'efface pas les couronnes.
     t.wait(play::CEREMONY - 2.0);
     t.g.leave(0);
-    t.wait(2.5);
+    t.wait(60.0);
+    assert_eq!((t.g.stage.clone(), t.g.state().day), (Stage::Lobby, 1));
+    t.g.act(0, Act::Skip(1));
+    t.g.act(1, Act::Start(15));
+    assert_eq!(t.g.stage, Stage::Lobby, "ni un appui de trop, ni un invité ne lancent la journée");
+    t.g.act(0, Act::Start(15));
     assert_eq!((t.g.stage.clone(), t.g.state().day), (Stage::Day { minutes: 15 }, 2));
     assert_eq!(t.g.join("Lulu", Looks::default(), [0; 16]), Ok(0));
     assert_eq!((t.info(0).score, t.info(0).crowns), (0, 1));
@@ -1415,12 +1422,16 @@ fn days_follow_one_another_until_the_host_says_stop() {
 #[test]
 fn every_contest_is_announced_and_none_comes_back_too_soon() {
     let mut t = Table::new(2);
-    t.g.calm = false;
     let (mut seen, mut warned) = (vec![], None);
     while seen.len() < FlashKind::ALL.len() * 3 {
         t.g.phase = play::MORNING;
         t.wait(0.5);
         let s = t.g.state();
+        if s.herald.is_none() && s.flash.is_none() {
+            propose(&mut t, 0);
+            t.g.act(1, Act::Answer(0));
+            continue;
+        }
         if let Some(h) = s.herald {
             assert!(s.flash.is_none() && h.at > t.g.tick - 1 && h.at <= t.g.tick + (flash::NOTICE / STEP) as u32 + 1, "{h:?}");
             warned = Some(h.kind);
@@ -1441,6 +1452,128 @@ fn every_contest_is_announced_and_none_comes_back_too_soon() {
         assert_eq!(each.len(), FlashKind::ALL.len(), "{seen:?}");
     }
     assert!(seen.windows(2).all(|w| w[0] != w[1]), "{seen:?}");
+}
+
+/// Quelqu'un propose, au feu de camp : `choice` 0 pour un défi, 1 pour une série.
+fn propose(t: &mut Table, choice: u8) {
+    let fire = Places::new(&island()).at(Place::Fire, &island(), 0).unwrap().0;
+    t.go(0, fire + vec3(1.0, 0.3, 0.0));
+    t.heard.clear();
+    t.g.act(0, Act::Contest);
+    t.g.act(0, Act::Answer(choice));
+    t.wait(0.2);
+}
+
+#[test]
+fn no_contest_starts_until_most_players_agree() {
+    let mut t = Table::new(4);
+    let idle = |t: &Table| t.g.state().herald.is_none() && t.g.state().flash.is_none();
+    let asked = |t: &Table, id: u8| t.heard.iter().any(|(to, e)| *to == To::One(id) && matches!(e, Event::Ask(_)));
+    // Personne ne demande rien : il ne se passe rien.
+    for _ in 0..300 {
+        t.wait(1.0);
+        assert!(idle(&t), "un défi s'est lancé tout seul");
+    }
+    // Loin du feu, on ne propose rien.
+    t.go(0, vec3(0.0, 0.5, 9.0));
+    t.g.act(0, Act::Contest);
+    t.g.act(0, Act::Answer(0));
+    t.wait(0.2);
+    assert!(!asked(&t, 1));
+    // Deux sur quatre ne font pas une majorité, et qui se tait n'est pas partant.
+    propose(&mut t, 0);
+    assert!((1..4).all(|k| asked(&t, k)));
+    t.g.act(1, Act::Answer(0));
+    t.wait(flash::VOTE + 1.0);
+    assert!(idle(&t));
+    assert!([2, 3].iter().all(|k| t.heard.contains(&(To::One(*k), Event::Unask))), "les questions restent ouvertes");
+    // On ne harcèle pas ceux qui viennent de dire non.
+    propose(&mut t, 0);
+    assert!(!asked(&t, 1));
+    t.wait(25.0);
+    // Deux refus suffisent : inutile d'attendre la fin.
+    propose(&mut t, 0);
+    t.g.act(1, Act::Answer(1));
+    t.g.act(2, Act::Answer(1));
+    t.wait(0.2);
+    assert!(idle(&t) && t.heard.contains(&(To::One(3), Event::Unask)));
+    t.wait(25.0);
+    // Trois sur quatre : c'est parti, après le compte à rebours.
+    propose(&mut t, 0);
+    t.g.act(1, Act::Answer(0));
+    t.wait(0.2);
+    assert!(idle(&t));
+    t.g.act(2, Act::Answer(0));
+    t.wait(0.2);
+    assert!(t.g.state().herald.is_some());
+    t.wait(flash::NOTICE);
+    assert!(t.g.state().flash.is_some());
+    // Un seul défi demandé : un seul joué.
+    while t.g.state().flash.is_some() {
+        t.wait(0.5);
+    }
+    for _ in 0..90 {
+        t.wait(1.0);
+        assert!(idle(&t), "un défi de trop");
+    }
+}
+
+#[test]
+fn alone_a_series_starts_at_once_and_stops_when_nobody_plays() {
+    let mut t = Table::new(1);
+    propose(&mut t, 1);
+    assert!(t.g.state().herald.is_some(), "seul, on n'attend l'avis de personne");
+    let mut played = 0;
+    for _ in 0..400 {
+        t.g.phase = play::MORNING;
+        let was = t.g.state().flash.is_some();
+        t.wait(1.0);
+        played += u8::from(!was && t.g.state().flash.is_some());
+    }
+    assert!((1..flash::SERIES).contains(&played), "{played} défis pour quelqu'un qui ne joue pas");
+    // La journée s'arrête : la série aussi.
+    propose(&mut t, 1);
+    t.g.act(0, Act::Lobby);
+    t.g.act(0, Act::Start(15));
+    t.wait(30.0);
+    assert!(t.g.state().herald.is_none() && t.g.state().flash.is_none());
+}
+
+#[test]
+fn a_question_already_asked_is_not_cut_short_by_a_vote() {
+    let mut t = Table::new(2);
+    let who = Who::Celestine.body();
+    let at = t.g.whereabouts(who).unwrap();
+    t.go(1, at + vec3(1.0, 0.0, 0.0));
+    t.g.act(1, Act::Talk(who));
+    t.hear();
+    propose(&mut t, 0);
+    let asks = |t: &Table| t.heard.iter().filter(|(to, e)| *to == To::One(1) && matches!(e, Event::Ask(_))).count();
+    assert_eq!(asks(&t), 0);
+    t.g.act(1, Act::Answer(0));
+    t.wait(0.2);
+    assert_eq!(asks(&t), 1, "l'énigme finie, on lui demande son avis");
+}
+
+#[test]
+fn running_into_someone_does_not_send_them_flying() {
+    let mut t = Table::new(1);
+    let who = Who::Basile.body();
+    let at = t.g.whereabouts(who).unwrap();
+    t.go(0, at + vec3(3.0, 0.0, 0.0));
+    let was = t.g.whereabouts(who).unwrap();
+    for k in 0..40 {
+        let here = was + vec3(2.0 - k as f32 * 0.1, 0.0, 0.0);
+        t.g.motion(0, Motion { at: here.to_array(), vel: [-9.0, 0.0, 0.0], stance: Stance::Walk as u8, ..Default::default() });
+        t.g.step();
+        let now = t.g.whereabouts(who).unwrap();
+        assert!(now.distance(was) < 0.4, "Basile a volé jusqu'en {now:?}");
+    }
+    // Un coup de poing, lui, fait toujours son effet.
+    t.go(0, was - vec3(0.9, 0.0, 0.0));
+    t.g.act(0, Act::Punch { dir: [1.0, 0.0, 0.0] });
+    t.wait(0.4);
+    assert!(t.g.whereabouts(who).unwrap().distance(was) > 0.8);
 }
 
 #[test]

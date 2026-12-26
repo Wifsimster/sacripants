@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
-use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, VideoModeSelection, WindowFocused, WindowMode};
 use game::{BodyId, Hat, Looks, MAX_NAME, Stage};
 use net::{Update, Updates};
 use world::Walker;
@@ -111,7 +111,7 @@ enum Act {
     Torso(i8),
     Hat(i8),
     Random,
-    Fullscreen,
+    Screen(i8),
     Invert,
     Sense(i8),
     Stick(i8),
@@ -293,7 +293,7 @@ fn press(
             let (outfit, hat) = (*dice.pick(&set.outfits()), *dice.pick(&set.hats()));
             set.looks = Looks { hat, ..anyone(&mut dice) }.dressed(outfit);
         }
-        Act::Fullscreen => set.fullscreen = !set.fullscreen,
+        Act::Screen(d) => set.screen = set.screen.saturating_add_signed(d).min(2),
         Act::Invert => set.invert = !set.invert,
         Act::Image(d) => set.image = set.image.saturating_add_signed(d).min(2),
         Act::Sense(d) => set.sense = notch(set.sense, d),
@@ -617,7 +617,7 @@ fn window(
     if keys.just_pressed(KeyCode::F11) {
         commands.queue(|w: &mut World| {
             let mut s = w.resource_mut::<Settings>();
-            s.fullscreen = !s.fullscreen;
+            s.screen = u8::from(s.screen == 0);
             s.save();
         });
     }
@@ -634,7 +634,11 @@ fn window(
         }
     }
     let Ok(mut w) = windows.single_mut() else { return };
-    let mode = if set.fullscreen { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+    let mode = match set.screen {
+        0 => WindowMode::Windowed,
+        1 => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+        _ => WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current),
+    };
     if w.mode != mode {
         w.mode = mode;
     }
@@ -767,11 +771,22 @@ impl Maker<'_> {
     }
     /// Un choix qu'on fait défiler : ◄ valeur ►.
     fn stepper(&mut self, p: &mut ChildSpawnerCommands, title: &str, value: fn(&Menu, &Settings, f32) -> String, act: fn(i8) -> Act) {
+        self.wide_stepper(p, title, 120.0, value, act);
+    }
+    /// Pareil, avec plus de place pour la valeur.
+    fn wide_stepper(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        title: &str,
+        wide: f32,
+        value: fn(&Menu, &Settings, f32) -> String,
+        act: fn(i8) -> Act,
+    ) {
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, ..row(18.0) }).with_children(|p| {
             p.spawn(self.f.big(title, 28.0, PLUM));
             p.spawn(row(14.0)).with_children(|p| {
                 self.notch(p, -1, act(-1));
-                p.spawn(Node { width: px(120), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
+                p.spawn(Node { width: px(wide), justify_content: JustifyContent::Center, ..default() }).with_children(|p| {
                     p.spawn((self.f.big("", 30.0, PLUM), Live(value)));
                 });
                 self.notch(p, 1, act(1));
@@ -985,7 +1000,9 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, son
             commands.spawn(screen(left)).with_children(|p| {
                 p.spawn(sheet(690.0)).with_children(|p| {
                     p.spawn(f.label("Réglages", 54.0, RED));
-                    toggle(p, &mut m, "Plein écran", |_, s, _| yes(s.fullscreen), Act::Fullscreen);
+                    let screen =
+                        |_: &Menu, s: &Settings, _: f32| ["fenêtre", "sans bordure", "plein écran"][s.screen.min(2) as usize].into();
+                    m.wide_stepper(p, "Affichage", 210.0, screen, Act::Screen);
                     m.stepper(p, "Image", |_, s, _| ["légère", "belle", "grandiose"][s.image.min(2) as usize].into(), Act::Image);
                     m.stepper(p, "Musique", |_, s, _| s.music.to_string(), Act::Music);
                     m.stepper(p, "Bruitages", |_, s, _| s.sounds.to_string(), Act::Sounds);
@@ -998,7 +1015,11 @@ fn draw(commands: &mut Commands, f: &Fonts, page: Page, led: Option<&Stage>, son
                         m.small(p, "Retour", Act::Back);
                     });
                 });
-                hints(p, f, &[(Cap::Plain("F11"), "plein écran"), (Cap::Plain("F12"), "photo"), (Cap::Of(Deed::Close), "retour")]);
+                hints(
+                    p,
+                    f,
+                    &[(Cap::Plain("F11"), "fenêtre ou sans bordure"), (Cap::Plain("F12"), "photo"), (Cap::Of(Deed::Close), "retour")],
+                );
             });
         }
         Page::Keys => {

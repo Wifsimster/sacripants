@@ -150,7 +150,7 @@ fn board(mut commands: Commands, (party, menu, fonts, gala): (Res<Party>, Res<Me
             }
         }
     });
-    // La nuit porte conseil, mais elle est courte : une autre journée s'enchaîne aussitôt.
+    // La fête finie, on se promène : une autre journée ne commence que si l'hôte le demande.
     let left = live.filter(|_| gala.feast()).map(|(_, spent)| (game::play::CEREMONY - spent).max(0.0) as u32);
     regions.keep(&mut commands, Slot::Next, left.map(|s| s.to_string()), |commands, _| {
         let foot = Node { position_type: PositionType::Absolute, bottom: px(34), left: px(60), ..row(14.0) };
@@ -158,10 +158,10 @@ fn board(mut commands: Commands, (party, menu, fonts, gala): (Res<Party>, Res<Me
         commands
             .spawn((foot, Pickable::IGNORE))
             .with_children(|p| {
-                p.spawn((f.label(&format!("Prochaine journée dans {} s", left.unwrap_or(0)), 30.0, 0xffffff), shadow()));
+                p.spawn((f.label(&format!("Retour sur l'île dans {} s", left.unwrap_or(0)), 30.0, 0xffffff), shadow()));
                 if party.host {
                     cap(p, Cap::Of(Deed::Ok));
-                    p.spawn((f.label("Tout de suite !", 30.0, 0xffffff), shadow()));
+                    p.spawn((f.label("Encore une journée !", 30.0, 0xffffff), shadow()));
                 }
             })
             .id()

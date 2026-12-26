@@ -33,6 +33,8 @@ enum Piece {
     Block(usize, bool),
     Phone,
     Boat,
+    /// Ses amarres, tant qu'elle y est.
+    Ropes,
     Sword,
     Mound(usize),
     Hole(usize),
@@ -115,7 +117,8 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
         put(&mut commands, "emptyBlock", at, Piece::Block(k, false), 170.0);
     }
     put(&mut commands, "phoneBox", spot("cabine0"), Piece::Phone, 260.0);
-    put(&mut commands, "boat", spot("barque").with_scale(Vec3::splat(4.4)), Piece::Boat, 260.0);
+    put(&mut commands, "barque", spot("barque"), Piece::Boat, 260.0);
+    put(&mut commands, "amarres", spot("barque").with_translation(island.spot("barque").at.with_y(0.0)), Piece::Ropes, 110.0);
     put(&mut commands, "sword", spot("epee"), Piece::Sword, 160.0);
     for (k, (x, z)) in DIGS.iter().enumerate() {
         let at = Transform::from_translation(ground(*x, *z)).with_rotation(Quat::from_rotation_arc(Vec3::Y, island.normal(*x, *z)));
@@ -306,6 +309,7 @@ fn stir(
                 at.rotation = Quat::from_rotation_y(home.yaw + gone * 0.05) * roll;
                 on = gone < 110.0;
             }
+            Piece::Ropes => on = show.adrift <= 0.0,
             Piece::Sword => {
                 on = fix.sword;
                 if on && specks.dice.next() < dt * 1.5 && at.translation.distance_squared(eye) < 2500.0 {
