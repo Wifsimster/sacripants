@@ -36,7 +36,6 @@ enum Piece {
     Sword,
     Mound(usize),
     Hole(usize),
-    Rabbit,
     Soot(usize),
     Lid,
     Podium,
@@ -123,8 +122,6 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
         put(&mut commands, "mound", at, Piece::Mound(k), 140.0);
         put(&mut commands, "hole", at.with_translation(at.translation + Vec3::Y * 0.04), Piece::Hole(k), 140.0);
     }
-    let den = spot(&format!("secret{}", game::secret::RABBIT));
-    put(&mut commands, "rabbit", den.with_scale(Vec3::splat(4.6)), Piece::Rabbit, 90.0);
     for k in 0..7 {
         put(&mut commands, "soot", Transform::default(), Piece::Soot(k), 60.0);
     }
@@ -318,11 +315,6 @@ fn stir(
             }
             Piece::Mound(k) => on = fix.dug & (1 << k) == 0,
             Piece::Hole(k) => on = fix.dug & (1 << k) != 0,
-            Piece::Rabbit => {
-                // Il sautille sur place, l'air parfaitement inoffensif.
-                let hop = ((t * 0.55).fract() * 4.0).min(1.0);
-                at.translation.y = island.spot(&format!("secret{}", game::secret::RABBIT)).at.y + (hop * PI).sin() * 0.16;
-            }
             Piece::Soot(k) => {
                 let h = |s: u32| hash(k as i32, 7, s);
                 let hut = vec2(46.4, -80.0);

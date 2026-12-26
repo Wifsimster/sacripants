@@ -276,3 +276,25 @@ Les sons n'ont été vérifiés que par la mesure. Reste à écouter, et à voir
 
 **Et ensuite, sur le circuit**
 - [ ] Des caisses surprises, à la façon des courses de karts : de quoi accélérer, de quoi embêter
+
+## La ménagerie
+
+Une passe d'animation et de modèles. Les enfants, les villageois et le chat ont des articulations ; toutes les autres bêtes sont
+encore d'un seul bloc, des boules empilées qui font de petits bonds. C'est là que l'écart se voit le plus.
+
+- [x] Photos « avant » : enclos, lac, pré, port
+- [x] Des modèles en pièces, au niveau du chat : mouton, poule, poule dorée, oie, canard, vache (`tools/models/beasts.ts`)
+- [x] Un squelette et des postures calculées, sans rien changer au réseau ni à l'hôte (`crates/client/src/beasts`)
+    - [x] Au repos : brouter, ruminer, picorer, gratter, se lisser, regarder qui passe
+    - [x] En route : un pas, un trot, un galop dont les pattes ne glissent pas ; nager
+    - [x] Tenue, lancée, montée, en planeur : elle se débat, elle bat des ailes, elle galope sous son cavalier
+- [x] Les mouettes se posent, marchent, crient et s'envolent si l'on court ; le lapin de garde fait sa toilette et bondit ; des
+      papillons vont de fleur en fleur le jour (`crates/client/src/fauna.rs`)
+- [x] L'écran titre, les scènes de présentation et la jaquette jouent les nouvelles bêtes
+- [x] Essais : rien ne se détache, les pattes trouvent le sol, une patte posée ne glisse pas, la cadence ne change rien
+- [x] Vérifié dans le vrai jeu, avec des photos et la cadence
+
+**Relecture.** Rien ne change pour l'hôte ni pour le réseau : tout se calcule chez chacun, d'après la position que l'on reçoit déjà.
+Trois défauts n'ont été vus que dans le vrai jeu : des mouettes sans plage où se poser au phare, une aile de papillon sur deux
+toute noire, et les scènes de `--teaser` vides de leurs bêtes. La cadence, mesurée sur une machine occupée par d'autres
+compilations, ne montre pas de recul mais ne prouve rien : à remesurer au calme.

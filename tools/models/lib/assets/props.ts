@@ -400,79 +400,21 @@ export const topiary = (): MeshData => {
 
 // ------------------------------------------------------------- beasts
 
-export const chicken = (v: number): MeshData => {
-  const b = new Builder(661 + v);
-  const coat = ['#fff6e6', '#c9793f', '#5c4a42'][v];
-  b.use('#e8a23a', { snow: 0 });
-  for (const s of [-1, 1]) b.tube([[s * 0.02, 0, 0.012], [s * 0.02, 0.05, 0]], 0.006, 4);
-  b.use(coat, { snow: 0.1 }).move(0, 0.088, -0.008, () => b.ball(0.05, 0.045, 0.066, { detail: 2, under: 0.85 }));
-  b.move(0, 0.115, -0.072, () => b.pitch(-0.75, () => b.ball(0.022, 0.045, 0.02)));
-  b.tube([[0, 0.1, 0.035], [0, 0.155, 0.052]], [0.032, 0.024], 7);
-  b.move(0, 0.165, 0.055, () => b.ball(0.027, 0.027, 0.028));
-  for (const s of [-1, 1]) b.move(s * 0.046, 0.092, -0.012, () => b.ball(0.012, 0.027, 0.044));
-  b.use('#e2362c', { snow: 0 });
-  for (let k = 0; k < 3; k++) b.move(0, 0.195 - Math.abs(k - 1) * 0.004, 0.038 + k * 0.014, () => b.ball(0.006, 0.013, 0.01, { detail: 0 }));
-  b.move(0, 0.143, 0.077, () => b.ball(0.007, 0.012, 0.007, { detail: 0 }));
-  b.use('#f2ac32', { snow: 0 }).move(0, 0.162, 0.079, () => b.pitch(Math.PI / 2, () => b.lathe([[0.01, 0], [0, 0.022]], 5)));
-  b.use('#1d1612', { snow: 0 });
-  for (const s of [-1, 1]) b.move(s * 0.021, 0.172, 0.07, () => b.ball(0.005, 0.006, 0.005, { detail: 0 }));
-  return b.build(0.4);
-};
-export const sheep = (): MeshData => {
-  const b = new Builder(665);
-  b.use('#4c4240', { snow: 0 });
-  for (const x of [-1, 1]) for (const z of [-1, 1]) b.tube([[x * 0.05, 0, z * 0.075], [x * 0.05, 0.1, z * 0.07]], 0.017, 5);
-  b.use('#fbf4e6', { vary: 0.03, snow: 0.3 }).move(0, 0.165, 0, () => b.ball(0.1, 0.09, 0.14, { detail: 2 }));
-  for (let k = 0; k < 26; k++) {
-    const y = 1 - (k / 26) * 1.7;
-    const r = Math.sqrt(Math.max(0, 1 - y * y));
-    const a = k * 2.4;
-    b.move(Math.cos(a) * r * 0.088, 0.17 + y * 0.078, Math.sin(a) * r * 0.125, () => b.ball(0.036, 0.034, 0.036, { detail: 1 }));
-  }
-  b.use('#5a4d4a', { snow: 0 }).move(0, 0.215, 0.165, () => b.pitch(0.35, () => b.ball(0.042, 0.052, 0.052, { detail: 2 })));
-  for (const s of [-1, 1]) b.move(s * 0.052, 0.23, 0.15, () => b.roll(-s * 0.5, () => b.ball(0.028, 0.012, 0.016)));
-  b.use('#fbf4e6').move(0, 0.262, 0.145, () => b.ball(0.036, 0.026, 0.034));
-  b.use('#ffffff', { snow: 0 });
-  for (const s of [-1, 1]) b.move(s * 0.026, 0.226, 0.205, () => b.ball(0.01, 0.012, 0.008));
-  b.use('#1a1413', { snow: 0 });
-  for (const s of [-1, 1]) b.move(s * 0.026, 0.225, 0.212, () => b.ball(0.006, 0.008, 0.005, { detail: 0 }));
-  return b.build(0.5);
-};
-export const rabbit = (): MeshData => {
-  const b = new Builder(666);
-  b.use('#b39472', { vary: 0.03, snow: 0.4 }).move(0, 0.045, -0.01, () => b.ball(0.036, 0.04, 0.052, { detail: 2, under: 1.15 }));
-  b.move(0, 0.085, 0.04, () => b.ball(0.028, 0.027, 0.03, { detail: 2 }));
-  for (const s of [-1, 1]) b.move(s * 0.014, 0.13, 0.03, () => b.roll(-s * 0.16, () => b.ball(0.009, 0.034, 0.007)));
-  b.use('#fff8ec').move(0, 0.05, -0.062, () => b.ball(0.017));
-  b.use('#2a1c16', { snow: 0 });
-  for (const s of [-1, 1]) b.move(s * 0.021, 0.092, 0.06, () => b.ball(0.005, 0.006, 0.005, { detail: 0 }));
-  return b.build(0.3);
-};
-export const gull = (): MeshData => {
-  const b = new Builder(667);
-  b.use('#ffffff', { snow: 0 }).ball(0.028, 0.026, 0.075, { detail: 2 });
-  b.move(0, 0.014, 0.07, () => b.ball(0.022, 0.02, 0.024));
-  b.use('#f2ac32').move(0, 0.01, 0.092, () => b.pitch(Math.PI / 2, () => b.lathe([[0.008, 0], [0, 0.026]], 5)));
-  b.use('#dfe6ec').face([[-0.02, 0, -0.06], [0.02, 0, -0.06], [0.03, 0, -0.11], [-0.03, 0, -0.11]]).face([[-0.03, 0, -0.11], [0.03, 0, -0.11], [0.02, 0, -0.06], [-0.02, 0, -0.06]]);
-  return b.build(0);
-};
-/** A wing towards +x, hinged at the origin. */
-export const gullWing = (): MeshData => {
-  const b = new Builder(668);
-  b.use('#cfd8e0', { snow: 0, vary: 0 });
-  const pts: Vec3[] = [[0, 0, 0.03], [0.12, 0.012, 0.035], [0.12, 0.012, -0.03], [0, 0, -0.035]];
-  b.face([...pts].reverse()).face(pts);
-  b.use('#4f565e', { snow: 0, vary: 0 });
-  const tip: Vec3[] = [[0.12, 0.012, 0.035], [0.22, 0, -0.03], [0.12, 0.012, -0.03]];
-  b.face([...tip].reverse()).face(tip);
-  return b.build(0);
-};
-/** A butterfly's wing towards +x; tint 1. */
+/** Half a butterfly, wing towards +x: the wings close along z, over the back. Tint 1, inside a dark rim. */
 export const flutter = (): MeshData => {
   const b = new Builder(669);
-  b.use('#ffffff', { tint: 1, snow: 0, vary: 0 });
-  const pts: Vec3[] = [[0, 0, 0.004], [0.03, 0, 0.034], [0.046, 0, 0.016], [0.026, 0, -0.004], [0.034, 0, -0.026], [0.012, 0, -0.028], [0, 0, -0.006]];
-  b.face([...pts].reverse()).face(pts);
+  const lobe = (pts: readonly Vec3[], y: number, tint: 0 | 1, color: string): void => {
+    b.use(color, { tint, snow: 0, vary: 0 }).face(pts.map(([x, , z]): Vec3 => [x, y, z])).face([...pts].reverse().map(([x, , z]): Vec3 => [x, -y, z]));
+  };
+  const fore: Vec3[] = [[0.002, 0, 0.012], [0.03, 0, 0.044], [0.052, 0, 0.05], [0.06, 0, 0.036], [0.05, 0, 0.012], [0.028, 0, 0], [0.002, 0, -0.002]];
+  const hind: Vec3[] = [[0.002, 0, 0], [0.03, 0, 0], [0.044, 0, -0.014], [0.04, 0, -0.034], [0.022, 0, -0.042], [0.008, 0, -0.028], [0.002, 0, -0.012]];
+  const inner = (pts: Vec3[], [cx, cz]: readonly [number, number]): Vec3[] => pts.map(([x, , z]) => [cx + (x - cx) * 0.72, 0, cz + (z - cz) * 0.72]);
+  lobe(fore, 0.0004, 0, '#4a3446');
+  lobe(hind, 0.0002, 0, '#4a3446');
+  lobe(inner(fore, [0.03, 0.024]), 0.0012, 1, '#ffffff');
+  lobe(inner(hind, [0.024, -0.018]), 0.001, 1, '#fff4dc');
+  b.use('#3a2a38', { snow: 0, vary: 0 }).tube([[0.0005, 0, -0.022], [0.001, 0, 0.004], [0.001, 0, 0.02]], [0.002, 0.0042, 0.0034], 6);
+  b.tube([[0.001, 0, 0.02], [0.009, 0, 0.037]], [0.0007, 0.0009], 4);
   return b.build(0);
 };
 

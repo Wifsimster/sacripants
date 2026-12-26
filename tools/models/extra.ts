@@ -389,56 +389,8 @@ const plaque = (): MeshData => {
   return b.build(0.4);
 };
 
-// -------------------------------------------------------------- animals
+// -------------------------------------------------------------- the gnome
 
-const goose = (): MeshData => {
-  const b = new Builder(850);
-  b.use('#ffffff', { vary: 0.01, snow: 0 }).move(0, 0.42, -0.05, () => b.ball(0.24, 0.23, 0.36, { detail: 2, shape: (v) => 1 + Math.max(0, -v[2]) * 0.12 * (1 + v[1]) }));
-  b.move(0, 0.5, -0.36, () => b.pitch(-0.7, () => b.ball(0.1, 0.06, 0.16)));
-  b.tube([[0, 0.5, 0.2], [0, 0.72, 0.31], [0, 0.95, 0.3], [0, 1.06, 0.33]], [0.12, 0.085, 0.075, 0.08], 9);
-  b.move(0, 1.1, 0.36, () => b.ball(0.1, 0.095, 0.125, { detail: 2 }));
-  b.use('#f28c28', still).move(0, 1.07, 0.5, () => b.ball(0.06, 0.035, 0.11));
-  b.use('#1f1a18', still);
-  for (const s of [-1, 1]) b.move(s * 0.085, 1.13, 0.41, () => b.ball(0.017));
-  b.use('#f28c28', still);
-  for (const s of [-1, 1]) { b.tube([[s * 0.1, 0.26, 0], [s * 0.1, 0.03, 0.02]], 0.022, 5); b.move(s * 0.1, 0.02, 0.07, () => b.ball(0.07, 0.018, 0.1)); }
-  b.use('#f1f1ec', still);
-  for (const s of [-1, 1]) b.move(s * 0.21, 0.47, -0.08, () => b.turn(s * 0.1, () => b.ball(0.06, 0.14, 0.28, { detail: 2 })));
-  return b.build(0.35);
-};
-const duck = (): MeshData => {
-  const b = new Builder(851);
-  b.use('#f6d13c', still).move(0, 0.1, 0, () => b.ball(0.19, 0.15, 0.25, { detail: 2 }));
-  b.move(0, 0.31, 0.15, () => b.ball(0.115, 0.11, 0.12, { detail: 2 }));
-  b.move(0, 0.18, -0.24, () => b.pitch(-0.7, () => b.ball(0.07, 0.04, 0.1)));
-  b.use('#f28c28', still).move(0, 0.29, 0.28, () => b.ball(0.05, 0.025, 0.065));
-  b.use('#1f1a18', still);
-  for (const s of [-1, 1]) b.move(s * 0.07, 0.34, 0.23, () => b.ball(0.016));
-  return b.build(0.2);
-};
-const cow = (): MeshData => {
-  const b = new Builder(853);
-  b.use('#fdf6ea', { vary: 0.01, snow: 0 }).move(0, 0.98, -0.05, () => b.ball(0.5, 0.48, 0.85, { detail: 3 }));
-  b.use('#4a3a33', still);
-  for (const [x, y, z, r] of [[0.42, 1.15, 0.2, 0.26], [-0.44, 1.05, -0.3, 0.3], [0.3, 1.36, -0.45, 0.24], [-0.25, 1.38, 0.35, 0.2]] as const) b.move(x, y, z, () => b.ball(r * 0.6, r, r, { detail: 1 }));
-  b.use('#fdf6ea', still);
-  for (const x of [-0.27, 0.27]) for (const z of [-0.55, 0.45]) { b.move(x, 0.12, z, () => b.cylinder(0.12, 0.13, 0.6, 9)); }
-  b.use('#4a3a33', still);
-  for (const x of [-0.27, 0.27]) for (const z of [-0.55, 0.45]) b.move(x, 0, z, () => b.cylinder(0.14, 0.12, 0.14, 9));
-  b.use('#ffb3b8', still).move(0, 0.58, -0.3, () => b.ball(0.2, 0.14, 0.22));
-  b.use('#fdf6ea', still).move(0, 1.4, 0.92, () => b.ball(0.3, 0.32, 0.34, { detail: 2 }));
-  b.use('#ffc2bd', still).move(0, 1.26, 1.18, () => b.ball(0.25, 0.18, 0.16, { detail: 2 }));
-  b.use('#8a4a4a', still);
-  for (const s of [-1, 1]) b.move(s * 0.09, 1.3, 1.32, () => b.ball(0.028));
-  b.use('#1f1a18', still);
-  for (const s of [-1, 1]) b.move(s * 0.16, 1.5, 1.2, () => b.ball(0.04, 0.055, 0.03));
-  b.use('#4a3a33', still);
-  for (const s of [-1, 1]) b.move(s * 0.38, 1.5, 0.88, () => b.roll(s * -0.2, () => b.ball(0.18, 0.08, 0.05)));
-  b.use('#efe0bd', still);
-  for (const s of [-1, 1]) b.tube([[s * 0.17, 1.66, 0.88], [s * 0.3, 1.78, 0.9], [s * 0.31, 1.92, 0.94]], [0.05, 0.04, 0.01], 6);
-  b.use('#e0b24a', still).move(0, 1.02, 0.98, () => b.lathe([[0.1, 0], [0.08, 0.12], [0, 0.16]], 8));
-  return b.build(0.35);
-};
 const gnome = (): MeshData => {
   const b = new Builder(854);
   b.use('#3f77b5', still).lathe([[0.2, 0], [0.24, 0.04], [0.2, 0.34], [0.12, 0.44], [0, 0.44]], 12);
@@ -694,7 +646,7 @@ export const EXTRA: Record<string, () => MeshData> = {
   windmill, sails, belfry, bell, rope, fountain, basin, podium, platform, noticeBoard, goal, arch, balloon, penGate, target, swordStone, sword, ufo,
   bigMushroom0: () => bigMushroom(0), bigMushroom1: () => bigMushroom(1), bigMushroom2: () => bigMushroom(2),
   cannonBase, cannonTube, chestBase, chestLid, mound, hole, giantFace, giantLids, buoy, diving, signpost, plaque, raft,
-  goose, duck, ...CAT, cow, gnome,
+  ...CAT, gnome,
   pie, cheese, fish, oldBoot, tomato, apple, carrot, pumpkin, bucket, crate, keg, underpants, topHat, kepi, crown, trophy, cowbell, button, rocket, shovel, horn, lantern, moustache,
   medal0: () => medal(0), medal1: () => medal(1), medal2: () => medal(2),
   pack, cape: () => cape(0), 'cape:mid': () => cape(1), 'cape:low': () => cape(2),

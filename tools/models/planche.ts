@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
+import { BEASTS } from './beasts.ts';
 import { CASINO, robotFace } from './casino.ts';
 import { DECOR } from './decor.ts';
 import { EXTRA } from './extra.ts';
@@ -145,7 +146,7 @@ function joined(parts: readonly (readonly [Make, number, number, number])[]): Me
   };
 }
 
-const EVERY: Record<string, Make> = { ...MODELS, ...EXTRA, ...SECRETS, ...DECOR, ...HOLIDAYS, ...CASINO, ...LOTS };
+const EVERY: Record<string, Make> = { ...MODELS, ...EXTRA, ...SECRETS, ...DECOR, ...HOLIDAYS, ...CASINO, ...LOTS, ...BEASTS };
 // Standing straight, with the joints of `lib/assets/people.ts`, and the cape hung as in `sway.rs`.
 const outfit = (k: number): Make => () => {
   const pair = (name: string, x: number, y: number): [Make, number, number, number][] => [[LOTS[`${name}${k}`], x, y, 0], [LOTS[`${name}${k}`], -x, y, 0]];
