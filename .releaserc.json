@@ -7,7 +7,10 @@
     [
       "@semantic-release/github",
       {
-        "assets": [{ "path": "release/Sacripants-windows.zip", "label": "Sacripants ! pour Windows (Sacripants-windows.zip)" }]
+        "assets": [
+          { "path": "release/Sacripants.msi", "label": "Installer Sacripants ! (Sacripants.msi)" },
+          { "path": "release/Sacripants-windows.zip", "label": "Sans l'installer (Sacripants-windows.zip)" }
+        ]
       }
     ]
   ]

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ce que l'on lit à l'écran, dans la langue du jeu. Le reste vient de la traduction fournie avec WiX. -->
+<WixLocalization Culture="fr-FR" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="WelcomeDlgTitle" Value="{\WixUI_Font_Bigger}Le village prépare sa fête." />
+  <String Id="WelcomeDlgDescription" Value="Le jeu s'installe rien que pour vous, avec un raccourci sur le bureau et dans le menu Démarrer. Ensuite, il se met à jour sans rien demander." />
+  <String Id="FinTitre" Value="{\WixUI_Font_Bigger}C'est prêt !" />
+  <String Id="FinTexte" Value="Vous avez jusqu'à la nuit pour remplir votre carnet de bêtises." />
+  <String Id="FinLancer" Value="Lancer Sacripants !" />
+  <String Id="AdieuTitre" Value="{\WixUI_Font_Bigger}Au revoir !" />
+  <String Id="AdieuTexte" Value="Le jeu est supprimé. Vos réglages et vos morceaux restent à leur place, au cas où." />
+</WixLocalization>

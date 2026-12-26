@@ -55,3 +55,5 @@
   Tourner une pièce symétrique, ou dessiner les deux côtés.
 - **« Loin » se mesure depuis la caméra, pas depuis ce qu'elle suit d'habitude.** Pendant un plan imposé, le joueur peut attendre à l'autre
   bout de l'île, et tout ce qui se règle sur lui disparaît de l'image. Après un changement de ce qui se voit, refaire `--teaser`.
+- **Un installateur s'essaie avec ses fenêtres.** En silencieux (`/qn`), Windows saute le point de restauration, la dernière page et le
+  lancement du jeu : tout passait, et deux des trois défauts étaient justement là.

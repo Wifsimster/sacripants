@@ -5,6 +5,9 @@
 //!
 //! Windows interdit d'effacer un programme qui tourne, mais permet de le renommer : l'ancien devient
 //! `Sacripants.exe.1.0.1.ancien`, le nouveau prend son nom, et le lancement suivant fait le ménage.
+//!
+//! Le jeu posé par l'installateur (`tools/publication/installateur`) se met à jour de la même façon : son dossier appartient
+//! au joueur. Il ne reste qu'à dire la nouvelle version à Windows.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Cursor, Write};
@@ -172,6 +175,12 @@ async fn run(source: &Source, me: &Me, search: bool, tell: &Sender<Update>) -> R
     }
     let done = bring(&client, source, me, &latest, &version, tell).await;
     let _ = fs::remove_file(me.fresh());
+    #[cfg(windows)]
+    if done.is_ok()
+        && let Err(e) = declare(windows_registry::CURRENT_USER, &me.exe, &version)
+    {
+        tracing::warn!("Windows affichera encore l'ancienne version : {e:#}");
+    }
     tell.send_replace(match &done {
         Ok(()) => Update::Ready { version },
         Err(e) if e.is::<Altered>() => Update::None,
@@ -257,6 +266,23 @@ fn install(zip: &[u8], fresh: File, me: &Me) -> Result<()> {
                 tracing::warn!("{name} n'a pas suivi la mise à jour : {e}");
             }
         }
+    }
+    Ok(())
+}
+
+/// La fiche que l'installateur a ouverte pour le jeu dans « Applications installées ».
+#[cfg(windows)]
+const CARD: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sacripants";
+
+/// Y corrige la version, si ce programme est bien celui que l'installateur a posé.
+#[cfg(windows)]
+fn declare(user: &windows_registry::Key, exe: &Path, version: &str) -> Result<()> {
+    // Pas de fiche : le dossier vient du `.zip`, et Windows n'en sait rien.
+    let Ok(card) = user.options().read().write().open(CARD) else { return Ok(()) };
+    let home = exe.parent().context("programme sans dossier")?;
+    // Le même dossier peut s'écrire de deux façons ; et celui de la fiche a pu être effacé à la main.
+    if fs::canonicalize(card.get_string("InstallLocation")?).ok() == Some(fs::canonicalize(home)?) {
+        card.set_string("DisplayVersion", version)?;
     }
     Ok(())
 }
@@ -515,6 +541,32 @@ mod tests {
         assert_eq!(go(&plain, &me).await, Update::None, "jamais sans chiffrement");
         assert_eq!(files(&me), ["Jeu.exe", NOTICE]);
         tidy(&me);
+    }
+
+    /// Un faux registre, rangé dans le vrai sous un nom d'essai.
+    #[cfg(windows)]
+    #[test]
+    fn windows_learns_the_new_version_of_an_installed_game() {
+        let name = format!(r"Software\sacripants-essai-{:032x}", u128::from_ne_bytes(rand::random()));
+        let user = windows_registry::CURRENT_USER.create(&name).unwrap();
+        let shown = || user.open(CARD).and_then(|k| k.get_string("DisplayVersion")).ok();
+        let (installed, unzipped) = (game(true), game(true));
+        let before = (declare(&user, &unzipped.exe, "1.2.0").is_ok(), shown());
+
+        let card = user.create(CARD).unwrap();
+        // L'installateur termine le dossier par une barre.
+        card.set_string("InstallLocation", format!(r"{}\", installed.exe.parent().unwrap().display())).unwrap();
+        card.set_string("DisplayVersion", "1.0.1").unwrap();
+        declare(&user, &unzipped.exe, "1.2.0").unwrap();
+        let elsewhere = shown();
+        declare(&user, &installed.exe, "1.2.0").unwrap();
+        let after = shown();
+        windows_registry::CURRENT_USER.remove_tree(&name).unwrap();
+        tidy(&installed);
+        tidy(&unzipped);
+        assert_eq!(before, (true, None), "sorti du .zip, le jeu n'ouvre pas de fiche");
+        assert_eq!(elsewhere.as_deref(), Some("1.0.1"), "une copie posée ailleurs ne parle pas pour l'installé");
+        assert_eq!(after.as_deref(), Some("1.2.0"));
     }
 
     #[test]

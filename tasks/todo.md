@@ -298,3 +298,20 @@ encore d'un seul bloc, des boules empilées qui font de petits bonds. C'est là 
 Trois défauts n'ont été vus que dans le vrai jeu : des mouettes sans plage où se poser au phare, une aile de papillon sur deux
 toute noire, et les scènes de `--teaser` vides de leurs bêtes. La cadence, mesurée sur une machine occupée par d'autres
 compilations, ne montre pas de recul mais ne prouve rien : à remesurer au calme.
+
+## L'installateur
+
+Demandé le 26 décembre : publier le jeu en `.msi`, avec la mise à jour automatique. Celle-ci existe depuis la 1.0.2 et remplace le
+programme là où il est ; il suffit donc de le poser dans un dossier où il a le droit d'écrire.
+
+- [x] `Sacripants.msi` à côté du `.zip` à chaque version (`tools/publication/installateur`) ; le `.zip` reste, c'est lui que lit la mise à jour
+- [x] Pour une seule personne, sans mot de passe administrateur : raccourcis, « Applications installées », réparer, supprimer
+- [x] Le jeu corrige lui-même la version que Windows affiche après une mise à jour
+- [x] Vraie mise à jour jouée : une 1.13.0 installée est devenue la 1.14.0 publiée ; relancée, elle a fait son ménage
+- [x] Un vieil installateur ouvert par-dessus un jeu plus récent laisse un jeu qui marche ; la suppression ne laisse rien
+- [x] La publication installe puis supprime le jeu avant de l'offrir
+- [ ] Signer le jeu et l'installateur : sans certificat, Windows demande confirmation la première fois
+
+**Relecture.** Trois surprises, toutes trouvées en installant pour de vrai : Windows range la fiche d'un `.msi` là où le jeu ne peut pas
+la corriger ; il crée un point de restauration à chaque installation avec fenêtre, 3 min 37 s ici ; et l'action toute simple qui
+devait lancer le jeu à la dernière page ne le lançait pas, sans le dire.

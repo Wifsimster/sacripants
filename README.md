@@ -8,7 +8,9 @@
 
 Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en français.
 
-### [Télécharger la dernière version](https://github.com/Wifsimster/sacripants/releases/latest/download/Sacripants-windows.zip)
+### [Installer le jeu](https://github.com/Wifsimster/sacripants/releases/latest/download/Sacripants.msi)
+
+ou [le prendre sans l'installer](https://github.com/Wifsimster/sacripants/releases/latest/download/Sacripants-windows.zip) (.zip)
 
 </div>
 
@@ -19,7 +21,9 @@ Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en fr
 
 ## Jouer
 
-1. Extraire le `.zip`, lancer `Sacripants.exe`. Le jeu n'est pas signé : Windows peut demander confirmation la première fois.
+1. Ouvrir `Sacripants.msi`, puis **Suivant**. Le jeu s'installe pour la personne qui l'ouvre, sans mot de passe
+   administrateur, avec un raccourci sur le bureau et dans le menu Démarrer. Ou extraire le `.zip` et lancer `Sacripants.exe`.
+   Le jeu n'est pas signé : Windows peut demander confirmation la première fois.
 2. **Jouer** ouvre une partie et affiche un **code**. Les autres choisissent **Rejoindre un ami** et le tapent.
 3. L'hôte appuie sur Entrée pour lancer la journée. À la nuit tombée : podium, classement et prix farfelus. Puis une nouvelle
    journée se lève toute seule, avec une ardoise neuve ; le menu de pause permet d'arrêter là.
@@ -27,7 +31,7 @@ Un monde ouvert en 3D cartoon, de 1 à 8 joueurs, en temps réel. Windows, en fr
 Il n'y a pas de serveur : les ordinateurs se parlent directement, avec l'aide de relais publics quand une box bloque.
 Si l'hôte s'en va, la partie s'arrête.
 
-Le jeu se met à jour tout seul : il télécharge la nouvelle version pendant qu'on joue, vérifie son empreinte, et la lance
+Installé ou non, le jeu se met à jour tout seul : il télécharge la nouvelle version pendant qu'on joue, vérifie son empreinte, et la lance
 la fois suivante, ou tout de suite avec **Relancer le jeu** dans le menu. Tout le monde a ainsi la même version, ce qu'il faut
 pour jouer ensemble. Cela se coupe dans les réglages. Les versions 1.0.0 et 1.0.1 ne savent pas encore le faire : à remplacer à la main.
 
@@ -118,7 +122,7 @@ Sur un petit PC, choisir **Réglages, Image : légère** : la carte graphique tr
 | `crates/riddles` | énigmes fabriquées et banque de questions |
 | `crates/net` | jouer à plusieurs avec un code, de pair à pair ([iroh](https://www.iroh.computer)), la mise à jour, les radios et le décodage de la musique |
 | `crates/client` | le jeu : image, sons, menus ([Bevy](https://bevy.org)) |
-| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons et des objets (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication |
+| `tools` | modèles 3D (`node tools/models/export.ts`), portraits des poissons et des objets (`planche.ts`), sons enregistrés (`tools/sounds/make.py`), jaquette et icône (`tools/affiche/faire.sh`), publication et installateur (`tools/publication`) |
 
 ```sh
 cargo run --release                         # jouer
