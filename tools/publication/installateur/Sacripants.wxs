@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  L'installateur. Il pose le jeu chez la personne qui l'ouvre, et chez elle seule : pas de mot de passe administrateur, et un
+  dossier où le jeu a le droit d'écrire. C'est ce qu'il faut à `net::update`, qui remplace le programme à chaque version.
+  Compilé par `faire.ps1`.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <!-- UpgradeCode ne change jamais : c'est à lui que Windows reconnaît le jeu d'une version à l'autre. -->
+  <Package Name="Sacripants !" Manufacturer="Wifsimster" Version="$(Version)" Language="1036" Codepage="1252" Scope="perUser" UpgradeCode="DE6D7098-437C-4BA5-B523-7A18431DA94E">
+    <SummaryInformation Description="Sacripants ! Le village prépare sa fête." Codepage="1252" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de Sacripants ! est déjà installée." />
+
+    <!-- Le jeu s'est peut-être mis à jour tout seul depuis : Windows croirait le programme en place plus récent que celui-ci,
+         ne copierait rien, puis l'effacerait avec l'ancienne version. « a » : copier dans tous les cas. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <!-- Pas de point de restauration du système pour un jeu qui ne touche qu'à son dossier : il prenait plusieurs minutes. -->
+    <Property Id="MSIFASTINSTALL" Value="7" />
+
+    <Icon Id="Icone.ico" SourceFile="!(bindpath.depot)\crates\client\icone.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Icone.ico" />
+    <!-- Windows range sa fiche là où le jeu n'a pas le droit d'écrire : elle garderait la version du premier jour. On la cache,
+         et le jeu tient la sienne, plus bas. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Sacripants" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Jeu">
+      <ComponentGroupRef Id="Jeu" />
+    </Feature>
+
+    <ComponentGroup Id="Jeu" Directory="INSTALLFOLDER">
+      <!-- Tout le dossier à télécharger, le même que dans le .zip. -->
+      <Files Include="!(bindpath.jeu)\**" />
+      <Component Id="Traces">
+        <!-- Ce qu'affiche « Applications installées ». `net::update` y corrige DisplayVersion à chaque mise à jour. -->
+        <RegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Sacripants" ForceDeleteOnUninstall="yes">
+          <RegistryValue Name="DisplayName" Value="[ProductName]" Type="string" KeyPath="yes" />
+          <RegistryValue Name="DisplayVersion" Value="[ProductVersion]" Type="string" />
+          <RegistryValue Name="DisplayIcon" Value="[INSTALLFOLDER]Sacripants.exe" Type="string" />
+          <RegistryValue Name="Publisher" Value="[Manufacturer]" Type="string" />
+          <RegistryValue Name="InstallLocation" Value="[INSTALLFOLDER]" Type="string" />
+          <RegistryValue Name="URLInfoAbout" Value="https://github.com/Wifsimster/sacripants" Type="string" />
+          <RegistryValue Name="UninstallString" Value="MsiExec.exe /X[ProductCode]" Type="string" />
+          <RegistryValue Name="QuietUninstallString" Value="MsiExec.exe /X[ProductCode] /qn" Type="string" />
+          <RegistryValue Name="EstimatedSize" Value="$(Poids)" Type="integer" />
+          <RegistryValue Name="NoModify" Value="1" Type="integer" />
+          <RegistryValue Name="NoRepair" Value="1" Type="integer" />
+        </RegistryKey>
+        <Shortcut Id="Demarrer" Name="Sacripants !" Directory="ProgramMenuFolder" Target="[INSTALLFOLDER]Sacripants.exe" WorkingDirectory="INSTALLFOLDER" Description="Le village prépare sa fête." />
+        <Shortcut Id="Bureau" Name="Sacripants !" Directory="DesktopFolder" Target="[INSTALLFOLDER]Sacripants.exe" WorkingDirectory="INSTALLFOLDER" Description="Le village prépare sa fête." />
+        <!-- Ce que les mises à jour ont laissé ou ajouté, et que Windows ne connaît pas. -->
+        <RemoveFile Id="Anciens" Name="Sacripants.exe.*" On="uninstall" />
+        <RemoveFile Id="Textes" Name="*.txt" On="uninstall" />
+        <RemoveFile Id="Pages" Name="*.md" On="uninstall" />
+        <RemoveFolder Id="Dossier" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="Programmes" Directory="Programs" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <Property Id="LANCER" Value="1" />
+    <CustomAction Id="Lancer" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(sys.SOURCEFILEDIR)panneau.png" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(sys.SOURCEFILEDIR)bandeau.png" />
+
+    <!-- Une page, un bouton : pas de licence à accepter, pas de dossier à choisir. Rouvert, il propose de réparer ou de supprimer. -->
+    <UI>
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="14" Bold="yes" Red="67" Green="21" Blue="79" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="10" Bold="yes" Red="67" Green="21" Blue="79" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="EndDialog" Value="Return" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" />
+
+      <!-- La dernière page. Celle de WiX pose la case sur le blanc, où Windows la dessine dans un pavé gris ; et elle dit la même
+           chose que l'on arrive ou que l'on parte. -->
+      <Dialog Id="Fin" Width="370" Height="270" Title="!(loc.ExitDialog_Title)">
+        <Control Id="Terminer" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIFinish)">
+          <Publish Property="WixShellExecTarget" Value="[INSTALLFOLDER]Sacripants.exe" />
+          <Publish Event="DoAction" Value="Lancer" Condition="LANCER = 1 AND NOT Installed" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Case" Type="CheckBox" X="135" Y="243" Width="150" Height="17" Property="LANCER" CheckBoxValue="1" Text="!(loc.FinLancer)" Hidden="yes" ShowCondition="NOT Installed" />
+        <Control Id="Panneau" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="Ligne" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Titre" Type="Text" X="135" Y="20" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="!(loc.FinTitre)" Hidden="yes" ShowCondition="NOT (WixUI_InstallMode = &quot;Remove&quot;)" />
+        <Control Id="Texte" Type="Text" X="135" Y="80" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="!(loc.FinTexte)" Hidden="yes" ShowCondition="NOT (WixUI_InstallMode = &quot;Remove&quot;)" />
+        <Control Id="AdieuTitre" Type="Text" X="135" Y="20" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="!(loc.AdieuTitre)" Hidden="yes" ShowCondition="WixUI_InstallMode = &quot;Remove&quot;" />
+        <Control Id="AdieuTexte" Type="Text" X="135" Y="80" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Text="!(loc.AdieuTexte)" Hidden="yes" ShowCondition="WixUI_InstallMode = &quot;Remove&quot;" />
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="Fin" OnExit="success" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="Fin" OnExit="success" />
+      </AdminUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Package>
+</Wix>

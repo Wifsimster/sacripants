@@ -1,6 +1,7 @@
 SACRIPANTS !
 
-1. Extrayez tout le dossier, puis lancez Sacripants.exe.
+1. Avec l'installateur : le jeu est sur le bureau et dans le menu Démarrer.
+   Avec le .zip : extrayez tout le dossier, puis lancez Sacripants.exe.
    Windows prévient peut-être que l'éditeur est inconnu : le jeu n'est pas signé.
    Choisissez « Informations complémentaires », puis « Exécuter quand même ».
 
@@ -28,3 +29,4 @@ Les touches sont rappelées dans le menu Pause (Échap).
 Si l'image saccade : Réglages, Image, « légère ».
 Les réglages sont gardés dans %APPDATA%\sacripants : supprimez ce dossier pour tout effacer.
 Vos morceaux y sont aussi, dans « musique » : mettez-les d'abord à l'abri.
+Désinstaller le jeu ne touche pas à ce dossier.

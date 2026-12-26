@@ -25,5 +25,9 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Celle qu'emploie déjà iroh, pour corriger la version affichée dans « Applications installées ».
+windows-registry = "0.101"
+
 [lints]
 workspace = true

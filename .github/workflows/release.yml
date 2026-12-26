@@ -97,17 +97,31 @@ jobs:
           Copy-Item tools/publication/LISEZ-MOI.txt, tools/publication/LICENCE-Opus.txt, CREDITS.md release/Sacripants
           Copy-Item crates/client/assets/fonts/OFL-*.txt release/Sacripants
           Compress-Archive release/Sacripants release/Sacripants-windows.zip
+      # WiX 5 : la suite demande d'accepter un contrat à chaque version.
+      - name: L'installateur
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet tool install wix --version 5.0.2 --tool-path "$env:RUNNER_TEMP/wix"
+          $wix = "$env:RUNNER_TEMP/wix/wix.exe"
+          ./tools/publication/installateur/faire.ps1 -Jeu release/Sacripants -Version '${{ needs.version.outputs.version }}' -Sortie release/Sacripants.msi -Wix $wix
+          ./tools/publication/installateur/essai.ps1 -Msi release/Sacripants.msi -Version '${{ needs.version.outputs.version }}'
       # Par le cache et non par un artefact : le stockage des artefacts est partagé par tout le compte, et vite plein.
       - uses: actions/cache/save@v6
         with:
           key: jeu-${{ github.sha }}-${{ github.run_id }}
-          path: release/Sacripants-windows.zip
+          path: |
+            release/Sacripants.msi
+            release/Sacripants-windows.zip
           enableCrossOsArchive: true
       # Un dépôt raté ne fait pas échouer l'étape d'avant : on vérifie ici, pendant que le jeu est encore là.
       - uses: actions/cache/restore@v6
         with:
           key: jeu-${{ github.sha }}-${{ github.run_id }}
-          path: release/Sacripants-windows.zip
+          path: |
+            release/Sacripants.msi
+            release/Sacripants-windows.zip
           enableCrossOsArchive: true
           lookup-only: true
           fail-on-cache-miss: true
@@ -130,7 +144,9 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           key: jeu-${{ github.sha }}-${{ github.run_id }}
-          path: release/Sacripants-windows.zip
+          path: |
+            release/Sacripants.msi
+            release/Sacripants-windows.zip
           enableCrossOsArchive: true
           fail-on-cache-miss: true
       # Versions figées : un paquet piraté dans l'heure publierait sinon une fausse version, que chaque jeu irait installer.

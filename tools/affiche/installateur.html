@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><script src="logo.js"></script>
+<!-- Les deux images de l'installateur, au double de leur taille : le panneau (986 × 624), et dessous le bandeau (986 × 116). -->
+<style>
+  body { width: 986px; height: 740px; position: relative; background: #fff; }
+  /* Windows écrit par-dessus, en sombre : tout le reste du panneau et du bandeau demeure blanc. */
+  #scene { position: absolute; left: 0; top: 0; width: 328px; height: 624px; overflow: hidden; background: #1f5fae url('../../captures/teaser-affiche.png') 43% 100% / auto 700px; }
+  #scene::before { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(38, 14, 74, .62), rgba(38, 14, 74, .1) 34%, transparent 60%); }
+  #scene::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 6px; background: #43154f; }
+  #titre { position: absolute; left: 12px; top: 24px; width: 300px; height: 118px; }
+  #coin { position: absolute; right: 24px; top: 634px; width: 96px; height: 96px; background: url('../../crates/client/assets/ui/icone.png') center / contain no-repeat; }
+</style>
+<body><div id="scene"><div id="titre"></div></div><div id="coin"></div>
+<script>logo(document.getElementById('titre'))</script></body>
