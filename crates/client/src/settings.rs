@@ -19,7 +19,11 @@ use crate::rig::anyone;
 pub struct Settings {
     pub name: String,
     pub looks: Looks,
-    pub fullscreen: bool,
+    /// L'affichage : 0 dans une fenêtre, 1 sans bordure sur tout l'écran, 2 en plein écran exclusif.
+    pub screen: u8,
+    /// L'ancien réglage, vrai pour ce qui s'appelle maintenant « sans bordure » : il ne sert plus qu'à retrouver le nouveau.
+    #[serde(skip_serializing)]
+    fullscreen: bool,
     /// Sensibilité de la souris, puis du stick de la manette, en centièmes.
     pub sense: u16,
     pub stick: u16,
@@ -72,6 +76,7 @@ impl Default for Settings {
         Self {
             name: String::new(),
             looks: Looks::default(),
+            screen: 0,
             fullscreen: false,
             sense: 100,
             stick: 100,
@@ -158,6 +163,10 @@ impl Settings {
         }
         (self.sense, self.stick) = (self.sense.clamp(5, 500), self.stick.clamp(5, 500));
         self.image = self.image.min(2);
+        if std::mem::take(&mut self.fullscreen) {
+            self.screen = 1;
+        }
+        self.screen = self.screen.min(2);
         (self.music, self.sounds, self.voices) = (self.music.min(10), self.sounds.min(10), self.voices.min(10));
         self.name = self.name.chars().take(MAX_NAME).collect();
         self.looks = self.looks.honest();
@@ -233,6 +242,18 @@ mod tests {
         again.longer();
         again.longer();
         assert_eq!((again.minutes, again.day().as_str()), (0, "Journée sans fin"));
+    }
+
+    #[test]
+    fn full_screen_from_before_stays_borderless() {
+        let mut s = read(r#"{ "fullscreen": true }"#).unwrap();
+        s.tidy();
+        assert_eq!(s.screen, 1);
+        // Revenu à la fenêtre, l'ancien réglage ne s'en mêle plus.
+        s.screen = 0;
+        let mut again = read(&serde_json::to_string(&s).unwrap()).unwrap();
+        again.tidy();
+        assert_eq!(again.screen, 0);
     }
 
     #[test]

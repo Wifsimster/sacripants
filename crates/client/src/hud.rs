@@ -170,6 +170,10 @@ impl Hud {
     pub fn hunted(&self) -> bool {
         !self.chased.is_empty()
     }
+    /// Le titre de la question qui attend sa réponse.
+    pub fn asked(&self) -> Option<&str> {
+        self.ask.as_ref().filter(|q| q.chosen.is_none()).map(|q| q.ask.title.as_str())
+    }
     /// La page ouverte, pour savoir quand elle change ; 0 : aucune.
     pub fn page(&self) -> u8 {
         match &self.sheet {
@@ -852,7 +856,8 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, set: &Settings, pa
     commands
         .spawn((panel(pinned(node), PAPER, 34.0), slide(fresh, vec2(-800.0, 0.0), -0.8)))
         .with_children(|p| {
-            p.spawn(f.label("Avant la bêtise", 46.0, RED));
+            let again = party.state.as_ref().is_some_and(|s| s.day > 0);
+            p.spawn(f.label(if again { "On remet ça ?" } else { "Avant la bêtise" }, 46.0, RED));
             let (line, open) = match &party.status {
                 Some(Status::Open { world: true, .. }) | Some(Status::Joined) => ("Donnez ce code à vos amis :", true),
                 Some(Status::Open { .. }) => ("Pas d'accès à Internet. Sur le même réseau, ce code marche :", true),
@@ -898,7 +903,7 @@ fn welcome(commands: &mut Commands, f: &Fonts, party: &Party, set: &Settings, pa
                 if set.minutes == 0 && party.host {
                     "Pas de podium : on joue tant qu'on veut."
                 } else {
-                    "Podium tous les soirs, puis une nouvelle journée commence. En attendant, l'île est à vous."
+                    "Podium le soir, et l'on repart quand vous voulez. En attendant, l'île est à vous."
                 },
                 22.0,
                 0x7a5c80,

@@ -42,6 +42,9 @@ pub enum Solid {
     Bounce,
 }
 
+/// La hauteur des planches du ponton au-dessus de la mer (`DECK` dans `tools/models/port.ts`).
+const QUAI: f32 = 1.62;
+
 #[derive(Clone, Debug)]
 pub struct Thing {
     pub model: String,
@@ -499,22 +502,23 @@ fn plan() -> Plan {
     // --------------------------------------------------------- le port
     p.flats.push(Flat { at: vec2(6.0, 66.0), r: 9.0, blend: 9.0, y: Some(1.5) });
     p.clear.push((vec2(6.0, 64.0), 13.0));
+    // Quatre tronçons de 7,95 m, de la plage au large, posés sur l'eau ; les planches sont à `QUAI`.
     for k in 0..4 {
-        p.put("pier", 6.0, 76.5 + k as f32 * 8.0, PI, 5.0);
-        p.lift(0.35);
+        p.put(&format!("jetee{k}"), 6.0, 74.575 + k as f32 * 7.95, 0.0, 1.0);
     }
-    // Sur les planches, pas dedans.
-    p.spot("ponton", 6.0, 101.0, 0.0, 1.7);
+    // Sur les planches, pas dedans : le fond est compté à -0,4.
+    p.spot("ponton", 6.0, 101.0, 0.0, QUAI + 0.4);
     p.put("slate", 10.4, 70.6, PI - 0.3, 1.0);
     p.spot("ardoise", 10.4, 70.6, PI - 0.3, 0.0);
     for (k, (x, z, yaw)) in [(-13.0, 57.0, 2.6), (22.0, 63.0, -2.2), (-27.0, 49.0, 2.2)].iter().enumerate() {
         p.house(["cottage0", "house1_1", "house1_0"][k], *x, *z, *yaw, k + 1);
     }
-    p.spot("barque", 12.5, 84.0, 0.2, 0.0);
-    for (x, z, s) in [(-1.0, 63.0, 0.0), (0.4, 62.2, 0.5), (14.0, 60.0, 1.1), (13.6, 67.0, 0.7)] {
-        p.small("crates", x, z, s, 3.4);
+    // Amarrée au ponton, à portée de pneu.
+    p.spot("barque", 9.3, 84.0, 0.0, 0.0);
+    for (kind, x, z, s) in [(0, -1.0, 63.0, 0.0), (1, 1.6, 61.8, 0.5), (0, 14.0, 60.0, 1.1), (1, 12.6, 67.0, -0.5)] {
+        p.small(&format!("caisses{kind}"), x, z, s, 1.0);
     }
-    p.small("trade:fishers", -4.0, 67.0, 0.4, 3.4).solid = Solid::None;
+    p.put("sechoir", -5.0, 67.0, 0.4, 1.0);
     p.put("buoy", -14.0, 96.0, 0.0, 1.3).solid = Solid::None;
     p.put("buoy", 34.0, 98.0, 0.0, 1.3).solid = Solid::None;
     p.small("signpost", 2.0, 47.0, 0.3, 1.0).solid = Solid::Post(0.12, 3.0);
@@ -529,7 +533,7 @@ fn plan() -> Plan {
         p.flats.push(Flat { at: vec2(x, z), r: 1.8, blend: 2.4, y: None });
     }
     p.small("ardoise:requin", 5.0, 100.1, PI - 0.45, 1.0).solid = Solid::None;
-    p.lift(1.3);
+    p.lift(QUAI);
     // La plage : un parasol, une barque au sec, ce que la mer a rendu.
     for (model, x, z, yaw) in [
         ("beachNest", -39.5, 58.6, 0.3),
@@ -1057,9 +1061,11 @@ impl Island {
             island.spots.insert(name.clone(), Spot { at: vec3(at.x, y + up, at.y), yaw: *yaw });
         }
         for (mut t, lift) in std::mem::take(&mut plan.things) {
-            t.at.y =
-                if ["pier", "buoy", "ardoise:requin"].contains(&&*t.model) || lift < DEEP { 0.0 } else { island.ground(t.at.x, t.at.z) }
-                    + lift;
+            t.at.y = if ["buoy", "ardoise:requin"].contains(&&*t.model) || t.model.starts_with("jetee") || lift < DEEP {
+                0.0
+            } else {
+                island.ground(t.at.x, t.at.z)
+            } + lift;
             island.things.push(t);
         }
         island.paths = std::mem::take(&mut plan.paths);

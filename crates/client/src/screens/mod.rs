@@ -624,6 +624,7 @@ fn banner(
         _ if screens.open.is_none() && !hud.plays() => None,
         _ if hud.hunted() => Some(("On vous court après !".to_string(), "Lâchez tout !".to_string(), true)),
         (Some(x), _) => Some(("Défi éclair !".into(), x.title.clone(), true)),
+        _ if hud.asked().is_some() => hud.asked().map(|t| (t.to_string(), "Fermez l'écran pour répondre".to_string(), true)),
         _ if soon.is_some() => soon.map(|(title, left)| (format!("Dans {left} s"), title.to_string(), true)),
         (None, Some(w)) => Some((w.0.clone(), String::new(), false)),
         _ => None,

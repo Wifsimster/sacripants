@@ -1182,7 +1182,6 @@ mod tests {
         let mut g = Game::new(ONE.get_or_init(|| Arc::new(world::Island::new())).clone(), 11);
         assert_eq!(g.join("Testeuse", Looks::default(), [1; 16]), Ok(0));
         g.act(0, Act::Start(60));
-        g.calm = true;
         g
     }
     /// Une personne qui se tient là, et ne bouge pas.

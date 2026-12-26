@@ -1165,15 +1165,15 @@ impl Game {
                 }
             }
             Who::Basile => {
-                let left = (self.next_flash - now).max(0.0);
                 let text = match () {
-                    _ if self.flash.is_some() => "OYEZ ! C'est maintenant ! Lis en haut de ton écran et COURS !".into(),
-                    _ if self.time_for_flash() && left < 90.0 => {
-                        format!("OYEZ ! Prochain défi dans {} secondes. Reste dans le coin !", left as u32 + 2)
-                    }
-                    _ => idle[0].to_string(),
+                    _ if self.flash.is_some() => "OYEZ ! C'est maintenant ! Lis en haut de ton écran et COURS !",
+                    _ if self.scoring() => "OYEZ ! Un défi ? Dis-le, et je demande aux autres !",
+                    _ => idle[0],
                 };
                 self.say(who.body(), text);
+                if self.scoring() && self.flash.is_none() {
+                    self.propose(id);
+                }
             }
             _ => {
                 if self.player(id).is_some_and(|p| p.info.fx == Some(Fx::Starry)) {
@@ -1194,7 +1194,7 @@ impl Game {
         }
     }
 
-    /// Une épaule qui passe un peu trop près.
+    /// Une épaule qui passe un peu trop près : on râle, mais on tient debout. Pour bousculer quelqu'un, il faut le frapper.
     fn bump_folk(&mut self) {
         const OI: [&str; 5] =
             ["Hé ! On regarde devant soi !", "Ça roule à droite, ici !", "Doucement !", "Oups ! … Oups TOI-même !", "Mes pieds !"];
@@ -1204,27 +1204,22 @@ impl Game {
             let dir = flat(p.vel).normalize();
             for (k, f) in self.folk.iter().enumerate() {
                 let gap = flat(f.walker.at) - flat(p.at);
-                let recent = f.pushed.is_some_and(|x| now - x.1 < 1.0);
                 if f.ride.is_none()
+                    && !f.asleep
+                    && now > f.hush
                     && gap.length() < 0.95
                     && (f.walker.at.y - p.at.y).abs() < 1.2
-                    && !recent
                     && gap.normalize_or_zero().dot(dir) > 0.3
                     && f.chasing() != Some(p.info.id)
                 {
-                    hits.push((k, p.info.id, dir));
+                    hits.push(k);
                 }
             }
         }
-        for (k, id, dir) in hits {
-            self.shove(k, id, vec3(dir.x * 6.5, 3.0, dir.y * 6.5), 0.35);
-            let (who, at) = (self.folk[k].who, self.folk[k].walker.at);
-            self.tell(To::All, Event::Thud { at: at.to_array(), force: 0.3 });
-            if now > self.folk[k].hush {
-                self.folk[k].hush = now + 5.0;
-                let line = OI[self.dice.index(OI.len())];
-                self.say(who.body(), line);
-            }
+        for k in hits {
+            self.folk[k].hush = now + 5.0;
+            let line = OI[self.dice.index(OI.len())];
+            self.say(self.folk[k].who.body(), line);
         }
     }
 

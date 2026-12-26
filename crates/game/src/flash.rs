@@ -1,4 +1,4 @@
-//! Les défis éclairs que lance le crieur, à peine le temps de souffler entre deux : tout le monde lâche tout et court.
+//! Les défis éclairs. Aucun ne se lance tout seul : quelqu'un le propose, au feu de camp ou au crieur, et la majorité décide.
 
 use std::sync::Mutex;
 
@@ -93,6 +93,33 @@ pub static REHEARSAL: Mutex<Option<FlashKind>> = Mutex::new(None);
 
 /// Secondes de préavis avant chaque défi.
 pub const NOTICE: f32 = 10.0;
+/// Le temps de se décider, puis celui de souffler avant qu'on puisse redemander.
+pub const VOTE: f32 = 20.0;
+const PEACE: f32 = 20.0;
+/// Combien de défis dans une série, et de quoi reprendre haleine entre deux.
+pub const SERIES: u8 = 5;
+const BREATH: f32 = 12.0;
+
+/// Un défi proposé, et ce que chacun en dit. Qui se tait n'est pas partant.
+pub(crate) struct Vote {
+    by: PlayerId,
+    kind: FlashKind,
+    /// Combien de défis à la suite.
+    rounds: u8,
+    until: f32,
+    asked: Vec<PlayerId>,
+    yes: Vec<PlayerId>,
+    no: Vec<PlayerId>,
+}
+
+impl Vote {
+    /// Oui, non, ou pas encore : il faut plus de la moitié de ceux qui sont là.
+    fn verdict(&self, around: &[PlayerId], now: f32) -> Option<bool> {
+        let count = |said: &[PlayerId]| said.iter().filter(|i| around.contains(i)).count();
+        let need = around.len() / 2 + 1;
+        if count(&self.yes) >= need { Some(true) } else { (now >= self.until || count(&self.no) + need > around.len()).then_some(false) }
+    }
+}
 
 /// Un défi annoncé : lequel, et à quel `tick` de l'hôte il commence.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -142,11 +169,6 @@ pub struct FlashInfo {
 const LANE: (f32, f32, f32, f32) = (1.4, 33.0, 0.0, 9.5);
 
 impl Game {
-    /// Reste-t-il un défi qui aurait le temps de finir avant la remise des prix ?
-    pub(crate) fn time_for_flash(&self) -> bool {
-        FlashKind::ALL.iter().any(|k| self.time_for(*k))
-    }
-
     /// Une journée sans fin a toujours le temps.
     fn time_for(&self, kind: FlashKind) -> bool {
         let Stage::Day { minutes } = self.stage else { return false };
@@ -158,6 +180,109 @@ impl Game {
     fn warn(&mut self, kind: FlashKind) {
         self.herald = Some((kind, self.now + NOTICE));
         self.say(Who::Basile.body(), format!("OYEZ, OYEZ ! Dans dix secondes… {}", kind.title()));
+    }
+
+    fn hint(&mut self, id: PlayerId, text: impl Into<String>) {
+        self.tell(To::One(id), Event::Notice(text.into()));
+    }
+
+    /// Pourquoi on ne peut rien proposer pour l'instant.
+    fn no_contest(&self) -> Option<String> {
+        let wait = (self.next_vote - self.now).ceil();
+        Some(match () {
+            _ if !self.scoring() => "Les défis, c'est pendant la journée.".into(),
+            _ if self.flash.is_some() || self.herald.is_some() || self.rounds > 0 => "Un défi à la fois !".into(),
+            _ if self.vote.is_some() => "Un défi est déjà proposé : on attend les réponses.".into(),
+            _ if self.on_stage() => "Il se passe déjà quelque chose sur l'île. Un peu de patience.".into(),
+            _ if wait > 0.0 => format!("On vient de dire non. Reposez la question dans {wait} s."),
+            _ => return None,
+        })
+    }
+
+    /// Quelqu'un a envie d'un défi : un seul, ou toute une série ?
+    pub(crate) fn propose(&mut self, id: PlayerId) {
+        if let Some(why) = self.no_contest() {
+            return self.hint(id, why);
+        }
+        let options = vec!["Un défi, au hasard".into(), format!("{SERIES} défis d'affilée"), "Rien, finalement".into()];
+        self.choose(id, Topic::Contest, "Proposer un défi", "Il se lance si la majorité est partante.", options, 30.0);
+    }
+
+    /// Le choix est fait : on demande aux autres. Seul, on est toujours d'accord avec soi-même.
+    pub(crate) fn call_vote(&mut self, id: PlayerId, choice: u8) {
+        let rounds = match choice {
+            0 => 1,
+            1 => SERIES,
+            _ => return,
+        };
+        if let Some(why) = self.no_contest() {
+            return self.hint(id, why);
+        }
+        let Some(kind) = self.pick_flash() else {
+            return self.hint(id, "La nuit tombe : plus le temps pour un défi.");
+        };
+        self.vote = Some(Vote { by: id, kind, rounds, until: self.now + VOTE, asked: vec![id], yes: vec![id], no: vec![] });
+        if self.around().len() > 1 {
+            self.hint(id, "On demande aux autres…");
+        }
+    }
+
+    pub(crate) fn cast_vote(&mut self, id: PlayerId, yes: bool) {
+        let around = self.around();
+        let Some(name) = self.player(id).map(|p| p.info.name.clone()) else { return };
+        let Some(v) = self.vote.as_mut().filter(|v| !v.yes.contains(&id) && !v.no.contains(&id)) else { return };
+        if yes { &mut v.yes } else { &mut v.no }.push(id);
+        let ready = v.yes.iter().filter(|i| around.contains(i)).count();
+        let what = if yes { "est de la partie" } else { "passe son tour" };
+        self.tell(To::All, Event::Notice(format!("{name} {what}. Partants : {ready} sur {}.", around.len())));
+    }
+
+    /// Pose la question à qui ne l'a pas encore eue, et compte les voix.
+    fn mind_vote(&mut self) {
+        let (now, around) = (self.now, self.around());
+        let Some(v) = &self.vote else { return };
+        let (by, kind, rounds, left) = (v.by, v.kind, v.rounds, v.until - now);
+        if let Some(yes) = v.verdict(&around, now) {
+            self.close_vote();
+            if yes && self.time_for(kind) {
+                self.rounds = rounds - 1;
+                self.warn(kind);
+            } else {
+                self.next_vote = now + PEACE;
+                let text = if yes { "Trop tard : la nuit tombe." } else { "Pas assez de partants. Le défi attendra." };
+                self.tell(To::All, Event::Notice(text.into()));
+            }
+            return;
+        }
+        // Une énigme en cours ne s'interrompt pas : la question viendra juste après.
+        let free = |id: &PlayerId| !v.asked.contains(id) && self.player(*id).is_some_and(|p| p.question.is_none());
+        let next: Vec<_> = around.into_iter().filter(free).collect();
+        let name = self.player(by).map_or("Quelqu'un".into(), |p| p.info.name.clone());
+        let many = rounds > 1;
+        for id in next {
+            let title = if many { format!("{name} propose {rounds} défis d'affilée") } else { format!("{name} propose un défi") };
+            let text = format!("{}{}. {}", if many { "Pour commencer : " } else { "" }, kind.title(), kind.advice());
+            self.choose(id, Topic::Vote, &title, &text, vec!["J'en suis !".into(), "Pas cette fois".into()], left);
+            if let Some(v) = &mut self.vote {
+                v.asked.push(id);
+            }
+        }
+    }
+
+    /// Plus rien à décider : les questions restées ouvertes se referment.
+    fn close_vote(&mut self) {
+        if self.vote.take().is_none() {
+            return;
+        }
+        let mut open = vec![];
+        for p in &mut self.players {
+            if p.question.take_if(|q| q.topic == Topic::Vote).is_some() {
+                open.push(p.info.id);
+            }
+        }
+        for id in open {
+            self.tell(To::One(id), Event::Unask);
+        }
     }
 
     pub(crate) fn flash_info(&self, f: &Flash) -> FlashInfo {
@@ -401,21 +526,22 @@ impl Game {
         }
         if let Some(kind) = REHEARSAL.lock().ok().and_then(|mut r| r.take()) {
             self.end_flash();
+            self.drop_flash();
             self.warn(kind);
         }
         let Some(kind) = self.flash.as_ref().map(|f| f.kind) else {
             if let Some((kind, _)) = self.herald.filter(|h| now >= h.1) {
                 self.herald = None;
                 self.begin_flash(kind);
-            } else if self.herald.is_none()
-                && now > self.next_flash
-                && !self.calm
-                && !self.on_stage()
-                && !self.around().is_empty()
-                && let Some(kind) = self.pick_flash()
-            {
-                self.warn(kind);
+            } else if self.herald.is_none() && self.rounds > 0 && now > self.next_flash && !self.on_stage() && !self.around().is_empty() {
+                // La suite d'une série déjà acceptée, tant que la journée en laisse le temps.
+                self.rounds -= 1;
+                match self.pick_flash() {
+                    Some(kind) => self.warn(kind),
+                    None => self.rounds = 0,
+                }
             }
+            self.mind_vote();
             return;
         };
         let ids = self.around();
@@ -530,9 +656,10 @@ impl Game {
         self.flash.as_ref().is_some_and(|f| f.lent.contains(&prop))
     }
 
-    /// Arrête le défi en cours, ou son annonce, et reprend ce qui avait été prêté pour l'occasion.
+    /// Arrête le défi en cours, son annonce ou son vote, et reprend ce qui avait été prêté pour l'occasion.
     pub(crate) fn drop_flash(&mut self) -> Option<Flash> {
-        self.herald = None;
+        (self.herald, self.rounds) = (None, 0);
+        self.close_vote();
         let mut f = self.flash.take()?;
         let golden = self.props.iter().filter(|p| p.item == Item::GoldHen).map(|p| p.id);
         for id in golden.chain(f.lent.drain(..)).collect::<Vec<_>>() {
@@ -544,8 +671,8 @@ impl Game {
     }
 
     fn end_flash(&mut self) {
+        let rounds = self.rounds;
         let Some(f) = self.drop_flash() else { return };
-        self.next_flash = self.now + 30.0 + self.dice.next() * 15.0;
         if f.kind == FlashKind::Quiz {
             // Les retardataires apprennent la réponse.
             for p in &mut self.players {
@@ -561,6 +688,10 @@ impl Game {
         // Au Grand Prix, l'ordre d'arrivée fait foi, au mètre près.
         let place = |id: PlayerId| f.order.iter().position(|b| *b == id as BodyId).unwrap_or(usize::MAX);
         ranking.sort_by_key(|r| (place(r.0), std::cmp::Reverse(r.1)));
+        // Une série dont plus personne ne veut s'arrête là.
+        if !ranking.is_empty() {
+            (self.rounds, self.next_flash) = (rounds, self.now + BREATH);
+        }
         let several = self.online().len() > 1;
         for (k, (id, _)) in ranking.iter().enumerate() {
             // Un villageois arrivé devant prend la place, et les points avec.
@@ -588,5 +719,28 @@ impl Game {
         self.say(Who::Basile.body(), text.clone());
         let ranking = ranking.into_iter().map(|(id, raw)| (id, self.shown(f.kind, raw))).collect();
         self.tell(To::All, Event::FlashOver { kind: f.kind, ranking, order: f.order, text });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_series_goes_on_while_someone_plays() {
+        let mut g = Game::new(std::sync::Arc::new(world::Island::new()), 5);
+        g.join("Test", Looks::default(), [1; 16]).unwrap();
+        g.start(15);
+        g.bag = vec![FlashKind::Dash, FlashKind::High, FlashKind::Tomato, FlashKind::Quiz, FlashKind::Snow];
+        g.call_vote(0, 1);
+        let mut played = 0;
+        for _ in 0..(1500.0 / STEP) as usize {
+            g.phase = MORNING;
+            let was = g.flash.is_some();
+            g.step();
+            played += u8::from(!was && g.flash.is_some());
+            g.players[0].flash = 500;
+        }
+        assert_eq!(played, SERIES);
     }
 }

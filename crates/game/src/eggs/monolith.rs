@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn a_challenge_waits_for_the_dawn_to_end() {
         let mut g = day(1);
-        g.next_flash = 0.0;
+        g.rounds = 1;
         g.act(0, TOUCH);
         wait(&mut g, SHOW + GATE - 1.0);
         assert!(step(&g) == Some(OPEN) && g.flash.is_none() && g.herald.is_none());
@@ -541,7 +541,6 @@ mod tests {
     #[test]
     fn it_rests_even_when_its_player_leaves() {
         let mut g = day(2);
-        g.calm = true;
         g.act(0, TOUCH);
         wait(&mut g, 3.0);
         g.leave(0);

@@ -173,6 +173,12 @@ impl Game {
             Act::Dig => self.dig(id),
             Act::Sculpt => self.sculpt(id),
             Act::Trample => self.trample(id),
+            Act::Contest => {
+                let fire = self.places.at(Place::Fire, &self.island, 0);
+                if fire.is_some_and(|(at, reach)| self.close(id, at, reach)) {
+                    self.propose(id);
+                }
+            }
             Act::Tune(body, k) => self.tune(id, body, k),
             Act::Spin(body, title) => self.spin(id, body, &title),
             Act::Stow => self.pocket(id),

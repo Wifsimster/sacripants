@@ -321,6 +321,15 @@ pub fn offers(v: &View) -> Vec<Offer> {
         };
         add(key, rank, label, Act::Use(place), at);
     }
+    // Autour du feu, on se met d'accord.
+    if matches!(v.state.stage, Stage::Day { .. })
+        && v.state.herald.is_none()
+        && v.state.flash.is_none()
+        && let Some((at, reach)) = v.places.at(Place::Fire, v.island, 0)
+        && let Some(d) = near(at, reach)
+    {
+        add(more, d - 1.0, "Proposer un défi".into(), Act::Contest, at);
+    }
     let phone = Place::Secret(secret::PHONE_BOX as u8);
     if let Some((at, reach)) = v.places.at(phone, v.island, fix.phone)
         && let Some(d) = near(at, reach)

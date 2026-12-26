@@ -42,7 +42,7 @@ const ABC: Record<string, ReadonlyArray<readonly Point[]>> = {
   '-': [[[0.04, 0.45], [0.56, 0.45]]],
 };
 /** Paint on a plank, at this place of the plane facing +z; `lean` tilts the line, as when one writes in a hurry. */
-const paint = (b: Builder, text: string, x: number, y: number, h: number, thick: number, color: string, lean = 0): void => {
+export const paint = (b: Builder, text: string, x: number, y: number, h: number, thick: number, color: string, lean = 0): void => {
   b.move(x, y, 0, () => b.roll(lean, () => write(b, text, h, thick, color, ABC)));
 };
 

@@ -104,7 +104,7 @@ pub const PRANKS: [Entry; 62] = [
     e(Prank::LighthouseDive, 250, "Le grand plongeon", "Du haut du phare jusque dans la mer."),
     e(Prank::UntieBoat, 200, "Larguez les amarres", "La barque de Firmin n'est tenue que par un nœud."),
     e(Prank::WakeFirmin, 150, "Cocorico", "Firmin dort sur le ponton. Il suffirait d'un peu de bruit."),
-    e(Prank::PushIntoWater, 200, "À l'eau !", "Un villageois au bord de l'eau, un coup d'épaule…"),
+    e(Prank::PushIntoWater, 200, "À l'eau !", "Un villageois au bord de l'eau, un bon coup de poing…"),
     e(Prank::FishInFountain, 200, "Poisson d'eau douce", "La fontaine est jolie, mais on doit s'y sentir seul."),
     e(Prank::StealUnderpants, 100, "Culotte au vent", "Le linge sèche entre les maisons."),
     e(Prank::WearUnderpants, 100, "Haute couture", "Une culotte se porte aussi sur la tête."),

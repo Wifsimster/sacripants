@@ -16,6 +16,9 @@ pub(crate) enum Topic {
     /// Les chapeaux proposés, dans l'ordre des réponses.
     Shop,
     Wish,
+    /// Un défi, ou cinq ? Puis : qui en est ?
+    Contest,
+    Vote,
     /// De quoi le gardien de la chambre blanche doute, cette fois.
     Keeper(u8),
 }
@@ -148,6 +151,8 @@ impl Game {
             Topic::Flash => self.flash_answer(id, right, q.until),
             Topic::Shop => self.buy(id, k as usize),
             Topic::Wish => self.wish(id, k),
+            Topic::Contest => self.call_vote(id, k),
+            Topic::Vote => self.cast_vote(id, k == 0),
             Topic::Keeper(doubt) => crate::eggs::monolith::answer(self, id, doubt, k),
         }
     }

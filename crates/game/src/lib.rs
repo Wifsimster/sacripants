@@ -59,7 +59,7 @@ pub use wonders::gate;
 pub use world::secrets::{self, id as secret};
 
 /// À changer dès qu'un message change : deux versions différentes ne jouent pas ensemble.
-pub const VERSION: u16 = 15;
+pub const VERSION: u16 = 16;
 
 /// Une case par bêtise, ou par clin d'œil.
 pub type Marks = u128;
@@ -595,6 +595,8 @@ pub enum Act {
     Sculpt,
     /// Saute à pieds joints sur un château.
     Trample,
+    /// Propose un défi aux autres, devant le feu de camp.
+    Contest,
     /// Règle l'autoradio, en main ou posé là, sur ce programme.
     Tune(BodyId, u8),
     /// Y passe un morceau à soi : son titre. La musique suit, trame par trame, dès que l'hôte dit oui.
