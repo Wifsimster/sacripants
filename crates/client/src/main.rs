@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod beasts;
 mod caps;
 mod casino;
 mod cast;
@@ -13,6 +14,7 @@ mod effects;
 mod eggs;
 mod eye;
 mod face;
+mod fauna;
 mod gala;
 mod holidays;
 mod hud;
@@ -99,6 +101,7 @@ fn main() {
         sound::SoundPlugin,
         screens::ScreensPlugin,
         casino::CasinoPlugin,
+        fauna::FaunaPlugin,
         eggs::EggsPlugin,
         controls::ControlsPlugin,
         caps::CapsPlugin,

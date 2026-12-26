@@ -65,6 +65,8 @@ pub struct Figure {
     pub hold: Option<&'static str>,
     /// Longueur en mètres de ce qu'on tient, pour ce qui vient de l'eau : il y en a de toutes les tailles.
     pub hold_size: f32,
+    /// Ce qu'on tient est vivant, et se place tout seul au bout des bras.
+    pub alive: bool,
     /// Porte quelqu'un à bout de bras.
     pub lifts: bool,
     /// Où est ce qu'on tient, par rapport à soi. De quoi attacher un fil au bout d'une canne.
@@ -105,6 +107,7 @@ impl Figure {
             hat: None,
             hold: None,
             hold_size: 1.0,
+            alive: false,
             lifts: false,
             grip: Transform::IDENTITY,
             head: Transform::IDENTITY,
@@ -151,6 +154,7 @@ enum Part {
 #[derive(Component, Default, PartialEq, Clone)]
 struct Worn {
     hold: Option<&'static str>,
+    alive: bool,
     tan: u8,
 }
 
@@ -330,7 +334,7 @@ fn accessorize(
     mut parts: Query<(&Part, &mut MeshTag)>,
 ) {
     for (who, f, Wears(l), mut worn, children) in &mut all {
-        let now = Worn { hold: f.hold, tan: f.tan };
+        let now = Worn { hold: f.hold, alive: f.alive, tan: f.tan };
         if *worn == now {
             continue;
         }
@@ -342,8 +346,8 @@ fn accessorize(
                 _ => {}
             }
         }
-        // Un chat ne se tient pas : il pend. `cat::prowl` s'en charge.
-        if let Some(model) = now.hold.filter(|m| *m != "cat") {
+        // Une bête ne se tient pas : elle se débat. `cat::prowl` et `beasts::roam` s'en chargent.
+        if let Some(model) = now.hold.filter(|_| !f.alive) {
             commands.entity(who).with_children(|c| wear(c, &library, &paints, Part::Hold, model, WHITE, WHITE));
         }
         *worn = now;
@@ -408,6 +412,28 @@ fn animate(
                 )
                 .with_scale(Vec3::splat(big));
         (f.head, f.trunk) = (head, trunk);
+        if let Some(name) = f.hold {
+            f.grip = match hold_fit(name, f.size, f.hold_size) {
+                _ if f.stance == Stance::Glide => {
+                    let (y, scale) = if name == "umbrella" { (0.4 + 0.46 / f.size, 1.0) } else { (0.62, 2.9) };
+                    trunk * Transform::from_xyz(0.0, y, 0.02).with_scale(Vec3::splat(scale / f.size))
+                }
+                // Quoi que fasse le bras, un parapluie reste droit, à peine penché au-dessus de la tête.
+                (true, fit) if name == "umbrella" => {
+                    right * Transform::from_rotation(right.rotation.inverse() * Quat::from_rotation_z(0.16)) * fit
+                }
+                // Bras levé, on brandit la chose à l'endroit.
+                (true, fit) if f.stance == Stance::Cheer => {
+                    right * Transform::from_rotation((trunk.rotation.inverse() * right.rotation).inverse() * turned(-1.2)) * fit
+                }
+                (true, fit) => right * fit,
+                // Une belle prise se montre à bout de bras.
+                (false, fit) if f.stance == Stance::Cheer => {
+                    trunk * Transform { translation: Vec3::Y * (0.8 + 0.5 * fit.scale.y * 0.3), ..fit }
+                }
+                (false, fit) => trunk * fit,
+            };
+        }
 
         for c in children {
             let Ok((part, mut at)) = parts.get_mut(*c) else { continue };
@@ -424,30 +450,8 @@ fn animate(
                     head * skull * Transform::from_scale(Vec3::splat(0.82)) * Transform::from_translation(-skull.translation)
                 }
                 Part::Head | Part::Hair | Part::Beard => head,
-                Part::Hold if f.stance == Stance::Glide => {
-                    let (y, scale) = if f.hold == Some("umbrella") { (0.4 + 0.46 / f.size, 1.0) } else { (0.62, 2.9) };
-                    trunk * Transform::from_xyz(0.0, y, 0.02).with_scale(Vec3::splat(scale / f.size))
-                }
-                Part::Hold => match hold_fit(f.hold.unwrap_or(""), f.size, f.hold_size) {
-                    // Quoi que fasse le bras, un parapluie reste droit, à peine penché au-dessus de la tête.
-                    (true, fit) if f.hold == Some("umbrella") => {
-                        right * Transform::from_rotation(right.rotation.inverse() * Quat::from_rotation_z(0.16)) * fit
-                    }
-                    // Bras levé, on brandit la chose à l'endroit.
-                    (true, fit) if f.stance == Stance::Cheer => {
-                        right * Transform::from_rotation((trunk.rotation.inverse() * right.rotation).inverse() * turned(-1.2)) * fit
-                    }
-                    (true, fit) => right * fit,
-                    // Une belle prise se montre à bout de bras.
-                    (false, fit) if f.stance == Stance::Cheer => {
-                        trunk * Transform { translation: Vec3::Y * (0.8 + 0.5 * fit.scale.y * 0.3), ..fit }
-                    }
-                    (false, fit) => trunk * fit,
-                },
+                Part::Hold => f.grip,
             };
-            if *part == Part::Hold {
-                f.grip = *at;
-            }
         }
     }
 }

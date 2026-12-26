@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use world::{Island, Spot};
 
+use crate::beasts::{self, Deed};
 use crate::eye::Eye;
 use crate::face::{Face, Mood};
 use crate::look::library::{Library, WHITE, piece};
@@ -42,6 +43,17 @@ struct Prop {
     model: &'static str,
     at: Transform,
     a: u32,
+    /// Une bête, prise sur le fait : ce qu'elle fait, et à quelle allure.
+    act: Option<(Deed, f32)>,
+}
+
+impl Prop {
+    fn does(self, deed: Deed) -> Self {
+        Self { act: Some((deed, 0.0)), ..self }
+    }
+    fn runs(self, pace: f32) -> Self {
+        Self { act: Some((Deed::Go, pace)), ..self }
+    }
 }
 
 /// Ce qui vole dans l'image, à refaire sans cesse.
@@ -153,7 +165,7 @@ fn adult(skin: u8, hair: u8, hair_color: u8, cloth: u8, torso: u8, beard: bool) 
 }
 
 fn prop(model: &'static str, at: Vec3, turn: Quat, scale: f32) -> Prop {
-    Prop { model, at: Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(scale)), a: WHITE }
+    Prop { model, at: Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(scale)), a: WHITE, act: None }
 }
 
 fn yaw(a: f32) -> Quat {
@@ -174,15 +186,16 @@ fn heist(island: &Island) -> Tableau {
         Actor::new(adult(3, 1, 1, 5, 2, false), on(4.5, 8.0), -0.3).does(Stance::Laugh),
     ];
     let props = vec![
-        prop("chicken0", on(-0.6, 13.6) + Vec3::Y * 1.75, yaw(1.0) * Quat::from_rotation_x(-0.5), 2.7),
-        prop("chicken1", on(1.65, 14.2) + Vec3::Y * 0.1, yaw(-0.5), 2.7),
+        prop("chicken0", on(-0.6, 13.6) + Vec3::Y * 1.75, yaw(1.0) * Quat::from_rotation_x(-0.5), 2.7).does(Deed::Fly),
+        prop("chicken1", on(1.65, 14.2), yaw(-0.5), 2.7).runs(3.0),
         prop(
             "sheep",
             on(-2.0, 12.9) + Vec3::Y * 1.4 + yaw(0.25) * vec3(0.0, 0.0, 0.18),
             yaw(0.25 + PI / 2.0) * Quat::from_rotation_z(0.12),
             2.7,
-        ),
-        prop("goose", on(3.6, 10.9), yaw(-0.25), 1.0),
+        )
+        .does(Deed::Held),
+        prop("goose", on(3.6, 10.9), yaw(-0.25), 1.0).runs(5.0),
     ];
     let mut air: Vec<Air> = actors.iter().take(5).map(|a| Air::Dust(a.at, vec2(a.yaw.sin(), a.yaw.cos()))).collect();
     air.push(Air::Feathers(props[0].at.translation));
@@ -260,7 +273,7 @@ fn ring(island: &Island) -> Tableau {
         props.push(prop("ringLight", middle, yaw(y0) * Quat::from_rotation_z(k as f32 * PI * 2.0 / 9.0), 1.0));
     }
     let flying = gate.local(-0.55, 0.0, 1.5) + Vec3::Y * 2.5;
-    props.push(prop("sheep", flying, yaw(y0 + 2.7) * Quat::from_rotation_x(-0.5) * Quat::from_rotation_z(0.4), 2.7));
+    props.push(prop("sheep", flying, yaw(y0 + 2.7) * Quat::from_rotation_x(-0.5) * Quat::from_rotation_z(0.4), 2.7).does(Deed::Fly));
     let actors = vec![
         Actor::new(kid(0), on(0.95, 2.9), y0 + PI + 0.25).does(Stance::Cheer).looks_at(0.0, -0.1),
         Actor::new(kid(1), on(-1.75, 3.1), y0 + PI - 0.5).does(Stance::Punch),
@@ -288,7 +301,7 @@ fn flight(_: &Island) -> Tableau {
     let look = vec3(-0.6, -0.3, -0.8).normalize();
     let right = vec3(0.8, 0.0, -0.6);
     let hen = |p: Vec3, a: f32, m: &'static str| {
-        prop(m, p + Vec3::Y * 1.02 + yaw(a) * vec3(0.0, 0.0, 0.32), yaw(a) * Quat::from_rotation_x(-0.15), 3.4)
+        prop(m, p + Vec3::Y * 1.02 + yaw(a) * vec3(0.0, 0.0, 0.32), yaw(a) * Quat::from_rotation_x(-0.15), 3.4).does(Deed::Glide)
     };
     let friend = at + look * 5.5 + right * 4.9 + Vec3::Y * 1.75;
     let shot = at + look * 8.0 - right * 5.6 + Vec3::Y * 0.9;
@@ -398,12 +411,14 @@ fn poster(island: &Island) -> Tableau {
         who(adult(3, 1, 1, 5, 2, false), on(2.7, 9.8), -0.3).does(Stance::Cheer),
     ];
     let props = vec![
-        prop("sheep", up(-1.24, 1.42, 13.0) + turn(0.3) * vec3(0.0, 0.0, 0.18), turn(0.3 + PI / 2.0) * Quat::from_rotation_z(0.12), 2.7),
-        prop("chicken0", glider + Vec3::Y * 1.02 + turn(-0.3) * vec3(0.0, 0.0, 0.32), turn(-0.3) * Quat::from_rotation_x(-0.15), 3.4),
-        prop("chicken1", up(0.9, 0.08, 14.9), turn(-0.5), 2.4),
-        prop("chicken2", up(-0.78, 0.3, 14.8), turn(0.6) * Quat::from_rotation_x(-0.35), 2.2),
+        prop("sheep", up(-1.24, 1.42, 13.0) + turn(0.3) * vec3(0.0, 0.0, 0.18), turn(0.3 + PI / 2.0) * Quat::from_rotation_z(0.12), 2.7)
+            .does(Deed::Held),
+        prop("chicken0", glider + Vec3::Y * 1.02 + turn(-0.3) * vec3(0.0, 0.0, 0.32), turn(-0.3) * Quat::from_rotation_x(-0.15), 3.4)
+            .does(Deed::Glide),
+        prop("chicken1", up(0.9, 0.0, 14.9), turn(-0.5), 2.4).runs(3.0),
+        prop("chicken2", up(-0.78, 0.3, 14.8), turn(0.6) * Quat::from_rotation_x(-0.35), 2.2).does(Deed::Fly),
         prop("ufo", saucer, Quat::from_rotation_z(0.16) * Quat::from_rotation_x(0.12), 0.6),
-        prop("sheep", saucer - vec3(0.0, 2.5, 0.0), turn(0.0) * Quat::from_rotation_z(0.6), 2.7),
+        prop("sheep", saucer - vec3(0.0, 2.5, 0.0), turn(0.0) * Quat::from_rotation_z(0.6), 2.7).does(Deed::Fly),
     ];
     let mut air: Vec<Air> =
         [0, 1, 2, 4, 5].iter().map(|k| Air::Dust(actors[*k].at.with_y(g), vec2(actors[*k].yaw.sin(), actors[*k].yaw.cos()))).collect();
@@ -435,10 +450,6 @@ struct Round {
     speed: f32,
 }
 
-/// Picore, ou dodeline.
-#[derive(Component)]
-struct Peck(Quat, f32);
-
 pub struct ScenePlugin;
 
 impl Plugin for ScenePlugin {
@@ -448,12 +459,7 @@ impl Plugin for ScenePlugin {
 }
 
 /// Donne un peu de vie à ceux qui attendent.
-fn idle(
-    time: Res<Time>,
-    land: Res<Land>,
-    mut walkers: Query<(&Round, &mut Transform, &mut Figure)>,
-    mut birds: Query<(&Peck, &mut Transform), Without<Round>>,
-) {
+fn idle(time: Res<Time>, land: Res<Land>, mut walkers: Query<(&Round, &mut Transform, &mut Figure)>) {
     let (t, dt) = (time.elapsed_secs(), time.delta_secs());
     for (r, mut at, mut f) in &mut walkers {
         let a = t * r.speed / r.r;
@@ -461,12 +467,6 @@ fn idle(
         at.translation = vec3(x, land.0.ground(x, z), z);
         at.rotation = yaw(a + PI / 2.0);
         f.walk(r.speed, dt);
-    }
-    for (p, mut at) in &mut birds {
-        // Trois coups de bec, puis une pause.
-        let k = (t * 0.35 + p.1).fract();
-        let dip = if k < 0.4 { (k * PI / 0.4 * 3.0).sin().abs() } else { 0.0 };
-        at.rotation = p.0 * Quat::from_rotation_x(dip * 0.75);
     }
 }
 
@@ -488,10 +488,10 @@ pub fn stage(commands: &mut Commands, library: &Library, paints: &Paints, t: &Ta
             e.insert(Round { at: a.at, r, speed });
         }
     }
-    for p in &t.props {
-        let mut e = commands.spawn((Staged, piece(library, paints, p.model, p.a, WHITE), p.at));
-        if t.name == "titre" && p.model.starts_with("chicken") {
-            e.insert(Peck(p.at.rotation, p.at.translation.x));
+    for (k, p) in t.props.iter().enumerate() {
+        let mut e = commands.spawn((Staged, p.at, Visibility::default()));
+        if !beasts::play(&mut e, library, paints, p.model, p.act, k as u16 + 1) {
+            e.insert(piece(library, paints, p.model, p.a, WHITE));
         }
     }
 }

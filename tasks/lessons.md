@@ -51,3 +51,7 @@
   rappelle soi-même et quels nombres du fichier y deviennent une taille, puis fabriquer le pire fichier et le lancer dans un processus à part.
 - **Mesurer la mémoire d'une bibliothèque, ne pas la déduire de son code.** La relecture disait 4 Go, la mesure 68 : la première borne
   prévue n'aurait pas suffi.
+- **Une échelle négative montre l'envers.** Le moteur ne retourne pas le sens des faces : un modèle en miroir perd ses couches du dessus.
+  Tourner une pièce symétrique, ou dessiner les deux côtés.
+- **« Loin » se mesure depuis la caméra, pas depuis ce qu'elle suit d'habitude.** Pendant un plan imposé, le joueur peut attendre à l'autre
+  bout de l'île, et tout ce qui se règle sur lui disparaît de l'image. Après un changement de ce qui se voit, refaire `--teaser`.

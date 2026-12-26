@@ -15,6 +15,7 @@ use world::noise::{hash, mix, smooth};
 use crate::casino::Shining;
 use crate::cast::{Body, Crowd};
 use crate::eye::Eye;
+use crate::fauna::Gull;
 use crate::limbs::{bones, reach};
 use crate::look::library::{Library, piece};
 use crate::look::sky::darkness;
@@ -22,7 +23,6 @@ use crate::look::specks::{Sort, Speck, Specks};
 use crate::look::{Hour, Paints};
 use crate::party::Party;
 use crate::rig::Figure;
-use crate::scenery::Gull;
 use crate::sound::{Noise, Play};
 use crate::stroll::Hero;
 

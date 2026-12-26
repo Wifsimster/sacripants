@@ -10,6 +10,7 @@ use world::Island;
 use world::phys::RUN;
 use world::rapier::prelude::{ColliderHandle, Pose as Place};
 
+use crate::beasts;
 use crate::cat;
 use crate::effects::Dazed;
 use crate::eggs::ring::Voyage;
@@ -85,8 +86,8 @@ impl Plugin for CastPlugin {
                 PostUpdate,
                 (
                     (muster, show, wheels::roll, lift::glide, walls).chain().in_set(Placed).before(TransformSystems::Propagate),
-                    // Les bras de qui porte un chat sont déjà en place.
-                    cat::prowl.after(sway::swing).before(TransformSystems::Propagate),
+                    // Les bras de qui porte une bête sont déjà en place.
+                    (cat::prowl, beasts::roam).after(sway::swing).before(TransformSystems::Propagate),
                 ),
             );
     }
@@ -140,6 +141,10 @@ fn muster(
                     e.insert(hidden.0.with_scale(Vec3::splat(item.look().1)));
                     cat::assemble(&mut e, &library, &paints, item);
                 }
+                Some((item, hat, _)) if let Some(breed) = beasts::breed(item, id) => {
+                    e.insert(hidden.0.with_scale(Vec3::splat(item.look().1)));
+                    beasts::assemble(&mut e, &library, &paints, breed, hat, id);
+                }
                 Some((item, hat, fish)) => {
                     let (model, scale, _) = Make { item, fish }.look();
                     let color = tint(item, id);
@@ -150,7 +155,7 @@ fn muster(
                     }
                     if let Some(hat) = hat {
                         e.with_children(|c| {
-                            c.spawn((piece(&library, &paints, hat.model(), WHITE, WHITE), crest(item, hat, scale)));
+                            c.spawn((piece(&library, &paints, hat.model(), WHITE, WHITE), crest(hat, scale)));
                         });
                     }
                 }
@@ -167,8 +172,8 @@ fn muster(
     for f in &state.folk {
         enter(f.who.body(), None, &mut commands);
     }
-    // Un chat reste un chat, même dans les bras.
-    for p in state.props.iter().filter(|p| p.item.cat() || !held.contains(&p.id)) {
+    // Une bête reste une bête, même dans les bras.
+    for p in state.props.iter().filter(|p| p.item.alive() || !held.contains(&p.id)) {
         enter(p.id, Some(form(p)), &mut commands);
     }
     crowd.all.retain(|id, e| {
@@ -233,16 +238,17 @@ fn tint(item: Item, id: BodyId) -> u32 {
     }
 }
 
-/// Où se pose le chapeau d'un mouton ou d'un nain, dans le repère du modèle.
-fn crest(item: Item, hat: Hat, scale: f32) -> Transform {
-    let (skull, size) = if item == Item::Sheep { (vec3(0.0, 0.17, 0.15), 1.05) } else { (vec3(0.0, 0.62, 0.0), 0.95) };
-    Transform::from_translation(skull).with_scale(Vec3::splat(size / scale)) * hat_fit(hat.model())
+/// Où se pose le chapeau d'un nain, dans le repère du modèle.
+fn crest(hat: Hat, scale: f32) -> Transform {
+    Transform::from_xyz(0.0, 0.62, 0.0).with_scale(Vec3::splat(0.95 / scale)) * hat_fit(hat.model())
 }
 
 /// Chapeau, objet, taille : ce que tout le monde voit d'un joueur.
 fn attire(f: &mut Figure, p: &PlayerInfo, state: &State, island: &Island, at: Vec3, toys: &Toys, dt: f32) {
     f.hat = p.hat.map(Hat::model);
-    let held = p.hold.and_then(|h| state.prop(h)).map(|p| p.make().look());
+    let held = p.hold.and_then(|h| state.prop(h));
+    f.alive = held.is_some_and(|p| p.item.alive());
+    let held = held.map(|p| p.make().look());
     let best = matches!(&state.stage, Stage::Ceremony(c) if c.ranking.first().is_some_and(|r| r.0 == p.id));
     let bent = p.line.is_some_and(|l| matches!(l.pull, Pull::Bite | Pull::Fight));
     let rod = p.rod.then_some(if bent { "rodBent" } else { "rod" });
@@ -337,12 +343,6 @@ fn show(
             let mut turn = p.turn;
             if let Some((q, yaw)) = rider(b.id).and_then(place) {
                 (to, turn) = (q + Vec3::Y * item.foot(), Quat::from_rotation_y(yaw));
-            }
-            if item.alive() && !item.cat() {
-                // De petits bonds, d'autant plus vifs que la bête se presse.
-                let k = t * (7.0 + 5.0 * p.pace) + b.id as f32;
-                to.y += k.sin().abs() * (0.09 * p.pace).min(0.14);
-                turn *= Quat::from_rotation_z(k.sin() * 0.09 * p.pace.min(1.2));
             }
             at.translation = to - turn * Vec3::Y * prop.make().look().2;
             at.rotation = turn;

@@ -1,4 +1,4 @@
-//! Ce qui bouge tout seul sur l'île : ailes du moulin, cloche, feux, fumées, bouées, mouettes.
+//! Ce qui bouge tout seul sur l'île : ailes du moulin, cloche, feux, fumées, bouées. Les mouettes sont dans `fauna`.
 
 use std::f32::consts::{PI, TAU};
 
@@ -7,7 +7,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use world::Spot;
 use world::island::facing;
-use world::noise::{hash, smooth};
+use world::noise::hash;
 
 use crate::look::library::{Library, WHITE, piece};
 use crate::look::specks::{Sort, Speck, Specks};
@@ -45,10 +45,6 @@ impl Default for Fixtures {
     }
 }
 
-/// Une mouette : les chats la suivent des yeux.
-#[derive(Component)]
-pub struct Gull;
-
 #[derive(Component)]
 enum Moving {
     Sails(Quat),
@@ -57,20 +53,12 @@ enum Moving {
     Gate(f32),
     Lids,
     Buoy(Vec3),
-    Gull {
-        center: Vec2,
-        radius: f32,
-        height: f32,
-        rate: f32,
-        seed: f32,
-    },
     /// Un voilier qui fait le tour de l'île, au large.
     Yacht {
         radius: f32,
         rate: f32,
         seed: f32,
     },
-    Wing(f32),
     Tube,
     Moustache,
 }
@@ -158,30 +146,6 @@ fn build(mut commands: Commands, land: Res<Land>, library: Res<Library>, paints:
         ));
     }
 
-    // Les mouettes tournent au-dessus du port et du phare.
-    for k in 0..9 {
-        let h = |s: u32| hash(k, 3, s);
-        let center = if k < 5 { vec2(8.0, 96.0) } else { vec2(104.0, 86.0) };
-        let gull = Moving::Gull {
-            center: center + vec2(h(1) - 0.5, h(2) - 0.5) * 26.0,
-            radius: 9.0 + h(3) * 14.0,
-            height: 13.0 + h(4) * 12.0,
-            rate: 0.28 + h(5) * 0.2,
-            seed: h(6) * TAU,
-        };
-        commands
-            .spawn((piece(&library, &paints, "gull", WHITE, WHITE), Transform::from_scale(Vec3::splat(3.4)), gull, Gull, far(260.0)))
-            .with_children(|c| {
-                for side in [1.0, -1.0] {
-                    c.spawn((
-                        piece(&library, &paints, "gullWing", WHITE, WHITE),
-                        Transform::from_scale(vec3(side, 1.0, 1.0)),
-                        Moving::Wing(side),
-                    ));
-                }
-            });
-    }
-
     let mut vents = vec![Vent { at: spot("campement").at + Vec3::Y * 0.3, fire: true, seed: 0.2 }];
     for (k, t) in island.things.iter().enumerate() {
         // Une cheminée sur deux fume.
@@ -219,22 +183,11 @@ fn sway(time: Res<Time>, mut fix: ResMut<Fixtures>, mut all: Query<(&mut Transfo
                 at.translation = *home + Vec3::Y * ((t * 1.1 + home.x).sin() * 0.14);
                 at.rotation = Quat::from_rotation_z((t * 0.9 + home.x).sin() * 0.16) * Quat::from_rotation_x((t * 0.7).sin() * 0.12);
             }
-            Moving::Gull { center, radius, height, rate, seed } => {
-                let a = t * rate + seed;
-                let r = radius * (1.0 + 0.25 * (a * 0.7).sin());
-                at.translation = vec3(center.x + a.sin() * r, height + (a * 1.3).sin() * 2.0, center.y + a.cos() * r);
-                at.rotation = Quat::from_rotation_y(a + PI / 2.0) * Quat::from_rotation_z(-0.35);
-            }
             Moving::Yacht { radius, rate, seed } => {
                 let a = t * rate + seed;
                 at.translation = vec3(a.sin() * radius, (t * 0.9 + seed).sin() * 0.22, a.cos() * radius);
                 let heel = Quat::from_rotation_z(0.1 + (t * 0.7 + seed).sin() * 0.05) * Quat::from_rotation_x((t * 0.9).sin() * 0.03);
                 at.rotation = Quat::from_rotation_y(a + rate.signum() * PI / 2.0) * heel;
-            }
-            Moving::Wing(side) => {
-                // Des battements, puis un long vol plané.
-                let flap = smooth(0.2, 0.6, (t * 0.4 + at.translation.x).sin());
-                at.rotation = Quat::from_rotation_z(side * (0.15 + (t * 9.0).sin() * 0.55 * flap));
             }
             Moving::Tube => at.rotation = Quat::from_rotation_y(fix.cannon.0) * Quat::from_rotation_x(-fix.cannon.1),
             Moving::Moustache => {

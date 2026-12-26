@@ -72,6 +72,10 @@ impl Default for Eye {
 }
 
 impl Eye {
+    /// D'où l'on regarde. Pendant un plan, ce que l'œil suit d'habitude peut être à l'autre bout de l'île.
+    pub fn seat(&self) -> Vec3 {
+        self.fixed.map_or_else(|| self.target + self.back() * self.now, |f| f.0)
+    }
     /// Vers où l'on regarde, à plat.
     pub fn ahead(&self) -> Vec2 {
         vec2(-self.yaw.sin(), -self.yaw.cos())

@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
+import { BEASTS, joints } from './beasts.ts';
 import { BEYOND, BEYOND_BODIES } from './beyond.ts';
 import { BODIES, CASINO } from './casino.ts';
 import { EXTRA } from './extra.ts';
@@ -37,9 +38,9 @@ const put = (name: string, m: MeshData): void => {
 };
 
 // Too small to ever be seen from afar in detail, or only ever seen near.
-const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|gullWing|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|ringJaw|ringSurge|ringDent|frost|dot$|secretRoom|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|cat:|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever|chaussette|farceur|fauxAileron|bouee:feu|bouee:battant|rush|white|clock|pendulum|keeper|flap[A-Z]|nightcap|spoon|bone|(dawn|moon)Mark)/;
+const SKIP = /^(far|scaffold|materials|trade|eye|pupil|brow|cheeks|mouth|face:|redNose|flutter|pennant|disc|orb|block|basin|ringPool|ringLight|ringJaw|ringSurge|ringDent|frost|dot$|secretRoom|irisBlade|cave|sign\d|soot|glove|starBall|tracks|posters|snowball|energy|fish:|bobber|iceHole|shroom|sunglasses|rod|bunting|cat:|marelle|sailboat|skullIsle|volcano|archIsle|skyIsle|bike|kart|gantry(Red|Green)|turboPad|lift(Cabin|Wheel|Rope)|chip|reel|lever|chaussette|farceur|fauxAileron|bouee:feu|bouee:battant|rush|white|clock|pendulum|keeper|flap[A-Z]|nightcap|spoon|bone|(dawn|moon)Mark|(sheep|chicken|goose|duck|cow|gull|rabbit)\d?[:~])/;
 let models = 0;
-for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(RING), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS), ...Object.entries(REQUIN), ...Object.entries(BEYOND)]) {
+for (const [name, make] of [...Object.entries(MODELS), ...Object.entries(EXTRA), ...Object.entries(SECRETS), ...Object.entries(RING), ...Object.entries(FISH), ...Object.entries(DECOR), ...Object.entries(HOLIDAYS), ...Object.entries(WHEELS), ...Object.entries(LIFTS), ...Object.entries(KARTS), ...Object.entries(RACERS), ...Object.entries(CASINO), ...Object.entries(LOTS), ...Object.entries(REQUIN), ...Object.entries(BEYOND), ...Object.entries(BEASTS)]) {
   if (/^(farHome|scaffold|materials)/.test(name)) continue;
   put(name, make());
   models++;
@@ -55,4 +56,5 @@ const raw = Buffer.concat(parts);
 const packed = deflateSync(raw, { level: 9 });
 const out = new URL('../../crates/world/assets/models.bin', import.meta.url);
 writeFileSync(out, Buffer.concat([Buffer.from('SACR'), Buffer.from(new Uint32Array([raw.length]).buffer), packed]));
+writeFileSync(new URL('../../crates/client/src/beasts/joints.txt', import.meta.url), joints());
 console.log(`${models} modèles, ${(raw.length / 1e6).toFixed(1)} Mo bruts, ${(packed.length / 1e6).toFixed(1)} Mo compressés`);
